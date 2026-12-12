@@ -19,12 +19,41 @@ Build a working execution path before expanding the editor. Each milestone ends 
 
 | Check | macOS | Windows |
 |---|---|---|
-| Desktop launch, idle memory, CLI lookup | [Finder measurements](../spikes/desktop/README.md) at `3149d3e`. First launch of this build took 3420 ms. Warm median was 774 ms. Finder missed both installed CLIs. | Pending native measurements. Record the launch environment. A runner process and an Explorer launch may inherit different search paths. |
+| Desktop launch, idle memory, CLI lookup | [Finder measurements](../spikes/desktop/README.md) at `3149d3e`. First launch of this build took 3420 ms. Warm median was 774 ms. Finder missed both installed CLIs. | [Native runner](#windows-runner-measurements) at `566e854`. First 2753 ms, warm median 540 ms. Explorer and installed CLI discovery remain unverified. |
 | Claude Code | [CLI capture](../spikes/claude/macos.json) at `101e974`. A denied write can return exit zero. | [Procedure](../spikes/claude/windows.md) at `aafa07e`. Requires an authenticated native installation. No Windows trace yet. |
 | Codex | [CLI and App Server comparison](../spikes/codex/README.md) at `3d711c9`. Prefer stdio for matching request IDs and distinguishing interruption. | Requires an authenticated native installation. |
 | Claude to Codex | Both individual probes available. Run the handoff cases below. | Pending native provider evidence. |
 
 The [offline checker](../spikes/claude/check.jq) compares an event sequence with the observed macOS behavior. It cannot establish Windows support. The desktop probe requires no account credentials. Use only synthetic input and an authorized, signed-in environment for live provider work.
+
+## Windows runner measurements
+
+[Actions run 49042723006](https://github.com/minhntothex/vela/actions/runs/49042723006/job/150852734546) passed native Go tests, vet, GUI build, report parsing, process attribution, and all launch checks at revision `566e854`. Windows Server 2025 runner, build 10.0.26100.0, x64, Go 1.26.0. PowerShell launched the production probe. Neither CLI resolved on the runner PATH. This does not establish how Explorer discovers installed tools.
+
+| Launch | Ready ms | Codex | Claude |
+|---|---:|---|---|
+| first | 2753 | missing | missing |
+| warm 1 | 634 | missing | missing |
+| warm 2 | 540 | missing | missing |
+| warm 3 | 514 | missing | missing |
+| warm 4 | 528 | missing | missing |
+| warm 5 | 549 | missing | missing |
+
+Warm median 540 ms, nearest-rank p95 634 ms. The first launch exceeded the proposed 1500 ms target. The timer starts at Go main and ends at the second-frame callback. A reboot-cold, click-to-screen measurement remains outstanding.
+
+The sixth launch stayed open. After ten seconds of settling, the probe sampled working sets in KiB for one minute.
+
+| Elapsed s | Probe | Six WebView2 descendants | Sum |
+|---:|---:|---|---:|
+| 0 | 30140 | 112856, 9452, 37972, 35316, 19584, 56504 | 301824 |
+| 10.02 | 30156 | 113112, 9516, 38004, 35444, 19708, 56472 | 302412 |
+| 20 | 30156 | 113964, 18448, 37492, 34980, 19248, 57352 | 311640 |
+| 30 | 30156 | 113772, 18424, 37536, 34980, 19248, 57480 | 311596 |
+| 40 | 30156 | 113772, 18832, 37536, 34980, 19248, 57480 | 312004 |
+| 50 | 30108 | 113596, 18820, 37544, 34828, 19244, 57476 | 311616 |
+| 60 | 30112 | 114552, 18824, 37404, 34852, 19244, 58264 | 313252 |
+
+All seven row sums match. The median total was 311616 KiB (304.31 MiB), above the proposed 150 MB idle budget. Shared pages can count more than once. Measure private and shared memory on a representative Windows desktop before attributing the excess to the application. CPU and WebView2 version were not captured.
 
 ## First experiment
 
