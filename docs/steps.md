@@ -13,7 +13,7 @@ The PM changes a row from **Planned** to **Active**, **Review**, and **Accepted*
 | M0.1 | X1 | — | Build an isolated Wails v3 desktop probe under `spikes/desktop/`. Launch it from the desktop and record startup, idle memory, and CLI discovery on macOS and Windows. | Blocked · Native Windows desktop measurements unavailable. macOS probe reviewed at `6bbe888`. |
 | M0.2 | X2 | — | Probe Claude Code in a disposable workspace. Store sanitized evidence under `spikes/claude/` for success, interruption, missing executable, permissions, and final response. | Accepted · [macOS evidence](../spikes/claude/README.md) · `101e974` |
 | M0.3 | X1 | M0.1 | Compare Codex CLI and App Server under `spikes/codex/`. Record how each correlates results, reports failures, requests permission, and terminates a turn. | Planned |
-| M0.4 | X2 | M0.2 | Verify Claude Code behavior on the second OS. Document version differences and which capabilities must be unavailable or unknown. | Active |
+| M0.4 | X2 | M0.2 | Verify Claude Code behavior on the second OS. Document version differences and which capabilities must be unavailable or unknown. | Blocked · Native Windows session unavailable. Offline permission checks under revision. |
 | M0.5 | X1 | M0.3, M0.4 | Pass the captured Claude plan to Codex on both systems. Show one result per attempt, an interrupted turn per provider, and no dispatch after failure. Record the chosen protocols and remaining gaps. | Planned |
 
 ## M1 · Foundation
