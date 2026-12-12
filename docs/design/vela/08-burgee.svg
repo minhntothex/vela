@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">Vela 08 — Burgee</title>
+  <desc id="desc">A racing pennant split by a band of negative space.</desc>
+  <rect width="128" height="128" rx="29" fill="#F8DA54"/>
+  <g fill="#1535A9" color="#1535A9">
+    <path d="M20 34 C48 13 70 46 111 25 L92 53 C68 68 48 39 20 60 Z M20 69 C48 48 68 77 92 62 L112 84 C76 109 53 75 20 101 Z"/>
+  </g>
+</svg>

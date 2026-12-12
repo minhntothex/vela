@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">Vela 05 — Sol</title>
+  <desc id="desc">A sail cut into a setting sun.</desc>
+  <rect width="128" height="128" rx="29" fill="#F7F1E3"/>
+  <g fill="#DF4023" color="#DF4023">
+    <path d="M17 74 C11 45 32 16 64 16 C89 16 110 35 112 60 L83 65 C77 55 73 42 75 28 C66 44 53 58 31 70 Z M49 69 C57 64 64 56 68 49 C68 55 70 62 72 66 Z M20 82 L112 68 C110 92 90 112 64 112 C44 112 28 100 20 82 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vela · Icon studies</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif }
+    main { min-height: 100vh; padding: 8vh 5vw; background: #f6f5f1; color: #222326 }
+    main:has(input:checked) { background: #151719; color: #f6f5f1; color-scheme: dark }
+    header, section, footer { max-width: 1120px; margin: auto }
+    header, .sizes { display: flex; align-items: center; justify-content: space-between; gap: 1rem }
+    header { flex-wrap: wrap; padding-bottom: 1.25rem; border-bottom: 1px solid #8887 }
+    h1 { margin: 0; font: 500 clamp(2rem, 5vw, 4rem)/1.1 Georgia, serif; letter-spacing: -.045em }
+    label, input { cursor: pointer }
+    section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,216px),1fr)); gap: 44px 16px; padding: 8vh 0 }
+    article { text-align: center }
+    h2 { font-size: 1.125rem; margin: 1rem 0 2rem; font-weight: 550 }
+    span, figcaption, footer { font: 13px/1.5 ui-monospace, monospace; opacity: .76 }
+    span { margin-right: .45rem }
+    .sizes { justify-content: center; align-items: flex-end; gap: 22px }
+    figure { margin: 0 }
+    img { display: block; margin: auto }
+    a { display: inline-block; border-radius: 23% }
+    figcaption { margin-top: .75rem }
+    footer { border-top: 1px solid #8887; padding-top: 1rem }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Vela / Icon studies</h1>
+    <label><input type="checkbox"> Dark background</label>
+  </header>
+  <section aria-label="Four design directions">
+    <article>
+      <a href="05-sol.svg" aria-label="Open Sol SVG"><img src="05-sol.svg" width="160" height="160" alt="A sail cut into a setting sun."></a>
+      <h2><span>05</span> Sol</h2>
+      <div class="sizes">
+        <figure><img src="05-sol.svg" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="05-sol.svg" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="05-sol.svg" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+    <article>
+      <a href="06-verso.svg" aria-label="Open Verso SVG"><img src="06-verso.svg" width="160" height="160" alt="An italic lowercase v drawn with a single curled terminal."></a>
+      <h2><span>06</span> Verso</h2>
+      <div class="sizes">
+        <figure><img src="06-verso.svg" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="06-verso.svg" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="06-verso.svg" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+    <article>
+      <a href="07-bowline.svg" aria-label="Open Bowline SVG"><img src="07-bowline.svg" width="160" height="160" alt="A single rope forms a V and turns back through a loop."></a>
+      <h2><span>07</span> Bowline</h2>
+      <div class="sizes">
+        <figure><img src="07-bowline.svg" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="07-bowline.svg" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="07-bowline.svg" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+    <article>
+      <a href="08-burgee.svg" aria-label="Open Burgee SVG"><img src="08-burgee.svg" width="160" height="160" alt="A racing pennant split by a band of negative space."></a>
+      <h2><span>08</span> Burgee</h2>
+      <div class="sizes">
+        <figure><img src="08-burgee.svg" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="08-burgee.svg" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="08-burgee.svg" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+  </section>
+  <footer>Round 02 &nbsp; / &nbsp; Select a 160px icon to open its SVG.</footer>
+</main>
+</body>
+</html>
