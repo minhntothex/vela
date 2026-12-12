@@ -1,0 +1,66 @@
+[
+  {
+    "attempt": "plan",
+    "exit": 0,
+    "events": [
+      {"type":"system","subtype":"init","permissionMode":"default","session_id":"s1"},
+      {"type":"assistant","message":{"content":[{"type":"text","text":"1. Compare the first letters: \"a\" (apple) comes before \"p\" (pear), so the order is apple, pear.\n2. Verify by confirming each word's first letter is alphabetically ≤ the next word's: a ≤ p ✓."}]},"session_id":"s1"},
+      {"type":"rate_limit_event","session_id":"s1"},
+      {"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"1. Compare the first letters: \"a\" (apple) comes before \"p\" (pear), so the order is apple, pear.\n2. Verify by confirming each word's first letter is alphabetically ≤ the next word's: a ≤ p ✓.","permission_denials":[],"session_id":"s1"}
+    ]
+  },
+  {
+    "attempt": "interrupt",
+    "exit": 1,
+    "events": [
+      {"type":"system","subtype":"init","permissionMode":"default","session_id":"s2"},
+      {"type":"system","subtype":"status","status":"requesting","session_id":"s2"},
+      {"type":"stream_event","event":{"type":"message_start"},"session_id":"s2"},
+      {"type":"stream_event","event":{"type":"content_block_start"},"session_id":"s2"},
+      {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta"}},"session_id":"s2","repeat":79},
+      {"type":"control_response","response":{"subtype":"success","request_id":"stop-1"}},
+      {"type":"assistant","message":{"content":[{"type":"text"}]},"session_id":"s2"},
+      {"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]},"session_id":"s2"},
+      {"type":"stream_event","event":{"type":"content_block_stop"},"session_id":"s2"},
+      {"type":"stream_event","event":{"type":"message_delta"},"session_id":"s2"},
+      {"type":"stream_event","event":{"type":"message_stop"},"session_id":"s2"},
+      {"type":"result","subtype":"error_during_execution","is_error":true,"permission_denials":[],"session_id":"s2"}
+    ]
+  },
+  {
+    "attempt": "deny",
+    "exit": 0,
+    "marker_exists": false,
+    "events": [
+      {"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"s3"},
+      {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write"}]},"session_id":"s3"},
+      {"type":"user","message":{"content":[{"type":"tool_result","is_error":true}]},"session_id":"s3"},
+      {"type":"rate_limit_event","session_id":"s3"},
+      {"type":"assistant","message":{"content":[{"type":"text","text":"DENIED"}]},"session_id":"s3"},
+      {"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"DENIED","permission_denials":[{"tool_name":"Write"}],"session_id":"s3"}
+    ]
+  },
+  {
+    "attempt": "permission-eof",
+    "exit": 0,
+    "marker_exists": false,
+    "events": [
+      {"type":"system","subtype":"init","permissionMode":"default","session_id":"s4"},
+      {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write"}]},"session_id":"s4"},
+      {"type":"control_request","request":{"subtype":"can_use_tool","tool_name":"Write"}},
+      {"type":"rate_limit_event","session_id":"s4"},
+      {"type":"user","message":{"content":[{"type":"tool_result","is_error":true}]},"session_id":"s4"},
+      {"type":"system","subtype":"thinking_tokens","session_id":"s4","repeat":2},
+      {"type":"assistant","message":{"content":[{"type":"thinking"}]},"session_id":"s4"},
+      {"type":"assistant","message":{"content":[{"type":"text"}]},"session_id":"s4"},
+      {"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"DENIED\n\nThe write didn't go through. Strictly speaking, the permission request was cut off (\"permission stream closed before response received\") rather than refused. I didn't retry, so `marker.txt` wasn't created.","permission_denials":[{"tool_name":"Write"}],"session_id":"s4"}
+    ]
+  },
+  {
+    "attempt": "missing",
+    "lookup_exit": 1,
+    "executable_test_exit": 1,
+    "exit": null,
+    "events": []
+  }
+]
