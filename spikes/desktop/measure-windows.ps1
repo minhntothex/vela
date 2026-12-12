@@ -58,6 +58,7 @@ if ($SelfTest) {
 
 function Report([string]$Line) {
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $Line -Encoding utf8
+    Write-Host $Line
 }
 
 function Measure-Idle($Process) {
