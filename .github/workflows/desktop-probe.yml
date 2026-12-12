@@ -1,0 +1,41 @@
+name: Windows desktop probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: spikes/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spikes/desktop/go.mod
+          cache: false
+      - name: Test and build the native Wails probe
+        run: |
+          go test ./... *> $null
+          if ($LASTEXITCODE) { throw 'Probe tests failed' }
+          go vet ./... *> $null
+          if ($LASTEXITCODE) { throw 'Probe vet failed' }
+          go build -tags production -trimpath -ldflags='-s -w -H windowsgui' -o out/VelaProbe.exe . *> $null
+          if ($LASTEXITCODE) { throw 'Windows GUI build failed' }
+      - name: Measure six launches and one idle minute
+        run: |
+          try {
+            ./measure-windows.ps1 -SelfTest
+            ./measure-windows.ps1
+          } catch {
+            'Probe incomplete. Missing measurements are unavailable. Explorer remains unverified.' >> $env:GITHUB_STEP_SUMMARY
+            exit 1
+          }
