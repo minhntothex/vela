@@ -1,0 +1,89 @@
+# V1 implementation steps
+
+[Milestone plan](plan.md) · [Team workflow](../AGENTS.md) · [Acceptance suite](testing.md)
+
+X1 means velaX1 and X2 means velaX2. Owners are proposed assignments. Only the PM dispatches work. Each milestone requires acceptance of the prior milestone. Within a milestone, the **After** column lists all direct dependencies. A dash means there are no additional dependencies.
+
+The PM changes a row from **Planned** to **Active**, **Review**, and **Accepted**. Use **Blocked** with a reason when work cannot proceed. Append the integrated commit or evidence link to accepted rows. The PM verifies the milestone exit check in [the plan](plan.md) before dispatching the next milestone.
+
+## M0 · Feasibility
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M0.1 | X1 | — | Build an isolated Wails v3 desktop probe under `spikes/desktop/`. Launch it from the desktop and record startup, idle memory, and CLI discovery on macOS and Windows. | Planned |
+| M0.2 | X2 | — | Probe Claude Code in a disposable workspace. Store sanitized evidence under `spikes/claude/` for success, interruption, missing executable, permissions, and final response. | Planned |
+| M0.3 | X1 | M0.1 | Compare Codex CLI and App Server under `spikes/codex/`. Record how each correlates results, reports failures, requests permission, and terminates a turn. | Planned |
+| M0.4 | X2 | M0.2 | Verify Claude Code behavior on the second OS. Document version differences and which capabilities must be unavailable or unknown. | Planned |
+| M0.5 | X1 | M0.3, M0.4 | Pass the captured Claude plan to Codex on both systems. Show one result per attempt, an interrupted turn per provider, and no dispatch after failure. Record the chosen protocols and remaining gaps. | Planned |
+
+## M1 · Foundation
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M1.1 | X1 | — | Create the production Go module and desktop entry point. Pin shared Go dependencies and verify a headless Go test runs without Wails. | Planned |
+| M1.2 | X2 | — | Create the React, strict TypeScript, Vite, and pnpm workspace under `frontend/`. Verify a clean install, type check, build, and component smoke test. | Planned |
+| M1.3 | X1 | M1.1 | Add SQLite migrations, settings, and secret redaction. Test fresh setup, foreign keys, rollback, reopen, and synthetic secret removal. | Planned |
+| M1.4 | X2 | M1.1, M1.2 | Bind the desktop shell to the frontend. Display a typed response from Go and verify the native shell opens on both platforms. | Planned |
+| M1.5 | X1 | M1.3, M1.4 | Configure macOS and Windows CI. Verify the build and test commands work without real CLI credentials. | Planned |
+
+## M2 · Agent and command execution
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M2.1 | X1 | — | Define attempt, adapter, capability, event, and terminal result contracts. Test that acknowledgements, idle events, and stale results cannot complete a step. | Planned |
+| M2.2 | X2 | — | Build fake CLI fixtures for successful output, malformed events, stderr floods, timeouts, and a hanging grandchild. Verify each scenario independently. | Planned |
+| M2.3 | X1 | M2.1, M2.2 | Implement process ownership and command execution. Test separate arguments, accepted exit codes, timeout, and descendant cleanup on both systems. | Planned |
+| M2.4 | X2 | M2.1, M2.2 | Implement the Claude adapter against the agreed interface. Replay traces and verify final response, failed turn, permission request, and interruption behavior. | Planned |
+| M2.5 | X1 | M2.3 | Implement the Codex adapter. Test detection, version, supported options, result correlation, and cancellation against recorded fixtures. | Planned |
+| M2.6 | X2 | M2.4, M2.5 | Integrate both adapters with the executor. Run the shared contract suite and one live smoke test per provider. Record unsupported capabilities. | Planned |
+
+## M3 · Sequential workflows
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M3.1 | X1 | — | Define workflow and run records. Parse the [sample](examples/feature.yaml) and reject duplicate IDs, forward references, unknown agents, and disabled producers. | Planned |
+| M3.2 | X2 | M3.1 | Implement artifact storage and validation. Test required content, path containment, stale files, size limits, hashes, and per-attempt isolation. | Planned |
+| M3.3 | X1 | M3.1 | Implement workflow version storage, frozen inputs and prompts, and YAML round trips. Editing the source must leave an active snapshot unchanged. | Planned |
+| M3.4 | X2 | M3.2, M3.3 | Resolve context and output references once. Test literal template text, missing inputs, content limits, and path access. | Planned |
+| M3.5 | X1 | M3.4 | Connect the sequential scheduler. Execute the sample through review with fake agents, stop on missing evidence, and wait at the approval step. | Planned |
+
+## M4 · Decisions and recovery
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M4.1 | X1 | — | Persist run, step, attempt, and ordered event transitions. Verify checkpoint durability, idempotent completion, and restart after an interrupted write. | Planned |
+| M4.2 | X2 | — | Implement canonical workspace ownership and change detection. Test alias paths, dirty files, and exclusion of a second writer. | Planned |
+| M4.3 | X1 | M4.1 | Implement pause, resume, cancel, and explicit skip policies. Verify pause takes effect at the boundary and a cancelled run never dispatches another step. | Planned |
+| M4.4 | X2 | M4.1, M4.2 | Implement workflow decisions and separate runtime permission requests. Reject stale evidence, expired requests, and duplicate decisions. | Planned |
+| M4.5 | X1 | M4.2, M4.3, M4.4 | Implement retry, linked rerun, run again, and recovery. Verify preserved attempts, fresh downstream approvals, and no automatic repetition of uncertain side effects. | Planned |
+| M4.6 | X2 | M4.5 | Restart the sample at an approval gate. Exercise rejection and a successful rerun. Verify the final command runs exactly once after valid approval. | Planned |
+
+## M5 · Desktop management
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M5.1 | X1 | — | Expose typed project, profile, settings, and workflow services. Verify project removal preserves files and imported definitions require trust review. | Planned |
+| M5.2 | X2 | — | Build the six-screen navigation shell and editor layout with test data. Verify keyboard navigation, theme changes, and panel resizing. | Planned |
+| M5.3 | X1 | M5.1, M5.2 | Wire project selection, agent profiles, capability display, settings, and storage cleanup. Reopen the app and verify persisted values and safe defaults. | Planned |
+| M5.4 | X2 | M5.1, M5.2 | Implement workflow CRUD, import, export, step editing, and drag and drop. Reordering a dependency must produce an actionable validation error. | Planned |
+| M5.5 | X2 | M5.3, M5.4 | Connect prompt preview, context, required inputs, and run dialog. Build the sample in the UI, round-trip it, and start it against fake CLIs. | Planned |
+
+## M6 · Execution experience
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M6.1 | X1 | — | Expose snapshots, ordered replay, batched events, paginated history, and bounded log reads. Test a slow consumer and reconnect during a write. | Planned |
+| M6.2 | X2 | — | Build the execution monitor with fixtures. Verify step progress, attempt selection, errors, and virtualized scrolling across 100,000 log lines. | Planned |
+| M6.3 | X1 | M6.1 | Connect overview, history filters, notifications, and links to specific runs. Verify paginated search and navigation to a pending decision. | Planned |
+| M6.4 | X2 | M6.1, M6.2 | Wire the live monitor, log search and export, resolved inputs, and safe artifact previews. Reload during execution without duplicate rows or lost selection. | Planned |
+| M6.5 | X2 | M6.3, M6.4 | Connect execution controls, approvals, and supported tool interactions. Exercise a failure, feedback, linked rerun, and approval through the desktop UI. | Planned |
+
+## M7 · Release readiness
+
+| Step | Owner | After | Deliverable and acceptance check | Status |
+|---|---|---|---|---|
+| M7.1 | X1 | — | Run recovery, concurrency, process stress, and soak tests. Record memory, goroutines, descendants, and committed history before and after the run. | Planned |
+| M7.2 | X2 | — | Profile release builds on both platforms. Record launch, idle cost, log latency, interaction latency, and scroll frame times against [the budgets](testing.md). | Planned |
+| M7.3 | X1 | M7.1, M7.2 | Resolve measured bottlenecks and reliability failures. Rerun affected checks and document before and after results and any remaining misses. | Planned |
+| M7.4 | X2 | M7.3 | Produce installers and verify first launch, paths, permissions, and cleanup on clean macOS and Windows systems. Record supported OS versions. | Planned |
+| M7.5 | X1 | M7.4 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
