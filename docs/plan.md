@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Product scope](product.md) · [Test criteria](testing.md)
 
-Build a working execution path before expanding the editor. Each milestone ends with a demonstrable result. No milestone is complete yet.
+Build a working execution path before expanding the editor. Each milestone ends with a demonstrable result. Follow the [step list](steps.md) for owners, prerequisites, and acceptance checks. The [team workflow](../AGENTS.md) defines dispatch, review, and integration.
 
 | Milestone | Work | Exit check |
 |---|---|---|

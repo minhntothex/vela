@@ -12,7 +12,8 @@ Vela is a local desktop app for developers on macOS and Windows. A developer can
 | Where does each responsibility belong? | [Architecture and source layout](architecture.md) |
 | How do execution, approval, and recovery work? | [Technical design](technical.md) |
 | How do steps exchange results? | [Workflow format](workflow.md) and [sample YAML](examples/feature.yaml) |
-| What should we build first? | [V1 implementation plan](plan.md) |
+| What should we build first? | [V1 implementation plan](plan.md) and [step list](steps.md) |
+| How do implementers coordinate? | [Team workflow](../AGENTS.md) |
 | How will we measure responsiveness and reliability? | [Testing and performance](testing.md) |
 | What is deferred? | [Backlog](../backlogs/README.md) |
 
