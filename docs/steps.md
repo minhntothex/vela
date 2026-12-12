@@ -12,9 +12,9 @@ The PM changes a row from **Planned** to **Active**, **Review**, and **Accepted*
 |---|---|---|---|---|
 | M0.1 | X1 (macOS), X2 (Windows) | — | Build an isolated Wails v3 desktop probe under `spikes/desktop/`. Launch it from the desktop and record startup, idle memory, and CLI discovery on macOS and Windows. | Active · Windows runner probe pending. [macOS probe](../spikes/desktop/README.md) integrated at `3149d3e`. |
 | M0.2 | X2 | — | Probe Claude Code in a disposable workspace. Store sanitized evidence under `spikes/claude/` for success, interruption, missing executable, permissions, and final response. | Accepted · [macOS evidence](../spikes/claude/README.md) · `101e974` |
-| M0.3 | X1 | — | Use a disposable macOS workspace independent of the desktop probe. Compare Codex CLI and App Server under `spikes/codex/`. Record how each correlates results, reports failures, requests permission, and terminates a turn. | Review · Approved staged changes, awaiting verified publication. |
+| M0.3 | X1 | — | Use a disposable macOS workspace independent of the desktop probe. Compare Codex CLI and App Server under `spikes/codex/`. Record how each correlates results, reports failures, requests permission, and terminates a turn. | Accepted · [macOS comparison](../spikes/codex/README.md) · `3d711c9` |
 | M0.4 | X2 | M0.2 | Verify Claude Code behavior on the second OS. Document version differences and which capabilities must be unavailable or unknown. | Blocked · Native Windows session unavailable. [Procedure and offline checks](../spikes/claude/windows.md) integrated at `aafa07e`. |
-| M0.5 | X1 | M0.1, M0.3, M0.4 | Pass the captured Claude plan to Codex on both systems. Show one result per attempt, an interrupted turn per provider, and no dispatch after failure. Record the chosen protocols and remaining gaps. | Planned |
+| M0.5 | X1 | M0.2, M0.3 (macOS) · M0.1, M0.4 (Windows) | Pass the captured Claude plan to Codex on both systems. Show one result per attempt, an interrupted turn per provider, and no dispatch after failure. Record the chosen protocols and remaining gaps. | Active · macOS only. Windows remains required for acceptance. |
 
 ## M1 · Foundation
 
