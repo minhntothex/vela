@@ -1,0 +1,84 @@
+# Execution and storage design
+
+[Documentation](README.md) · [Workflow format](workflow.md) · [Acceptance tests](testing.md)
+
+This is the proposed implementation contract for V1. M0 must establish what each installed CLI can actually report.
+
+## Start a run
+
+1. Validate the definition, project trust, resolved paths, required variables, enabled agent capabilities, and command availability. Check that the configured concurrency limit allows a new run.
+2. Acquire exclusive ownership of the canonical workspace path for a run that may write. Treat commands and agents with unknown permissions as writers. A writer excludes other runs in that workspace.
+3. Freeze the workflow version, profile settings, prompt contents, context references and fingerprints, and nonsecret input values. Resolve credentials only when needed.
+4. Create the run and ordered step records in a transaction. Record an attempt before dispatching work. Each event carries the run, step, and attempt identifiers.
+5. Resolve the step inputs from the frozen definition and accepted outputs. Run, collect results, validate artifacts, and commit the outcome. Advance only after the commit succeeds.
+
+## Adapter and process contract
+
+| Concern | Contract |
+|---|---|
+| Detection | Return executable path, version, supported features, and verified authentication state or unknown. Fail validation if a required feature is unavailable. |
+| Codex | Evaluate App Server over stdio and noninteractive CLI during M0. Prefer the simplest mode that passes the completion, output, and interruption tests. |
+| Claude Code | Evaluate noninteractive CLI with structured streaming. Capture the final result separately from activity messages. |
+| Start | Use a fresh session per agent attempt by default. Keep a provider session ID for diagnostics when available. A workflow checkpoint never depends on resuming a live CLI session. |
+| Events | Separate diagnostics, activity, text, permission requests, questions, terminal results, and process exits. Ignore duplicate terminal events and late events from older attempts. |
+| Completion | Require an explicit successful result for the matching turn and all declared outputs. A one-shot process must also exit successfully. A long-lived server can stay open after a turn. |
+| Commands | Pass executable and arguments separately by default. Check the configured exit codes, defaulting to zero. Require explicit shell selection for shell syntax. |
+
+The executor drains stdout and stderr concurrently. Bound parser buffers, report malformed required events, and sanitize diagnostics. A timeout or cancellation stops scheduling, requests graceful shutdown, then terminates remaining owned descendants after a bounded grace period. Test process groups on macOS and Job Objects or equivalent containment on Windows. Surface cleanup failures. Do not release a workspace for another writer while the previous process may still be writing.
+
+## State and controls
+
+| Entity | States |
+|---|---|
+| Run | `pending`, `running`, `awaiting_approval`, `paused`, `completed`, `failed`, `cancelled`, `interrupted` |
+| Step | `pending`, `running`, `awaiting_approval`, `completed`, `failed`, `cancelled`, `skipped`, `interrupted` |
+| Attempt | `pending`, `running`, `completed`, `failed`, `cancelled`, `interrupted` |
+
+- **Pause** records a request immediately. The current attempt finishes before the run becomes paused. Resume starts the next eligible step after revalidation.
+- **Cancel** stops active work and closes pending requests. A cancelled run cannot accept subsequent decisions or start another step.
+- **Retry** creates another attempt for the same failed step. Preserve the prior attempt, logs, and outputs. Only retry automatically when explicitly enabled for a repeatable operation. Default to one attempt.
+- **Rerun from step** creates a linked run with a new execution history. Reuse upstream artifacts only after verifying their hashes and relevance. Recompute the selected step and everything after it. Collect any new feedback as a recorded input. Never reuse a previous approval.
+- **Run again** starts a new run from the beginning. Let the user review the chosen definition and inputs before starting.
+- **Skip** requires an explicit policy and cannot bypass a required input or approval. A failed attempt stays visible even if its step is skipped.
+- **Complete** only when every required step succeeded and every gate was satisfied. A timeout is a failure with a distinct reason.
+
+## Decisions and recovery
+
+A workflow gate records the action, target, run and step IDs, source attempt IDs, evidence hashes, workspace fingerprint, decision, feedback, and timestamp. Check the target and evidence again immediately before executing the protected action. A changed file, revised artifact, or different target requires fresh evidence and approval. A Git commit alone misses uncommitted changes. If the state cannot be verified, stop and ask for review.
+
+Rejection ends the run as cancelled with a rejection reason. A developer can start a linked rerun with feedback. An agent permission request has a separate lifetime bound to the active attempt and provider request ID. Reject stale responses. A workflow gate cannot constrain actions an earlier agent already has permission to perform. Restrict that agent's permissions accordingly.
+
+On restart, mark abandoned running attempts as interrupted. Preserve completed checkpoints and pending workflow gates. Check for surviving processes and workspace changes before resuming. A crash after a remote action but before its local commit leaves the outcome unknown. Inspect the external result or require a human decision before another attempt. Never automatically repeat an uncertain issue creation, push, or merge.
+
+## Storage and event delivery
+
+| Records | Responsibility |
+|---|---|
+| `projects`, `agent_profiles`, `settings` | Local configuration and secret references |
+| `workflows`, `workflow_versions` | Editable definition and immutable versions |
+| `workflow_runs`, `step_runs`, `step_attempts` | Snapshot references, parent run, execution status, timings, and checkpoints |
+| `artifacts`, `approvals`, `run_events` | File metadata and hashes, scoped decisions, ordered durable events |
+
+Use SQLite foreign keys, migrations, and transactions. The proposed editor stores its working definition in SQLite. YAML is an import and export format. Importing creates an editable copy. Later edits to the source file cannot mutate an active run.
+
+```text
+<app-data>/
+├── vela.db
+└── runs/<run-id>/
+    ├── workflow.yaml
+    ├── inputs.json
+    └── steps/<step-id>/<attempt-id>/
+        ├── prompt.md
+        ├── stdout.log
+        ├── stderr.log
+        ├── events.jsonl
+        └── artifacts/
+```
+
+Write an artifact to a temporary file, validate and hash it, then rename it into its attempt directory before committing the reference. On restart, ignore uncommitted files and flag missing or changed committed files. Retention must preserve artifacts referenced by resumable runs.
+
+Assign durable events a monotonic sequence per run. Load the UI snapshot with its last sequence, replay subsequent events, and deduplicate by sequence. Recover gaps from storage. Batch UI notifications and stream log chunks to disk with bounded buffers. A slow UI must not stall the child process or silently lose terminal events.
+
+## Trust and privacy
+
+Review imported commands, prompts, and paths before enabling a project. Validate resolved paths including symlinks. Never execute an agent response as a command. Keep credentials in the OS credential store or external configuration. Redact sensitive values before persistence, display, and export. Render previews without executing embedded HTML or scripts. Expose only permissions the selected CLI can enforce.

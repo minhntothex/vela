@@ -1,0 +1,34 @@
+# Workflow format
+
+[Documentation](README.md) · [Sample YAML](examples/feature.yaml) · [Execution rules](technical.md)
+
+The sample describes a proposed V1 schema. It is a design fixture until the parser and adapters exist. Schema version 1 identifies the file format.
+
+## Definition
+
+- `name` identifies the workflow for display. `inputs` declares named values and required flags. The run dialog supplies those values.
+- `steps` is an ordered list. IDs must be unique and usable as references. Reject references to later, missing, or disabled steps and unknown output names.
+- `type` is `agent`, `command`, or `approval`. An agent step selects `codex` or `claude` and may override a project profile. A command declares an executable and separate arguments. An approval identifies the next protected step.
+- A prompt uses either inline text or a Markdown file. Resolve file references relative to the approved project root. Capture the exact text for each run.
+- A missing required output fails the step. Do not substitute an empty string, the previous attempt's file, or raw diagnostic logs.
+
+## Variables and outputs
+
+| Expression | Meaning |
+|---|---|
+| `{{ inputs.task }}` | The supplied task description |
+| `{{ project.context.conventions }}` | A configured project context file |
+| `{{ steps.plan.outputs.plan.content }}` | The validated text from the accepted planning attempt |
+| `{{ steps.plan.outputs.plan.path }}` | A path to the validated artifact, subject to the consuming CLI's access permissions |
+
+Resolve templates once. Inserted text is data and cannot introduce another template or a shell expression. Reject oversized inline content with a clear error and offer a path reference if supported.
+
+An output declares a source and an artifact filename. `final_response` captures the agent's final answer, `stdout` captures a command stream, and `file` copies an explicitly declared workspace file after validating its location and freshness. Filenames are relative to the attempt's artifact directory. Validate required content before publishing it.
+
+## Running the example
+
+Use a disposable Go module with a test suite, Git, and both agents available. Review commands, project instructions, and CLI permission settings before starting. The plan and review should use read-only profiles when available. The implementation step needs workspace write access.
+
+The sample uses a read-only `git diff --stat` command after approval so a first trial has no remote side effects. The implementation step can still modify local files. A failed test stops the run. A rejected gate prevents the final command. To fix a failure, start a linked rerun from implementation and review fresh evidence.
+
+The default failure policy is stop. `max_attempts` includes the first attempt. Automatic retries require a verified repeatable operation. See [execution rules](technical.md) for manual retries and recovery.
