@@ -87,3 +87,27 @@ cannot establish the host OS or authenticate a capture.
   Check for a Write denial, tool error and absent file despite exit 0.
 - Missing-path checks produce no Claude events or child exit. The CLI remains
   unavailable at that path.
+
+## Permission regression checks
+
+In the macOS capture, `deny` starts in `dontAsk` mode. Write fails without
+a request. `permission-eof` starts in `default` mode and emits a Write
+`can_use_tool` request between the Write tool use and the tool error.
+Keep any different Windows sequence in the native capture for review.
+
+Run each pipeline separately from this directory. Each changes the macOS
+capture in memory and should print `false` with exit 1.
+
+```sh
+# Wrong initial mode for permission-eof
+jq '.[3].events[0].permissionMode = "dontAsk"' macos.json | jq -e -f check.jq
+
+# Request after the tool error
+jq '.[3].events |= (.[:2] + .[3:5] + [.[2]] + .[5:])' macos.json | jq -e -f check.jq
+
+# Unexpected request in deny
+jq '.[3].events[2] as $request | .[2].events |= (.[:2] + [$request] + .[2:])' macos.json | jq -e -f check.jq
+
+# Request before Write
+jq '.[3].events |= ([.[0], .[2], .[1]] + .[3:])' macos.json | jq -e -f check.jq
+```
