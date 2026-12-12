@@ -1,0 +1,97 @@
+{
+  "platform": "macOS 14.8.1 x86_64",
+  "version": "0.177.3",
+  "dateLocal": "2026-12-13",
+  "cli": [
+    {
+      "case": "success",
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed agent_message final_answer VELA_OK",
+        "turn.completed"
+      ],
+      "exit": 0
+    },
+    {
+      "case": "failure",
+      "events": [
+        "thread.started",
+        "turn.started",
+        "error",
+        "turn.failed"
+      ],
+      "exit": 1
+    },
+    {
+      "case": "permission",
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed agent_message commentary",
+        "item.started command_execution in_progress",
+        "item.completed command_execution failed",
+        "item.completed agent_message final_answer VELA_DENIED",
+        "turn.completed"
+      ],
+      "exit": 0
+    },
+    {
+      "case": "interrupt",
+      "events": [
+        "thread.started",
+        "turn.started"
+      ],
+      "exit": 1
+    }
+  ],
+  "stdio": [
+    {
+      "case": "success",
+      "startRequest": 3,
+      "thread": "T0",
+      "turn": "U0",
+      "events": [
+        "turn/started inProgress",
+        "item/completed agentMessage final_answer VELA_OK",
+        "turn/completed completed"
+      ]
+    },
+    {
+      "case": "failure",
+      "startRequest": 7,
+      "thread": "T1",
+      "turn": "U1",
+      "events": [
+        "turn/started inProgress",
+        "error",
+        "turn/completed failed modelNotFound"
+      ]
+    },
+    {
+      "case": "permission",
+      "startRequest": 8,
+      "thread": "T2",
+      "turn": "U2",
+      "events": [
+        "turn/started inProgress",
+        "item/completed agentMessage commentary",
+        "item/commandExecution/requestApproval id=0",
+        "serverRequest/resolved",
+        "item/completed commandExecution declined",
+        "item/completed agentMessage final_answer VELA_DENIED",
+        "turn/completed completed"
+      ]
+    },
+    {
+      "case": "interrupt",
+      "startRequest": 9,
+      "thread": "T3",
+      "turn": "U3",
+      "events": [
+        "turn/started inProgress",
+        "turn/completed interrupted"
+      ]
+    }
+  ]
+}
