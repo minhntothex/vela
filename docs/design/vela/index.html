@@ -14,7 +14,11 @@
     header { flex-wrap: wrap; padding-bottom: 1.25rem; border-bottom: 1px solid #8887 }
     h1 { margin: 0; font: 500 clamp(2rem, 5vw, 4rem)/1.1 Georgia, serif; letter-spacing: -.045em }
     label, input { cursor: pointer }
-    section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,216px),1fr)); gap: 44px 16px; padding: 8vh 0 }
+    section { display: grid; grid-template-columns: repeat(4, 1fr); gap: 44px 16px; padding: 2rem 0 3rem }
+    @media (max-width: 880px) { section { grid-template-columns: repeat(2, 1fr) } }
+    @media (max-width: 420px) { section { grid-template-columns: 1fr } }
+    .round { max-width: 1120px; margin: 2rem auto 0; font-weight: 550 }
+    img[src$=".png"] { border-radius: 23% }
     article { text-align: center }
     h2 { font-size: 1.125rem; margin: 1rem 0 2rem; font-weight: 550 }
     span, figcaption, footer { font: 13px/1.5 ui-monospace, monospace; opacity: .76 }
@@ -33,7 +37,47 @@
     <h1>Vela / Icon studies</h1>
     <label><input type="checkbox"> Dark background</label>
   </header>
-  <section aria-label="Four design directions">
+  <p class="round" id="companions">03 &nbsp; / &nbsp; Little companions</p>
+  <section aria-labelledby="companions">
+    <article>
+      <a href="09-mochi.png" aria-label="Open Mochi PNG"><img src="09-mochi.png" width="160" height="160" alt="A tiny white seal in a folded paper boat."></a>
+      <h2><span>09</span> Mochi</h2>
+      <div class="sizes">
+        <figure><img src="09-mochi.png" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="09-mochi.png" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="09-mochi.png" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+    <article>
+      <a href="10-pip.png" aria-label="Open Pip PNG"><img src="10-pip.png" width="160" height="160" alt="A round gull wearing a folded paper hat."></a>
+      <h2><span>10</span> Pip</h2>
+      <div class="sizes">
+        <figure><img src="10-pip.png" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="10-pip.png" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="10-pip.png" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+    <article>
+      <a href="11-puddle.png" aria-label="Open Puddle PNG"><img src="11-puddle.png" width="160" height="160" alt="A little blue whale carrying a tiny sail."></a>
+      <h2><span>11</span> Puddle</h2>
+      <div class="sizes">
+        <figure><img src="11-puddle.png" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="11-puddle.png" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="11-puddle.png" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+    <article>
+      <a href="12-sprout.png" aria-label="Open Sprout PNG"><img src="12-sprout.png" width="160" height="160" alt="A mint sea slug with two soft leaf-like ears."></a>
+      <h2><span>12</span> Sprout</h2>
+      <div class="sizes">
+        <figure><img src="12-sprout.png" width="16" height="16" alt=""><figcaption>16px</figcaption></figure>
+        <figure><img src="12-sprout.png" width="32" height="32" alt=""><figcaption>32px</figcaption></figure>
+        <figure><img src="12-sprout.png" width="64" height="64" alt=""><figcaption>64px</figcaption></figure>
+      </div>
+    </article>
+  </section>
+  <p class="round" id="marks">02 &nbsp; / &nbsp; Graphic marks</p>
+  <section aria-labelledby="marks">
     <article>
       <a href="05-sol.svg" aria-label="Open Sol SVG"><img src="05-sol.svg" width="160" height="160" alt="A sail cut into a setting sun."></a>
       <h2><span>05</span> Sol</h2>
@@ -71,7 +115,7 @@
       </div>
     </article>
   </section>
-  <footer>Round 02 &nbsp; / &nbsp; Select a 160px icon to open its SVG.</footer>
+  <footer>Select a 160px icon to open the original PNG or SVG.</footer>
 </main>
 </body>
 </html>
