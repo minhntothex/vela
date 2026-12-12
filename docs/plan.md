@@ -15,11 +15,35 @@ Build a working execution path before expanding the editor. Each milestone ends 
 | M6 · Execution experience | Add overview, notifications, live monitor, history, decision controls, artifact previews, log search, and export. | Run the sample using the desktop UI, reload while it runs, inspect a failed attempt, and complete a linked rerun. |
 | M7 · Release readiness | Profile, fix bottlenecks, exercise fault recovery, test installers, and record results on both systems. | Complete the [acceptance suite](testing.md), review performance results and outstanding gaps, then verify installation and first launch on clean machines. |
 
+## M0 evidence by platform
+
+| Check | macOS | Windows |
+|---|---|---|
+| Desktop launch, idle memory, CLI lookup | [Finder measurements](../spikes/desktop/README.md) at `3149d3e`. First launch of this build took 3420 ms. Warm median was 774 ms. Finder missed both installed CLIs. | Pending native measurements. Record the launch environment. A runner process and an Explorer launch may inherit different search paths. |
+| Claude Code | [CLI capture](../spikes/claude/macos.json) at `101e974`. A denied write can return exit zero. | [Procedure](../spikes/claude/windows.md) at `aafa07e`. Requires an authenticated native installation. No Windows trace yet. |
+| Codex | Awaiting CLI and App Server comparison. | Requires an authenticated native installation. |
+| Claude to Codex | Pending provider comparison. | Pending native provider evidence. |
+
+The [offline checker](../spikes/claude/check.jq) compares an event sequence with the observed macOS behavior. It cannot establish Windows support. The desktop probe requires no account credentials. Use only synthetic input and an authorized, signed-in environment for live provider work.
+
 ## First experiment
 
 Run a controlled task in a disposable workspace. Ask Claude Code for a short plan and feed the captured response to Codex. Save a sanitized event trace for each provider. Repeat with an interrupted request and a missing executable. Confirm that a successful response can be correlated with exactly one attempt.
 
 Record each CLI version, launch method, authentication observation, available permission modes, final event, exit behavior, cancellation behavior, and OS. If a feature cannot be verified, show it as unavailable or unknown.
+
+### Handoff acceptance checks
+
+Use a fresh scratch directory per case. Run each case on each target platform. Keep provider session IDs local and use stable aliases in the report.
+
+| Case | Required evidence |
+|---|---|
+| Successful handoff | Preserve the exact UTF-8 bytes of the synthetic plan. Compare the SHA-256 of the extracted final response with the plan portion handed to Codex before adding instructions. Record one dispatch and the final Codex response. Verify the sorted words and the check requested by the plan. |
+| Interrupted producer | Record the interruption request, acknowledgement if supported, and terminal event or process exit. Show zero Codex dispatches even if partial assistant output arrived. |
+| Unavailable producer | Use a missing executable path. Distinguish a failed lookup from a failed child process and show zero downstream dispatches. |
+| Missing required output | Require a marker file and deny the write. Verify the marker is absent and downstream dispatch count is zero even when the producer exits successfully. |
+
+Identify live trials and fixture replays separately. A matching digest proves transfer of the plan, not that the consumer executed it correctly. Include the independent output check and report failures without replacing the result with a successful retry.
 
 ## Decisions to close before release
 
