@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">Vela 06 — Verso</title>
+  <desc id="desc">An italic lowercase v drawn with a single curled terminal.</desc>
+  <rect width="128" height="128" rx="29" fill="#211E2B"/>
+  <g fill="#D1BCF9" color="#D1BCF9">
+    <path d="M14 53 C21 39 34 27 47 27 C59 27 62 35 61 48 L57 80 C56 88 59 91 65 88 C78 80 91 62 91 54 C91 48 80 47 80 38 C80 31 85 26 94 26 C104 26 110 33 109 44 C107 64 78 102 51 102 C35 102 31 91 33 77 L38 48 C39 39 32 41 20 57 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">Vela 07 — Bowline</title>
+  <desc id="desc">A single rope forms a V and turns back through a loop.</desc>
+  <rect width="128" height="128" rx="29" fill="#054D43"/>
+  <g fill="#FFDF73" color="#FFDF73">
+    <path fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" d="M20 33 L46 94 C51 107 60 107 66 96 L99 39 C110 19 78 14 76 38 C74 60 92 72 107 75"/>
+  </g>
+</svg>
