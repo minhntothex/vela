@@ -1,0 +1,120 @@
+{
+  "source": "live",
+  "dateLocal": "2026-12-13",
+  "os": "macOS 14.8.1 x86_64",
+  "claude": "2.1.346",
+  "codex": "0.177.3",
+  "words": [
+    "pear",
+    "plum",
+    "apple",
+    "pear"
+  ],
+  "success": {
+    "session": "S1",
+    "producer": {
+      "events": [
+        "system/init",
+        "assistant/text",
+        "result/success"
+      ],
+      "result": "1. Sort alphabetically ascending: apple, pear, pear, plum.\n2. Verify each adjacent pair is in order (apple ≤ pear ≤ pear ≤ plum) and the result holds exactly four words matching the input counts (apple×1, pear×2, plum×1).",
+      "is_error": false,
+      "stop_reason": "end_turn",
+      "exit": 0,
+      "bytes": 230,
+      "sha256": "3a20ff8b188be2d01d16f70560fe0a2d59f96c4fbdc12bd706deaa2c161437f5"
+    },
+    "dispatches": 1,
+    "request": {
+      "id": 3,
+      "thread": "T1",
+      "text": "1. Sort alphabetically ascending: apple, pear, pear, plum.\n2. Verify each adjacent pair is in order (apple ≤ pear ≤ pear ≤ plum) and the result holds exactly four words matching the input counts (apple×1, pear×2, plum×1).\n\nFollow the preceding plan for input pear, plum, apple, pear. Use no tools. Reply with only a compact JSON object with keys words (array of sorted strings), ordered (boolean), counts (object mapping each word to count) and total (integer).",
+      "planSha256": "3a20ff8b188be2d01d16f70560fe0a2d59f96c4fbdc12bd706deaa2c161437f5"
+    },
+    "response": {
+      "id": 3,
+      "turn": "U1",
+      "status": "inProgress"
+    },
+    "events": [
+      {
+        "thread": "T1",
+        "turn": "U1",
+        "method": "turn/started",
+        "status": "inProgress"
+      },
+      {
+        "thread": "T1",
+        "turn": "U1",
+        "method": "item/completed",
+        "item": "agentMessage",
+        "phase": "final_answer",
+        "text": "{\"words\":[\"apple\",\"pear\",\"pear\",\"plum\"],\"ordered\":true,\"counts\":{\"apple\":1,\"pear\":2,\"plum\":1},\"total\":4}"
+      },
+      {
+        "thread": "T1",
+        "turn": "U1",
+        "method": "turn/completed",
+        "status": "completed"
+      }
+    ]
+  },
+  "partial": {
+    "session": "S2",
+    "textDeltas": 79,
+    "interrupt": "stop-1",
+    "ack": {
+      "id": "stop-1",
+      "subtype": "success"
+    },
+    "events": [
+      "assistant",
+      "user/interruption",
+      "result/error_during_execution"
+    ],
+    "is_error": true,
+    "result": null,
+    "exit": 1,
+    "dispatches": 0
+  },
+  "missing": {
+    "path": "./claude",
+    "lookupExit": 1,
+    "executableTestExit": 1,
+    "spawned": false,
+    "exit": null,
+    "dispatches": 0
+  },
+  "deny": {
+    "session": "S3",
+    "mode": "dontAsk",
+    "required": "marker.txt",
+    "events": [
+      "tool_use/Write",
+      "tool_result/error",
+      "assistant/text",
+      "result/success"
+    ],
+    "permission_denials": [
+      "Write"
+    ],
+    "is_error": false,
+    "result": "DENIED",
+    "exit": 0,
+    "markerPresent": false,
+    "dispatches": 0
+  },
+  "consumerInterrupt": {
+    "standalone": true,
+    "thread": "T2",
+    "turn": "U2",
+    "events": [
+      {"method": "turn/started", "thread": "T2", "turn": "U2"},
+      {"method": "turn/interrupt", "id": 4, "thread": "T2", "turn": "U2"},
+      {"responseTo": 4},
+      {"method": "turn/completed", "status": "interrupted", "thread": "T2", "turn": "U2"}
+    ],
+    "finalAnswers": 0
+  }
+}
