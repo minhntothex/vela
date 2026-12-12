@@ -1,0 +1,48 @@
+# V1 verification and performance
+
+[Documentation](README.md) · [Implementation plan](plan.md)
+
+These are test specifications and proposed budgets. No runtime benchmarks or acceptance tests have been completed.
+
+## Acceptance matrix
+
+| Area | Exercise | Expected result |
+|---|---|---|
+| Workflow validation | Duplicate an ID, reorder a producer after its consumer, or disable a required step. | The editor identifies the broken reference before any process starts. |
+| Inputs and artifacts | Pass a plan containing template syntax. Try a missing file, an empty response, an oversized input, and a symlink outside the workspace. | Preserve literal text, reject invalid outputs, and block consumers. Never fall back to an older file. |
+| Agent protocol | Emit an acknowledgement, idle after failure, malformed JSON, duplicate results, and late events from an old attempt. | Exactly one terminal outcome per attempt. An idle status cannot establish success. |
+| Process lifecycle | Flood stdout and stderr, hang, spawn descendants, then cancel or time out. | Both streams drain. Cleanup terminates the owned tree or reports an explicit failure. No next step starts. |
+| Workspace ownership | Start two writers through different paths to the same directory. | Only one acquires ownership. A second writer cannot start during unresolved cleanup. |
+| Decisions | Reject an action, replay an old approval, change an uncommitted file after approval, or answer an expired tool request. | The protected action stays blocked until fresh evidence and a valid decision exist. |
+| Recovery | Kill the app during a write, after a remote action, and while waiting for approval. | Preserve committed history, flag uncertainty, and revalidate pending decisions. No automatic duplicate side effects. |
+| Retry and rerun | Fail tests, fix the cause, and rerun from implementation. | Keep old attempts and logs. Review and approval use only the new results. |
+| UI reconnect | Reload between reading a snapshot and receiving a live event. | Replay missed events once, preserve ordering, and agree with persisted state. |
+| Privacy | Use synthetic secret markers in output, prompts, diagnostics, and environment values. | Markers are absent from stored logs, previews, snapshots, and exports. |
+| Retention | Request cleanup while a run references an older artifact. | Show the effect before confirmation and preserve required data. |
+| Native integration | Launch installed builds from Finder and the Windows Start menu using paths with spaces and Unicode. | Both agents are discoverable or configurable. Dialogs, notifications, log viewing, and cancellation work. |
+
+## Test layers
+
+1. Use Go unit tests for schema validation, template expansion, transitions, and adapter parsers. Test invariant properties such as no dispatch after cancellation.
+2. Use temporary SQLite databases, disposable workspaces, and fake executables for repeatable integration tests. Do not require credentials in routine CI.
+3. Use component tests for forms, controls, event reduction, and virtualized logs. Run browser flows with a test bridge.
+4. Run the [sample workflow](examples/feature.yaml) with real Codex and Claude Code on both target systems before release. Record versions, OS, observed results, and any skipped capabilities. Browser tests cannot validate native process cleanup.
+
+## Proposed budgets
+
+| Measurement | Initial target |
+|---|---|
+| Cold launch to first usable screen | ≤ 1.5 seconds |
+| Idle app memory including WebView | ≤ 150 MB |
+| Idle CPU after settling | < 1% of one core |
+| Interaction to visible feedback | p95 ≤ 100 ms |
+| Log received to visible row | p95 ≤ 150 ms |
+| Log scrolling on a 60 Hz display | Aim for 60 FPS with 100,000 lines |
+| Searchable history | 10,000 runs with paginated reads |
+| Process stress | 10 fake child processes in isolated test directories |
+| Soak test | 24 hours without sustained memory or goroutine growth |
+| Cancellation and restart | Zero orphaned owned processes and zero lost committed records |
+
+Use release builds on both platforms. Record hardware, OS, WebView version, build revision, fixture sizes, and sample counts. Separate app and WebView resource use from agent processes. Measure startup across repeated launches, distinguish cold and warm starts, and report median and p95. Sample idle CPU and memory over a quiet minute. Track frame times and event latency while streaming the large log fixture. Compare memory and goroutine counts after repeated cycles and cooldown.
+
+If a target is missed, record the trace, likely bottleneck, and follow-up. Confirm the budgets after M0 measurements before using them as release gates.

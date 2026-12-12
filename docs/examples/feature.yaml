@@ -1,0 +1,69 @@
+version: 1
+name: Plan, implement, and review a Go change
+inputs:
+  task:
+    type: string
+    required: true
+steps:
+  - id: plan
+    type: agent
+    agent: claude
+    prompt: |
+      Inspect the project and propose a testable plan for this task.
+      Do not change files. Return the plan in Markdown.
+      {{ inputs.task }}
+    outputs:
+      plan:
+        source: final_response
+        filename: plan.md
+        required: true
+
+  - id: implement
+    type: agent
+    agent: codex
+    prompt: |
+      Implement the following plan with tests. Do not commit or push.
+      {{ steps.plan.outputs.plan.content }}
+    timeout: 30m
+    retry:
+      max_attempts: 1
+
+  - id: test
+    type: command
+    executable: go
+    args: [test, -v, ./...]
+    outputs:
+      results:
+        source: stdout
+        filename: tests.txt
+        required: true
+
+  - id: review
+    type: agent
+    agent: claude
+    prompt: |
+      Review the workspace changes against the plan. Do not edit files.
+      Identify blocking issues and missing tests.
+      Plan:
+      {{ steps.plan.outputs.plan.content }}
+      Test output:
+      {{ steps.test.outputs.results.content }}
+    outputs:
+      report:
+        source: final_response
+        filename: review.md
+        required: true
+
+  - id: approve
+    type: approval
+    action: Show the local diff summary
+    target: summary
+    reason: Inspect the test result and review before finishing.
+    evidence:
+      - steps.test.outputs.results
+      - steps.review.outputs.report
+
+  - id: summary
+    type: command
+    executable: git
+    args: [diff, --stat]
