@@ -1,5 +1,7 @@
 # M0.2 · Claude Code on macOS
 
+[M0.4 Windows procedure and comparison](windows.md) · Native Windows evidence is blocked and unverified.
+
 Claude Code 2.1.346 ran from PATH in zsh 5.9 on macOS 14.8.1 (23J30, x86_64).
 `claude auth status --json | jq '{loggedIn,authMethod}'` reported an existing
 Claude.ai login. No interactive login was needed.
@@ -76,22 +78,5 @@ stream only after the request appears. Adjust the delays if needed.
 Run in this directory with jq (tested with 1.8.2). Expect `true` and exit 0.
 
 ```sh
-jq -e '
-  length == 5 and (map(.attempt) | unique | length == 5) and
-  all(.[] | select(.exit != null);
-    ([.events[].session_id | select(.)] | unique | length == 1) and
-    ([.events[] | select(.type == "result")] == [.events[-1]])) and
-  (INDEX(.attempt) |
-    (.plan | .exit == 0 and .events[-1].is_error == false and
-      .events[-1].result == .events[1].message.content[0].text and
-      (.events[-1].result | length > 0)) and
-    (.interrupt | .exit == 1 and .events[-1].is_error == true and
-      any(.events[]; .response.request_id == "stop-1")) and
-    all(.deny, ."permission-eof";
-      .exit == 0 and .marker_exists == false and
-      .events[-1].permission_denials[0].tool_name == "Write") and
-    any(."permission-eof".events[]; .request.subtype == "can_use_tool") and
-    (.missing | .lookup_exit == 1 and .executable_test_exit == 1 and
-      .exit == null and .events == []))
-' macos.json
+jq -e -f check.jq macos.json
 ```
