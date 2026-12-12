@@ -27,17 +27,26 @@ def interrupted:
   any(.events[:$ack][]; .type == "stream_event" and .event.delta.type == "text_delta") and
   any(.events[$ack+1:][]; .type == "assistant");
 
-def denied:
+# Ignore unrelated stream events while preserving the permission exchange.
+def permission_events:
+  [.events[] |
+    if .type == "assistant" then
+      .message.content[] | select(.type == "tool_use") | "use:\(.name)"
+    elif .type == "control_request" and .request.subtype == "can_use_tool" then
+      "request:\(.request.tool_name)"
+    elif .type == "user" then
+      .message.content[] | select(.type == "tool_result" and .is_error == true) | "error"
+    else empty end];
+
+def denied($mode; $sequence):
   completed and .marker_exists == false and
-  any(.events[] | select(.type == "user") | .message.content[];
-      .type == "tool_result" and .is_error == true) and
+  .events[0].permissionMode == $mode and permission_events == $sequence and
   any(.events[-1].permission_denials[]; .tool_name == "Write");
 
 (map(.attempt) | sort) == ["deny","interrupt","missing","permission-eof","plan"] and
 all(.[] | select(.attempt != "missing"); one_turn) and
 (INDEX(.attempt) |
   (.plan | plan) and (.interrupt | interrupted) and
-  (.deny | denied and .events[0].permissionMode == "dontAsk") and
-  (."permission-eof" | denied and any(.events[];
-    .type == "control_request" and .request.subtype == "can_use_tool" and .request.tool_name == "Write")) and
+  (.deny | denied("dontAsk"; ["use:Write", "error"])) and
+  (."permission-eof" | denied("default"; ["use:Write", "request:Write", "error"])) and
   (.missing | .lookup_exit == 1 and .executable_test_exit == 1 and .exit == null and .events == []))
