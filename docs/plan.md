@@ -21,8 +21,8 @@ Build a working execution path before expanding the editor. Each milestone ends 
 |---|---|---|
 | Desktop launch, idle memory, CLI lookup | [Finder measurements](../spikes/desktop/README.md) at `3149d3e`. First launch of this build took 3420 ms. Warm median was 774 ms. Finder missed both installed CLIs. | Pending native measurements. Record the launch environment. A runner process and an Explorer launch may inherit different search paths. |
 | Claude Code | [CLI capture](../spikes/claude/macos.json) at `101e974`. A denied write can return exit zero. | [Procedure](../spikes/claude/windows.md) at `aafa07e`. Requires an authenticated native installation. No Windows trace yet. |
-| Codex | Awaiting CLI and App Server comparison. | Requires an authenticated native installation. |
-| Claude to Codex | Pending provider comparison. | Pending native provider evidence. |
+| Codex | [CLI and App Server comparison](../spikes/codex/README.md) at `3d711c9`. Prefer stdio for matching request IDs and distinguishing interruption. | Requires an authenticated native installation. |
+| Claude to Codex | Both individual probes available. Run the handoff cases below. | Pending native provider evidence. |
 
 The [offline checker](../spikes/claude/check.jq) compares an event sequence with the observed macOS behavior. It cannot establish Windows support. The desktop probe requires no account credentials. Use only synthetic input and an authorized, signed-in environment for live provider work.
 
