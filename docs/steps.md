@@ -23,7 +23,7 @@ Follow the [active platform decision](plan.md#active-platform). M0 is accepted f
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
 | M1.1 | X1 | — | Create the production Go module and desktop entry point. Pin shared Go dependencies and verify a headless Go test runs without Wails. | Active · macOS |
-| M1.2 | X2 | — | Create the React, strict TypeScript, Vite, and pnpm workspace under `frontend/`. Verify a clean install, type check, build, and component smoke test. | Active · macOS |
+| M1.2 | X2 | — | Create the React, strict TypeScript, Vite, and pnpm workspace under `frontend/`. Verify a clean install, type check, build, and component smoke test. | Accepted · macOS · `256a28c` |
 | M1.3 | X1 | M1.1 | Add SQLite migrations, settings, and secret redaction. Test fresh setup, foreign keys, rollback, reopen, and synthetic secret removal. | Planned |
 | M1.4 | X2 | M1.1, M1.2 | Bind the desktop shell to the frontend. Display a typed response from Go and verify the native shell opens on both platforms. | Planned |
 | M1.5 | X1 | M1.3, M1.4 | Configure macOS and Windows CI. Verify the build and test commands work without real CLI credentials. | Planned |
