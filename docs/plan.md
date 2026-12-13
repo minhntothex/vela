@@ -19,7 +19,7 @@ Build a working execution path before expanding the editor. Each milestone ends 
 
 | Check | macOS | Windows |
 |---|---|---|
-| Desktop launch, idle memory, CLI lookup | [Finder measurements](../spikes/desktop/README.md) at `3149d3e`. First launch of this build took 3420 ms. Warm median was 774 ms. Finder missed both installed CLIs. | [Native runner](#windows-runner-measurements) at `566e854`. First 2753 ms, warm median 540 ms. Explorer and installed CLI discovery remain unverified. |
+| Desktop launch, idle memory, CLI lookup | [Finder measurements](../spikes/desktop/README.md) at `3149d3e`. First launch of this build took 3420 ms. Warm median was 774 ms. Finder missed both installed CLIs. | [Explorer launch](#windows-runner-measurements) at `3e27b98` took 542 ms. Neither CLI resolved. Discovery with installed CLIs remains unverified. |
 | Claude Code | [CLI capture](../spikes/claude/macos.json) at `101e974`. A denied write can return exit zero. | [Procedure](../spikes/claude/windows.md) at `aafa07e`. Requires an authenticated native installation. No Windows trace yet. |
 | Codex | [CLI and App Server comparison](../spikes/codex/README.md) at `3d711c9`. Prefer stdio for matching request IDs and distinguishing interruption. | Requires an authenticated native installation. |
 | Claude to Codex | [Live handoff](../spikes/handoff/README.md) and offline replay at `0ab13bb`. The 230-byte plan matched the outgoing prefix. One successful dispatch and zero sends in each failure case. | [Windows replay](https://github.com/minhntothex/vela/actions/runs/49068576646) of the macOS fixture passed both controls, rejected 19 mutations including CRLF conversion and reproduced both matching SHA-256 digests. [Live Windows trials](../spikes/handoff/windows.md) remain pending. |
@@ -28,7 +28,9 @@ The [offline checker](../spikes/claude/check.jq) compares an event sequence with
 
 ## Windows runner measurements
 
-PowerShell 7.4.13 on macOS reproduced a failure in the attribution test when it tried to bind a parameter named after the read-only variable `$ShellId`. After renaming it, [run 49068798456](https://github.com/minhntothex/vela/actions/runs/49068798456) at `6bb5f33` passed the Windows self-tests and reached the parent check. The probe exited successfully, but the check could not confirm the original Explorer parent or session. Desktop launch remains unverified. The separate PowerShell series recorded a warm median of 486 ms, p95 of 516 ms and median combined working set of 306.34 MiB.
+[Run 49069387536](https://github.com/minhntothex/vela/actions/runs/49069387536) at `3e27b98` verified the existing Explorer desktop as the direct parent of the probe in the same active session. The ready report matched the child PID and recorded 542 ms. Neither Codex nor Claude resolved. This automated launch followed six PowerShell launches, so it cannot establish cold start or physical click latency. The PowerShell series recorded a warm median of 578 ms, p95 of 665 ms and median combined working set of 303.77 MiB.
+
+PowerShell 7.4.13 on macOS reproduced a failure in the attribution test when it tried to bind a parameter named after the read-only variable `$ShellId`. After renaming it, [run 49068798456](https://github.com/minhntothex/vela/actions/runs/49068798456) at `6bb5f33` passed the Windows self-tests and reached the parent check. The probe exited successfully, but that run could not confirm the original Explorer parent or session. The separate PowerShell series recorded a warm median of 486 ms, p95 of 516 ms and median combined working set of 306.34 MiB.
 
 [Run 49043419787](https://github.com/minhntothex/vela/actions/runs/49043419787) at `a3fb248` completed the PowerShell measurements with a warm median of 459 ms, p95 of 623 ms and median combined working set of 310.34 MiB. The subsequent Explorer check failed with a generic error. The log establishes neither the cause nor whether an interactive shell was available.
 
