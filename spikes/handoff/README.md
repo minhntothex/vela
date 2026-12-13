@@ -7,6 +7,9 @@ and ChatGPT logins worked. Session, thread and turn IDs are local aliases.
 The trace omits account details, paths, usage, thinking, partial text and
 unrelated events. Dispatch counts and file checks are probe observations.
 
+[Windows instructions](windows.md) separate the offline replay from the
+pending live provider trials.
+
 ## Live results
 
 | Case | Producer observation | Codex turns sent |
@@ -87,12 +90,12 @@ interrupted completion in that order. It checks that both SHA-256 strings
 have 64 hex digits and match. The separate commands above recompute them.
 
 Run the offline regression cases below. Expect `true` only if both controls
-(the capture and matching numeric IDs of zero) pass and all 18 independent
-mutations fail.
+(the capture and matching numeric IDs of zero) pass and all 19 independent
+mutations fail, including replacement of the plan's LF with CRLF.
 
 ```sh
 jq -f mutations.jq macos.json | jq -f check.jq | \
-  jq -se 'length == 20 and .[:2] == [true,true] and all(.[2:][]; . == false)'
+  jq -se 'length == 21 and .[:2] == [true,true] and all(.[2:][]; . == false)'
 ```
 
 Use Claude Code stream JSON for the single final result and correlated
