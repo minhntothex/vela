@@ -1,7 +1,7 @@
 # M0.4 · Claude Code on Windows
 
-**Native Windows results are pending.** The missing executable probe runs
-without a login. The remaining Claude Code trials require an authorized
+**The native Windows missing executable probe passed.**
+The remaining Claude Code trials require an authorized
 Windows session with existing authentication. No Windows provider version
 or behavior has been verified.
 
@@ -12,7 +12,7 @@ or behavior has been verified.
 | Final response | One successful terminal result matched the assistant plan, exit 0 | Correlation, output and exit unknown |
 | Interruption | Text deltas, acknowledgement, assistant event, terminal error, exit 1 | Stream control and exit unknown |
 | Write permission | `dontAsk` and unanswered stdio request both denied Write despite exit 0. Only the stdio option exposed `can_use_tool`. | Denial and host prompting unknown |
-| Missing executable | Shell lookup and executable checks returned 1. Go lookup and start both reported a missing file. | [Native Go probe](#missing-executable-without-authentication) pending |
+| Missing executable | Shell lookup and executable checks returned 1. Go lookup and start both reported a missing file. | [Native Go probe](#missing-executable-without-authentication) returned error 2 at start. No child or exit state. |
 
 Keep unverified capabilities disabled. Mark a feature unavailable for a
 specific installation if its executable is missing or its required option is
@@ -44,8 +44,12 @@ Record the run URL, revision and sanitized test line after a native run.
 Keep paths, environment values and raw errors out of the evidence.
 The local macOS control (darwin/amd64, Go 1.27.2) reported `*exec.Error`
 at lookup and `*fs.PathError` with errno 2 at start, with no child or exit
-state. The Windows amd64 test cross-build succeeded. Windows execution
-and all authenticated cases remain pending.
+state. [Windows Server 2025 run 49069206530](https://github.com/minhntothex/vela/actions/runs/49069206530)
+at `0c36934` passed with the same result. All authenticated cases remain pending.
+
+```text
+windows/amd64 go1.26.11 lookup=*exec.Error missing=true start=*fs.PathError missing=true errno=2 child=false exit_state=false
+```
 
 ## Native procedure
 
