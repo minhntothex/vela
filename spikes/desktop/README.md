@@ -113,12 +113,37 @@ the precision of `ps` in each sample. The three helpers appeared at launch
 and disappeared at quit. One pre-existing network process remained throughout
 and was excluded. Summed RSS can count shared pages more than once.
 
-### Windows gap
+### Windows Explorer evidence
 
-No native Windows desktop was available to this session. Startup, idle
-memory, WebView2 behavior and CLI discovery remain unverified. The following
-cross-build on macOS succeeded and produced a PE32+ x86-64 GUI executable.
-Use the Windows procedure above to collect native evidence.
+The [Windows runner measurements](../../docs/plan.md#windows-runner-measurements)
+cover PowerShell launches. That run did not record an interactive session or
+a shell PID. Explorer availability remains unknown and may vary between jobs.
+
+The manual desktop workflow has an optional `check_explorer` input, off by
+default. It runs after the regular measurements with a two-minute step limit.
+It checks for a nonzero, interactive, active session and uses
+[GetShellWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getshellwindow)
+to identify the existing desktop shell. Missing prerequisites produce an
+explicit unavailable result. A green job alone is insufficient evidence.
+
+The check asks Shell automation to open a private copy of the same build
+with `--quick`. Only accept a verified result when the same-user, same-session
+probe has that exact Explorer parent and its PID matches the fresh ready
+report. The shell must remain the same across the launch. The check allows
+15 seconds for discovery and 30 seconds for exit. A different launch broker,
+a short-lived process missed by polling or inaccessible ownership data leaves
+Explorer unverified. No desktop is created. This automated sample measures
+neither a physical click nor a cold start.
+
+If unavailable, use the logged-in desktop procedure above. Before double-clicking,
+identify the existing shell in Process Explorer. Confirm the new process has
+that Explorer parent, the expected executable, user and session, and the same
+PID as the window and fresh report. Record the revision, OS build, verified
+parent and PID match, ready milliseconds and both lookup states. Omit paths,
+account identifiers, raw reports and screenshots. Record any unverifiable
+relationship as unavailable.
+
+The following macOS cross-build only checks Windows compilation.
 
 ```sh
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags production \
