@@ -21,4 +21,5 @@ del(.consumerInterrupt.events[1].id, .consumerInterrupt.events[2].responseTo),
 (.consumerInterrupt.events[3].thread = "other"),
 (.partial.dispatches = 1),
 (.missing.dispatches = 1),
-(.deny.dispatches = 1)
+(.deny.dispatches = 1),
+(.success.request.text |= sub("\n"; "\r\n"))
