@@ -1,0 +1,32 @@
+name: Windows offline handoff replay
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay macOS evidence without providers
+        shell: bash
+        working-directory: spikes/handoff
+        run: |
+          set -euo pipefail
+          jq -be -f check.jq macos.json > /dev/null
+          jq -bc -f mutations.jq macos.json | jq -b -f check.jq |
+            jq -bse 'length == 21 and .[:2] == [true,true] and all(.[2:][]; . == false)' > /dev/null
+
+          # Native Windows jq needs -b to keep LF. -j emits no extra newline.
+          producer=$(jq -bj '.success.producer.result' macos.json | sha256sum | cut -d ' ' -f1)
+          prefix=$(jq -bj '.success.request.text | split("\n\n")[0]' macos.json | sha256sum | cut -d ' ' -f1)
+          jq -be --arg a "$producer" --arg b "$prefix" '
+            $a == $b and $a == .success.producer.sha256 and $b == .success.request.planSha256
+          ' macos.json > /dev/null
+          printf 'Offline macOS fixture only. 2 controls passed, 19 mutations rejected.\nProducer SHA-256 %s\nPrefix SHA-256 %s\n' "$producer" "$prefix"
