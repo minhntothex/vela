@@ -2,6 +2,11 @@ name: Windows desktop probe
 
 on:
   workflow_dispatch:
+    inputs:
+      check_explorer:
+        description: Check the existing interactive Explorer shell after runner measurements
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,5 +42,16 @@ jobs:
             ./measure-windows.ps1
           } catch {
             'Probe incomplete. Missing measurements are unavailable. Explorer remains unverified.' >> $env:GITHUB_STEP_SUMMARY
+            exit 1
+          }
+      - name: Check Explorer parent and readiness
+        if: inputs.check_explorer
+        timeout-minutes: 2
+        run: |
+          try {
+            ./check-explorer.ps1
+          } catch {
+            Write-Host 'Explorer unavailable. Check or cleanup failed.'
+            'Explorer unavailable. Check or cleanup failed.' >> $env:GITHUB_STEP_SUMMARY
             exit 1
           }
