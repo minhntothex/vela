@@ -28,6 +28,8 @@ The [offline checker](../spikes/claude/check.jq) compares an event sequence with
 
 ## Windows runner measurements
 
+[Run 49043419787](https://github.com/minhntothex/vela/actions/runs/49043419787) at `a3fb248` completed the PowerShell measurements with a warm median of 459 ms, p95 of 623 ms and median combined working set of 310.34 MiB. The subsequent Explorer check failed with a generic error. The log establishes neither the cause nor whether an interactive shell was available.
+
 [Actions run 49042723006](https://github.com/minhntothex/vela/actions/runs/49042723006/job/150852734546) passed native Go tests, vet, GUI build, report parsing, process attribution, and all launch checks at revision `566e854`. Windows Server 2025 runner, build 10.0.26100.0, x64, Go 1.26.0. PowerShell launched the production probe. Neither CLI resolved on the runner PATH. This does not establish how Explorer discovers installed tools.
 
 | Launch | Ready ms | Codex | Claude |
