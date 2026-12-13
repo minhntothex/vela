@@ -28,6 +28,8 @@ The [offline checker](../spikes/claude/check.jq) compares an event sequence with
 
 ## Windows runner measurements
 
+PowerShell 7.4.13 on macOS reproduced a failure in the attribution test when it tried to bind a parameter named after the read-only variable `$ShellId`. After renaming it, [run 49068798456](https://github.com/minhntothex/vela/actions/runs/49068798456) at `6bb5f33` passed the Windows self-tests and reached the parent check. The probe exited successfully, but the check could not confirm the original Explorer parent or session. Desktop launch remains unverified. The separate PowerShell series recorded a warm median of 486 ms, p95 of 516 ms and median combined working set of 306.34 MiB.
+
 [Run 49043419787](https://github.com/minhntothex/vela/actions/runs/49043419787) at `a3fb248` completed the PowerShell measurements with a warm median of 459 ms, p95 of 623 ms and median combined working set of 310.34 MiB. The subsequent Explorer check failed with a generic error. The log establishes neither the cause nor whether an interactive shell was available.
 
 [Actions run 49042723006](https://github.com/minhntothex/vela/actions/runs/49042723006/job/150852734546) passed native Go tests, vet, GUI build, report parsing, process attribution, and all launch checks at revision `566e854`. Windows Server 2025 runner, build 10.0.26100.0, x64, Go 1.26.0. PowerShell launched the production probe. Neither CLI resolved on the runner PATH. This does not establish how Explorer discovers installed tools.
