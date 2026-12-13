@@ -1,8 +1,9 @@
 # M0.4 · Claude Code on Windows
 
-**Native Windows evidence is blocked and unverified.** The available host runs
-macOS. No authorized Windows session was available. The shell gateway blocked
-VM enumeration. There is no Windows capture or measured version difference.
+**Native Windows results are pending.** The missing executable probe runs
+without a login. The remaining Claude Code trials require an authorized
+Windows session with existing authentication. No Windows provider version
+or behavior has been verified.
 
 | Capability | [Observed on macOS](README.md) | Native Windows |
 | --- | --- | --- |
@@ -11,12 +12,40 @@ VM enumeration. There is no Windows capture or measured version difference.
 | Final response | One successful terminal result matched the assistant plan, exit 0 | Correlation, output and exit unknown |
 | Interruption | Text deltas, acknowledgement, assistant event, terminal error, exit 1 | Stream control and exit unknown |
 | Write permission | `dontAsk` and unanswered stdio request both denied Write despite exit 0. Only the stdio option exposed `can_use_tool`. | Denial and host prompting unknown |
-| Missing executable | Lookup and executable checks returned 1. Native spawn error unknown. | Lookup and native spawn error unknown |
+| Missing executable | Shell lookup and executable checks returned 1. Go lookup and start both reported a missing file. | [Native Go probe](#missing-executable-without-authentication) pending |
 
 Keep unverified capabilities disabled. Mark a feature unavailable for a
 specific installation if its executable is missing or its required option is
 rejected. A missing login blocks live tests. It leaves protocol support
 unknown. Neither platform has evidence here for explicit approval or OS signals.
+
+## Missing executable without authentication
+
+Run the [manual Windows job](../../.github/workflows/claude-missing.yml)
+or use the installed Go toolchain in PowerShell from `spikes/claude`.
+
+```powershell
+go test -count=1 -timeout=15s -v missing_test.go
+```
+
+The [standalone test](missing_test.go) checks that `claude.exe` is absent
+in a fresh private test directory. It passes the absolute path to both
+`exec.LookPath` and a separate `exec.Command`, so a CLI on PATH cannot
+satisfy the lookup. No module, provider installation or account is needed.
+
+- Lookup must return an empty path and an `*exec.Error` matching
+  `fs.ErrNotExist`. A cached command error fails the test before start.
+- `Start` must return a path error matching `fs.ErrNotExist`. On Windows
+  require error 2 (file missing). Error 3 (path missing), access denied
+  and other failures fail the check. Both `Process` and `ProcessState`
+  must be nil. No child exit code exists.
+
+Record the run URL, revision and sanitized test line after a native run.
+Keep paths, environment values and raw errors out of the evidence.
+The local macOS control (darwin/amd64, Go 1.27.2) reported `*exec.Error`
+at lookup and `*fs.PathError` with errno 2 at start, with no child or exit
+state. The Windows amd64 test cross-build succeeded. Windows execution
+and all authenticated cases remain pending.
 
 ## Native procedure
 
