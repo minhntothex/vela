@@ -1,0 +1,23 @@
+name: Windows missing Claude executable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  missing:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check absolute lookup and start without a provider
+        shell: pwsh
+        working-directory: spikes/claude
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: 'off'
+        run: go test -count=1 -timeout=15s -v missing_test.go
