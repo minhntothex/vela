@@ -116,8 +116,9 @@ and was excluded. Summed RSS can count shared pages more than once.
 ### Windows Explorer evidence
 
 The [Windows runner measurements](../../docs/plan.md#windows-runner-measurements)
-cover PowerShell launches. That run did not record an interactive session or
-a shell PID. Explorer availability remains unknown and may vary between jobs.
+cover PowerShell launches. [Run 49068798456](https://github.com/minhntothex/vela/actions/runs/49068798456)
+reached the final parent check. Its combined failure message could not
+distinguish a different parent from a changed shell or session.
 
 The manual desktop workflow has an optional `check_explorer` input, off by
 default. It runs after the regular measurements with a two-minute step limit.
@@ -126,11 +127,21 @@ It checks for a nonzero, interactive, active session and uses
 to identify the existing desktop shell. Missing prerequisites produce an
 explicit unavailable result. A green job alone is insufficient evidence.
 
-The check asks Shell automation to open a private copy of the same build
-with `--quick`. Only accept a verified result when the same-user, same-session
-probe has that exact Explorer parent and its PID matches the fresh ready
-report. The shell must remain the same across the launch. The check allows
-15 seconds for discovery and 30 seconds for exit. A different launch broker,
+After checking the shell owner, the probe uses
+[FindWindowSW](https://learn.microsoft.com/en-us/windows/win32/api/exdisp/nf-exdisp-ishellwindows-findwindowsw)
+to look up the existing desktop in ShellWindows. The returned window must
+belong to the verified Explorer process. Only the desktop's
+`Document.Application.ShellExecute` may open the private build copy with
+`--quick`. There is no alternate launcher.
+
+Require the same user and session, the original Explorer as direct parent
+and a fresh ready report matching the probe PID. The check now distinguishes
+a parent mismatch, Explorer exit, PID reuse, a changed shell and an inactive
+session. Run `./check-explorer.ps1 -AttributionOnly` in PowerShell to exercise
+the parser and attribution cases without launching a GUI.
+
+The check allows 15 seconds for discovery and 30 seconds for exit.
+A different launch broker,
 a short-lived process missed by polling or inaccessible ownership data leaves
 Explorer unverified. No desktop is created. This automated sample measures
 neither a physical click nor a cold start.
