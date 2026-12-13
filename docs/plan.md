@@ -15,6 +15,12 @@ Build a working execution path before expanding the editor. Each milestone ends 
 | M6 · Execution experience | Add overview, notifications, live monitor, history, decision controls, artifact previews, log search, and export. | Run the sample using the desktop UI, reload while it runs, inspect a failed attempt, and complete a linked rerun. |
 | M7 · Release readiness | Profile, fix bottlenecks, exercise fault recovery, test installers, and record results on both systems. | Complete the [acceptance suite](testing.md), review performance results and outstanding gaps, then verify installation and first launch on clean machines. |
 
+## Active platform
+
+Develop and validate V1 on macOS first. Apply the milestone checks above to macOS and shared behavior. Keep Windows in V1 scope, with Windows development, CI and native acceptance deferred until the project owner confirms an environment is available. Record skipped Windows checks on the corresponding steps. Resume with M0.4 and the Windows part of M0.5, then verify the deferred steps in dependency order before claiming Windows support.
+
+The PM accepted M0 for macOS based on the Finder launch and memory measurements, successful and interrupted Claude and Codex turns, and the live handoff below. M1 can proceed on macOS. The slow first launch and Finder CLI discovery gap remain open for performance and settings work.
+
 ## M0 evidence by platform
 
 | Check | macOS | Windows |

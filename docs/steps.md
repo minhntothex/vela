@@ -6,6 +6,8 @@ X1 means velaX1 and X2 means velaX2. Owners are proposed assignments. Only the P
 
 The PM changes a row from **Planned** to **Active**, **Review**, and **Accepted**. Use **Blocked** with a reason when work cannot proceed. Append the integrated commit or evidence link to accepted rows. The PM verifies the milestone exit check in [the plan](plan.md) before dispatching the next milestone.
 
+Follow the [active platform decision](plan.md#active-platform). M0 is accepted for macOS. Windows-only dependencies are deferred and do not block macOS work. Mark platform-specific results explicitly.
+
 ## M0 · Feasibility
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
@@ -13,15 +15,15 @@ The PM changes a row from **Planned** to **Active**, **Review**, and **Accepted*
 | M0.1 | X1 (macOS), X2 (Windows) | — | Build an isolated Wails v3 desktop probe under `spikes/desktop/`. Launch it from the desktop and record startup, idle memory, and CLI discovery on macOS and Windows. | Accepted · [Finder](../spikes/desktop/README.md) at `3149d3e` and [automated Explorer launch](plan.md#windows-runner-measurements) at `3e27b98`. |
 | M0.2 | X2 | — | Probe Claude Code in a disposable workspace. Store sanitized evidence under `spikes/claude/` for success, interruption, missing executable, permissions, and final response. | Accepted · [macOS evidence](../spikes/claude/README.md) · `101e974` |
 | M0.3 | X1 | — | Use a disposable macOS workspace independent of the desktop probe. Compare Codex CLI and App Server under `spikes/codex/`. Record how each correlates results, reports failures, requests permission, and terminates a turn. | Accepted · [macOS comparison](../spikes/codex/README.md) · `3d711c9` |
-| M0.4 | X2 (live), X1 (missing executable) | M0.2 | Verify Claude Code behavior on the second OS. Document version differences and which capabilities must be unavailable or unknown. | Blocked · [Missing executable](https://github.com/minhntothex/vela/actions/runs/49069206530) passed at `0c36934`. [Live trials](../spikes/claude/windows.md) require an authenticated Windows session. |
-| M0.5 | X1 | M0.2, M0.3 (macOS) · M0.1, M0.4 (Windows) | Pass the captured Claude plan to Codex on both systems. Show one result per attempt, an interrupted turn per provider, and no dispatch after failure. Record the chosen protocols and remaining gaps. | Blocked · [macOS handoff](../spikes/handoff/README.md) at `0ab13bb`. [Windows offline replay](https://github.com/minhntothex/vela/actions/runs/49068576646) passed at `3af2d6f`. [Authenticated Windows trials](../spikes/handoff/windows.md) pending. |
+| M0.4 | X2 (live), X1 (missing executable) | M0.2 | Verify Claude Code behavior on the second OS. Document version differences and which capabilities must be unavailable or unknown. | Deferred · [Missing executable](https://github.com/minhntothex/vela/actions/runs/49069206530) passed at `0c36934`. [Live trials](../spikes/claude/windows.md) require an authenticated Windows session. |
+| M0.5 | X1 | M0.2, M0.3 (macOS) · M0.1, M0.4 (Windows) | Pass the captured Claude plan to Codex on both systems. Show one result per attempt, an interrupted turn per provider, and no dispatch after failure. Record the chosen protocols and remaining gaps. | Accepted on macOS · [Live handoff](../spikes/handoff/README.md) at `0ab13bb`. [Windows offline replay](https://github.com/minhntothex/vela/actions/runs/49068576646) passed at `3af2d6f`. [Authenticated Windows trials](../spikes/handoff/windows.md) deferred. |
 
 ## M1 · Foundation
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M1.1 | X1 | — | Create the production Go module and desktop entry point. Pin shared Go dependencies and verify a headless Go test runs without Wails. | Planned |
-| M1.2 | X2 | — | Create the React, strict TypeScript, Vite, and pnpm workspace under `frontend/`. Verify a clean install, type check, build, and component smoke test. | Planned |
+| M1.1 | X1 | — | Create the production Go module and desktop entry point. Pin shared Go dependencies and verify a headless Go test runs without Wails. | Active · macOS |
+| M1.2 | X2 | — | Create the React, strict TypeScript, Vite, and pnpm workspace under `frontend/`. Verify a clean install, type check, build, and component smoke test. | Active · macOS |
 | M1.3 | X1 | M1.1 | Add SQLite migrations, settings, and secret redaction. Test fresh setup, foreign keys, rollback, reopen, and synthetic secret removal. | Planned |
 | M1.4 | X2 | M1.1, M1.2 | Bind the desktop shell to the frontend. Display a typed response from Go and verify the native shell opens on both platforms. | Planned |
 | M1.5 | X1 | M1.3, M1.4 | Configure macOS and Windows CI. Verify the build and test commands work without real CLI credentials. | Planned |
