@@ -17,14 +17,34 @@ This is the proposed implementation contract for V1. M0 must establish what each
 | Concern | Contract |
 |---|---|
 | Detection | Return executable path, version, supported features, and verified authentication state or unknown. Fail validation if a required feature is unavailable. |
-| Codex | Evaluate App Server over stdio and noninteractive CLI during M0. Prefer the simplest mode that passes the completion, output, and interruption tests. |
-| Claude Code | Evaluate noninteractive CLI with structured streaming. Capture the final result separately from activity messages. |
+| Codex | Use App Server over stdio for turn correlation, approvals and interruption. Report unsupported installations explicitly. Do not silently switch to CLI mode after dispatch. |
+| Claude Code | Use a fresh noninteractive process per attempt with structured JSON streaming. Keep assistant text and the terminal result separate. |
 | Start | Use a fresh session per agent attempt by default. Keep a provider session ID for diagnostics when available. A workflow checkpoint never depends on resuming a live CLI session. |
 | Events | Separate diagnostics, activity, text, permission requests, questions, terminal results, and process exits. Ignore duplicate terminal events and late events from older attempts. |
 | Completion | Require an explicit successful result for the matching turn and all declared outputs. A one-shot process must also exit successfully. A long-lived server can stay open after a turn. |
 | Commands | Pass executable and arguments separately by default. Check the configured exit codes, defaulting to zero. Require explicit shell selection for shell syntax. |
 
 The executor drains stdout and stderr concurrently. Bound parser buffers, report malformed required events, and sanitize diagnostics. A timeout or cancellation stops scheduling, requests graceful shutdown, then terminates remaining owned descendants after a bounded grace period. Test process groups on macOS and Job Objects or equivalent containment on Windows. Surface cleanup failures. Do not release a workspace for another writer while the previous process may still be writing.
+
+## M0 adapter decisions
+
+These decisions use the observed macOS builds. They establish a starting point for implementation, not minimum supported versions. See [platform evidence](plan.md#m0-evidence-by-platform) for Windows gaps.
+
+**Discovery.** Finder missed both installed tools in the [desktop measurements](../spikes/desktop/README.md). Check an explicit user path first and show its validation result. When no path is configured, use the desktop process search path. A failed lookup means the app could not locate the executable. Authentication remains unknown until a separate check succeeds.
+
+**Codex 0.177.3.** The [Codex probe](../spikes/codex/README.md) observed out-of-order start replies. Track each outgoing request by ID, including integer zero. Bind its returned turn ID to the expected thread and local attempt. Retain early notifications within a bounded buffer until correlation is possible. Treat an overflow or lost connection before completion as unresolved. A command approval request is a separate inbound request and needs its own correlation.
+
+**Claude Code 2.1.346.** The [Claude probe](../spikes/claude/README.md) observed a successful exit with a denied Write. Require exactly one successful terminal result and a clean process exit. Surface denials and validate required effects independently. An unanswered permission request cannot authorize a write. Host approval remains unverified.
+
+| Observation | Required engine behavior |
+|---|---|
+| Codex final answer arrives before completion | Hold the text until the same thread and turn complete successfully. Ignore commentary as an output source. |
+| Interrupt acknowledged, then more text arrives | Keep cancellation pending. Never dispatch from partial text. Correlate the terminal outcome with the outstanding interrupt. |
+| Terminal error without an outstanding cancellation | Record a failure with provider diagnostics. Do not infer cancellation from the exit code alone. |
+| Required file absent despite success | Fail output validation and record zero downstream sends. |
+| Producer and consumer disagree on the plan bytes | Stop before dispatch. Preserve decoded UTF-8 text without adding a BOM, trimming, or converting line endings. |
+
+Use the [handoff replay](../spikes/handoff/README.md#offline-replay) as a regression reference. Its dispatch counts describe a controlled experiment. The executor and scheduler must enforce these rules independently in their own tests.
 
 ## State and controls
 
