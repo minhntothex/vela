@@ -50,8 +50,12 @@ jobs:
         run: |
           try {
             ./check-explorer.ps1
+            if (-not $?) { exit 1 }
           } catch {
-            Write-Host 'Explorer unavailable. Check or cleanup failed.'
-            'Explorer unavailable. Check or cleanup failed.' >> $env:GITHUB_STEP_SUMMARY
+            # Parse or invocation errors can occur before the script trap runs.
+            $line = [int]$_.InvocationInfo.ScriptLineNumber
+            $message = "Explorer: failed (phase=invocation, line=$line)"
+            Write-Host $message
+            $message >> $env:GITHUB_STEP_SUMMARY
             exit 1
           }

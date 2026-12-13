@@ -1,21 +1,33 @@
-# Load the tested report parser without running the PowerShell launch series.
-. "$PSScriptRoot/measure-windows.ps1" -SelfTest
+param([switch]$AttributionOnly)
+
+$phase = 'parser-test'
+trap {
+    $line = [int]$_.InvocationInfo.ScriptLineNumber
+    Publish-Explorer "failed (phase=$phase, line=$line)"
+    exit 1
+}
 
 function Publish-Explorer([string]$Result) {
     Write-Host "Explorer: $Result"
-    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Explorer: $Result" -Encoding utf8
+    if ($env:GITHUB_STEP_SUMMARY) {
+        Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Explorer: $Result" -Encoding utf8
+    }
 }
+
+# Load the tested report parser without running the PowerShell launch series.
+. "$PSScriptRoot/measure-windows.ps1" -SelfTest
 
 function Test-Owner($Row) {
     $owner = Invoke-CimMethod -InputObject $Row -MethodName GetOwnerSid -OperationTimeoutSec 3
     return $owner.ReturnValue -eq 0 -and $owner.Sid -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 }
 
-function Test-ExplorerLaunch($Row, $ShellId, $Session, $Image, $Started) {
-    return $Row.ParentProcessId -eq $ShellId -and $Row.SessionId -eq $Session -and
+function Test-ExplorerLaunch($Row, $ExplorerPid, $Session, $Image, $Started) {
+    return $Row.ParentProcessId -eq $ExplorerPid -and $Row.SessionId -eq $Session -and
         $Row.ExecutablePath -eq $Image -and $Row.CreationDate -ge $Started
 }
 
+$phase = 'attribution-test'
 # Exercise attribution even on a runner with no desktop.
 $stamp = Get-Date
 $example = [pscustomobject]@{
@@ -29,12 +41,16 @@ if (!(Test-ExplorerLaunch $example 20 2 'probe' $stamp) -or
     throw 'Explorer attribution self-test failed'
 }
 
+if ($AttributionOnly) { return }
+
+$phase = 'session'
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
 if (!$session -or ![Environment]::UserInteractive) {
     Publish-Explorer 'unavailable (no interactive runner session)'
     return
 }
 
+$phase = 'desktop-api'
 # Query only the current session and its existing desktop shell.
 Add-Type -TypeDefinition @'
 using System;
@@ -68,18 +84,20 @@ if (![DesktopState]::Active($session)) {
     Publish-Explorer 'unavailable (active session not confirmed)'
     return
 }
-$shellId = [DesktopState]::ShellPid()
-if (!$shellId) {
+$phase = 'shell-owner'
+$explorerPid = [DesktopState]::ShellPid()
+if (!$explorerPid) {
     Publish-Explorer 'unavailable (no desktop shell window)'
     return
 }
-$shell = Get-CimInstance Win32_Process -Filter "ProcessId=$shellId" -OperationTimeoutSec 3
+$shell = Get-CimInstance Win32_Process -Filter "ProcessId=$explorerPid" -OperationTimeoutSec 3
 if (!$shell -or $shell.SessionId -ne $session -or
     $shell.ExecutablePath -ne (Join-Path $env:WINDIR 'explorer.exe') -or !(Test-Owner $shell)) {
     Publish-Explorer 'unavailable (same-user Explorer shell not confirmed)'
     return
 }
 
+$phase = 'launch'
 # A private per-attempt directory ties both the executable and report to this request.
 $dir = [IO.Directory]::CreateTempSubdirectory('vela-explorer-').FullName # Removed with the hosted runner.
 $image = Join-Path $dir 'VelaProbe.exe'
@@ -89,6 +107,7 @@ $timer = [Diagnostics.Stopwatch]::StartNew()
 $automation = New-Object -ComObject Shell.Application
 $automation.ShellExecute($image, '--quick', $dir, 'open', 1)
 
+$phase = 'probe-owner'
 # ShellExecute gives no process handle. Never infer the parent from the launch API.
 $child = $null
 do {
@@ -103,6 +122,7 @@ if (!$child -or $child.SessionId -ne $session -or $child.CreationDate -lt $start
     return
 }
 
+$phase = 'probe-exit'
 $probe = [Diagnostics.Process]::GetProcessById($child.ProcessId)
 try {
     # Pin the handle and check identity again before considering cleanup.
@@ -112,6 +132,7 @@ try {
         throw 'Probe identity changed'
     }
     if (!$probe.WaitForExit(30000)) {
+        $phase = 'cleanup'
         $probe.Kill($true)
         if (!$probe.WaitForExit(5000)) { throw 'Probe cleanup failed' }
         Publish-Explorer 'unavailable (probe timeout)'
@@ -122,13 +143,15 @@ try {
     $probe.Dispose()
 }
 
-$current = Get-CimInstance Win32_Process -Filter "ProcessId=$shellId" -OperationTimeoutSec 3
-if (!(Test-ExplorerLaunch $child $shellId $session $image $started) -or
+$phase = 'parent'
+$current = Get-CimInstance Win32_Process -Filter "ProcessId=$explorerPid" -OperationTimeoutSec 3
+if (!(Test-ExplorerLaunch $child $explorerPid $session $image $started) -or
     !$current -or $current.CreationDate -ne $shell.CreationDate -or
-    [DesktopState]::ShellPid() -ne $shellId -or ![DesktopState]::Active($session)) {
+    [DesktopState]::ShellPid() -ne $explorerPid -or ![DesktopState]::Active($session)) {
     Publish-Explorer 'unavailable (original Explorer parent or session not confirmed)'
     return
 }
+$phase = 'ready'
 $files = @(Get-ChildItem -LiteralPath $dir -Filter 'launch-*.txt' -File)
 if ($files.Count -ne 1) { throw 'Expected one ready report' }
 $result = Read-Ready (Get-Content -LiteralPath $files[0].FullName -Raw -Encoding utf8) $child.ProcessId
