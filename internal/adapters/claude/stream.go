@@ -1,0 +1,155 @@
+package claude
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/minhntothex/vela/internal/executor"
+)
+
+// MaxLineBytes is also the framing limit for the injected stdout reader.
+const MaxLineBytes = 1 << 20
+
+type frame struct {
+	Type      string
+	Subtype   string
+	SessionID string `json:"session_id"`
+	RequestID string `json:"request_id"`
+	Request   struct{ Subtype string }
+	Response  struct {
+		Subtype   string
+		RequestID string `json:"request_id"`
+	}
+	Message struct{ Content json.RawMessage }
+	Event   struct {
+		Type  string
+		Delta struct{ Type, Text string }
+	}
+	Result  string
+	IsError *bool             `json:"is_error"`
+	Stop    string            `json:"stop_reason"`
+	Denials []json.RawMessage `json:"permission_denials"`
+}
+
+type turn struct {
+	ctx          context.Context
+	send         func(executor.Event)
+	session      string
+	result       *executor.Result
+	invalid      bool
+	blocked      bool
+	acknowledged bool
+}
+
+func (t *turn) reject() bool {
+	t.invalid = true
+	t.send(executor.Event{Kind: executor.Diagnostic, Text: "Invalid Claude Code stream"})
+	return false
+}
+
+func (t *turn) consume(line []byte) bool {
+	if t.invalid {
+		return false
+	}
+	var f frame
+	if len(line) > MaxLineBytes || !utf8.Valid(line) || json.Unmarshal(line, &f) != nil || f.Type == "" {
+		return t.reject()
+	}
+	if f.Type == "system" && f.Subtype == "init" {
+		if t.session != "" || strings.TrimSpace(f.SessionID) == "" {
+			return t.reject()
+		}
+		t.session = f.SessionID
+		t.send(executor.Event{Kind: executor.Activity})
+		return true
+	}
+	// Control frames in the capture lack session IDs. They belong to the
+	// dedicated pipes for this attempt. Other sessions cannot supply a result.
+	if t.session == "" {
+		return t.reject()
+	}
+	if f.SessionID != "" && f.SessionID != t.session {
+		return t.result == nil && !t.blocked
+	}
+	if t.result != nil {
+		// A permission request on this turn contradicts its final result.
+		if f.Type == "result" || (f.Type == "control_request" && f.Request.Subtype == "can_use_tool") {
+			return t.reject()
+		}
+		return false
+	}
+	switch f.Type {
+	case "control_request":
+		if f.Request.Subtype != "can_use_tool" {
+			return t.reject()
+		}
+		// The executor has no approval response channel. Close stdin without granting.
+		t.blocked = true
+		t.send(executor.Event{Kind: executor.PermissionRequested, RequestID: f.RequestID, Text: "Claude Code requested tool permission"})
+	case "control_response":
+		if !t.acknowledged && t.ctx.Err() != nil && f.Response.RequestID == "stop-1" && f.Response.Subtype == "success" {
+			t.acknowledged = true
+			t.send(executor.Event{Kind: executor.Acknowledged, RequestID: f.Response.RequestID})
+		}
+	case "assistant":
+		var content []struct{ Type, Text string }
+		if f.SessionID == "" || json.Unmarshal(f.Message.Content, &content) != nil {
+			return t.reject()
+		}
+		for _, block := range content {
+			if block.Type == "text" && block.Text != "" {
+				t.send(executor.Event{Kind: executor.PartialText, Text: block.Text})
+			}
+		}
+	case "stream_event":
+		if f.SessionID == "" {
+			return t.reject()
+		}
+		d := f.Event.Delta
+		if f.Event.Type == "content_block_delta" && d.Type == "text_delta" && d.Text != "" {
+			t.send(executor.Event{Kind: executor.PartialText, Text: d.Text})
+		}
+	case "result":
+		if f.SessionID == "" || f.IsError == nil || f.Subtype == "" {
+			return t.reject()
+		}
+		result := t.decodeResult(f)
+		t.result = &result
+		return false
+	}
+	return !t.blocked
+}
+
+func (t *turn) decodeResult(f frame) executor.Result {
+	switch {
+	case len(f.Denials) != 0 || t.blocked:
+		const reason = "Claude Code tool permission denied or unanswered"
+		t.send(executor.Event{Kind: executor.Diagnostic, Text: reason})
+		return executor.Result{Status: executor.Failed, Reason: reason}
+	case *f.IsError && f.Subtype == "error_during_execution" && t.acknowledged:
+		return executor.Result{Status: executor.Interrupted, Reason: "Claude Code interrupted"}
+	case *f.IsError || f.Subtype != "success":
+		return executor.Result{Status: executor.Failed, Reason: "Claude Code reported failure"}
+	case strings.TrimSpace(f.Result) == "" || (f.Stop != "" && f.Stop != "end_turn"):
+		return executor.Result{Status: executor.Failed, Reason: "Claude Code returned an incomplete response"}
+	default:
+		return executor.Result{Status: executor.Completed, FinalResponse: f.Result}
+	}
+}
+
+func (t *turn) outcome(exit int) executor.Result {
+	switch {
+	case t.ctx.Err() == context.DeadlineExceeded:
+		return executor.Result{Status: executor.Failed, Reason: "Claude Code timed out"}
+	case t.result.Status != executor.Completed:
+		return *t.result
+	case t.ctx.Err() != nil:
+		return executor.Result{Status: executor.Cancelled, Reason: "Claude Code cancelled"}
+	case exit != 0:
+		return executor.Result{Status: executor.Failed, Reason: "Claude Code exited unsuccessfully"}
+	default:
+		return *t.result
+	}
+}
