@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/process"
 )
 
 // Transport owns discovery, process lifetime and concurrent pipe draining.
@@ -23,7 +24,7 @@ import (
 // Report ordinary nonzero exits as codes, reserving errors for transport failures.
 type Transport interface {
 	Probe(ctx context.Context, args ...string) (path string, stdout []byte, err error)
-	Run(ctx context.Context, request Request, stdout func([]byte) bool) (exitCode *int, err error)
+	Run(ctx context.Context, request Request, stdout func([]byte) bool) (exitCode *int, stderr process.StderrSummary, err error)
 }
 
 type Request struct {
@@ -44,6 +45,9 @@ var versionLine = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+) \(Claude Code\)$
 func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
 	var caps executor.Capabilities
 	path, out, err := a.Transport.Probe(ctx, "--version")
+	if errors.Is(err, executor.ErrCleanup) {
+		return caps, executor.ErrCleanup
+	}
 	if err != nil || path == "" {
 		return caps, errors.New("Claude Code executable unavailable")
 	}
@@ -59,6 +63,9 @@ func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
 	}
 	var auth struct{ LoggedIn *bool }
 	path, out, err = a.Transport.Probe(ctx, "auth", "status", "--json")
+	if errors.Is(err, executor.ErrCleanup) {
+		return caps, executor.ErrCleanup
+	}
 	if err == nil && path == caps.Executable && json.Unmarshal(out, &auth) == nil && auth.LoggedIn != nil {
 		caps.Authentication = executor.Unavailable
 		if *auth.LoggedIn {
@@ -100,12 +107,21 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		emit(e)
 	}
 	stream := turn{ctx: ctx, send: send}
-	code, err := a.Transport.Run(ctx, req, stream.consume)
+	code, stderr, err := a.Transport.Run(ctx, req, stream.consume)
+	if text := stderr.Text(); text != "" {
+		send(executor.Event{Kind: executor.Diagnostic, Text: text})
+	}
 	if code != nil {
 		exit := *code
 		send(executor.Event{Kind: executor.ProcessExited, ExitCode: &exit})
 	}
+	if errors.Is(err, executor.ErrCleanup) {
+		return executor.ErrCleanup
+	}
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return ctx.Err()
+		}
 		return errors.New("Claude Code transport failed")
 	}
 	if stream.invalid {

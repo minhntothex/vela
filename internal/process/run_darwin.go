@@ -14,9 +14,6 @@ import (
 	"time"
 )
 
-// ErrCleanup means callers must not assume the workspace is free.
-var ErrCleanup = errors.New("process cleanup incomplete")
-
 const (
 	grace  = 250 * time.Millisecond
 	settle = 2 * time.Second
@@ -27,6 +24,10 @@ const (
 // Cancellation and deadline errors take precedence over an exit code.
 // After ErrCleanup, the reaper may still own cmd and its output writers.
 func Run(ctx context.Context, cmd *exec.Cmd) error {
+	return run(ctx, cmd, func() {})
+}
+
+func run(ctx context.Context, cmd *exec.Cmd, started func()) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -61,6 +62,7 @@ func Run(ctx context.Context, cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	started()
 	pid := cmd.Process.Pid
 	outcome := observe(ctx, queue, pid)
 
