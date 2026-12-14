@@ -26,14 +26,14 @@ Follow the [active platform decision](plan.md#active-platform). M0 is accepted f
 | M1.2 | X2 | — | Create the React, strict TypeScript, Vite, and pnpm workspace under `frontend/`. Verify a clean install, type check, build, and component smoke test. | Accepted · macOS · `256a28c` |
 | M1.3 | X1 | M1.1 | Add SQLite migrations, settings, and secret redaction. Test fresh setup, foreign keys, rollback, reopen, and synthetic secret removal. | Accepted · macOS · `e32c0e6` |
 | M1.4 | X2 | M1.1, M1.2 | Bind the desktop shell to the frontend. Display a typed response from Go and verify the native shell opens on both platforms. | Accepted on macOS · [Native WebView smoke test](../cmd/desktop/README.md#native-smoke-test) at `edbb49a` · Windows deferred |
-| M1.5 | X1 | M1.3, M1.4 | Configure macOS and Windows CI. Verify the build and test commands work without real CLI credentials. | Active · macOS · Windows deferred |
+| M1.5 | X1 | M1.3, M1.4 | Configure macOS and Windows CI. Verify the build and test commands work without real CLI credentials. | Accepted on macOS · [CI and native arm64 WebView](https://github.com/minhntothex/vela/actions/runs/49193479999) at `3fd9a64` · Windows deferred |
 
 ## M2 · Agent and command execution
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M2.1 | X1 | — | Define attempt, adapter, capability, event, and terminal result contracts. Test that acknowledgements, idle events, and stale results cannot complete a step. | Planned |
-| M2.2 | X2 | — | Build fake CLI fixtures for successful output, malformed events, stderr floods, timeouts, and a hanging grandchild. Verify each scenario independently. | Planned |
+| M2.1 | X1 | — | Define attempt, adapter, capability, event, and terminal result contracts. Test that acknowledgements, idle events, and stale results cannot complete a step. | Active · macOS |
+| M2.2 | X2 | — | Build fake CLI fixtures for successful output, malformed events, stderr floods, timeouts, and a hanging grandchild. Verify each scenario independently. | Active · macOS |
 | M2.3 | X1 | M2.1, M2.2 | Implement process ownership and command execution. Test separate arguments, accepted exit codes, timeout, and descendant cleanup on both systems. | Planned |
 | M2.4 | X2 | M2.1, M2.2 | Implement the Claude adapter against the agreed interface. Replay traces and verify final response, failed turn, permission request, and interruption behavior. | Planned |
 | M2.5 | X1 | M2.3 | Implement the Codex adapter. Test detection, version, supported options, result correlation, and cancellation against recorded fixtures. | Planned |
