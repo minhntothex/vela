@@ -1,0 +1,65 @@
+name: macOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - name: Test internal packages without CGO or frontend assets
+        run: CGO_ENABLED=0 go test -mod=readonly -count=1 ./internal/...
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.21.1'
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - name: Install and verify the frontend
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend typecheck
+          pnpm --dir frontend test
+          pnpm --dir frontend build
+
+      - name: Test and vet production packages
+        run: |
+          go test -mod=readonly -count=1 -tags production \
+            -ldflags='-extldflags=-mmacosx-version-min=14.0' ./...
+          go vet -mod=readonly -tags production ./...
+      - name: Build the native desktop executable
+        run: |
+          go build -mod=readonly -tags production -trimpath \
+            -ldflags='-s -w -extldflags=-mmacosx-version-min=14.0' \
+            -o "$RUNNER_TEMP/Vela" ./cmd/desktop
+
+      - name: Check the rendered WebView in a graphical session
+        timeout-minutes: 3
+        run: |
+          console_uid=$(stat -f %u /dev/console)
+          if [[ "$console_uid" != "$(id -u)" ]]; then
+            reason="WebView smoke skipped. The runner user does not own the macOS console. Rendering remains unverified."
+            echo "::warning::$reason"
+            echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          go test -mod=readonly -count=1 -v -tags 'production,desktop_smoke' \
+            -ldflags='-extldflags=-mmacosx-version-min=14.0' ./cmd/desktop
