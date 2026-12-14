@@ -1,20 +1,12 @@
 package desktop
 
 import (
-	"io"
+	"io/fs"
 	"net/http"
 )
 
-// Assets serves the startup page until the frontend bundle is available.
-func Assets() http.Handler {
+func Assets(bundle fs.FS) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Vela</title></head>
-<body><main><h1>Vela</h1></main></body>
-</html>`)
-	})
+	mux.Handle("GET /", http.FileServerFS(bundle))
 	return mux
 }

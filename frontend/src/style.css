@@ -11,6 +11,7 @@ main {
   display: grid;
   min-height: 100vh;
   place-items: center;
+  text-align: center;
 }
 
 h1 {
