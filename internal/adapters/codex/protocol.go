@@ -1,0 +1,376 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/minhntothex/vela/internal/executor"
+)
+
+const maxEarly = 32
+const maxEarlyBytes = 1 << 20
+
+var errProtocol = errors.New("invalid Codex App Server message")
+
+type frame struct {
+	ID     json.RawMessage `json:"id"`
+	Method *string         `json:"method"`
+	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+	Error  json.RawMessage `json:"error"`
+}
+
+func rpcID(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 {
+		return "", false
+	}
+	if raw[0] == '"' {
+		var id string
+		if json.Unmarshal(raw, &id) == nil && strings.TrimSpace(id) != "" {
+			return "s:" + id, true
+		}
+		return "", false
+	}
+	n, err := strconv.ParseInt(string(raw), 10, 64)
+	return "n:" + strconv.FormatInt(n, 10), err == nil
+}
+
+func object(data json.RawMessage, dst any) bool {
+	return len(data) > 0 && data[0] == '{' && json.Unmarshal(data, dst) == nil
+}
+
+func (s *state) receive(ctx context.Context) (frame, int, error) {
+	var f frame
+	data, err := s.session.Receive(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return f, 0, ctx.Err()
+		}
+		return f, 0, errors.New("Codex App Server disconnected before terminal result")
+	}
+	if len(data) > MaxFrameBytes || !utf8.Valid(data) || !object(bytes.Trim(data, " \t\r\n"), &f) {
+		return f, 0, errProtocol
+	}
+	if len(f.ID) != 0 {
+		if _, ok := rpcID(f.ID); !ok {
+			return f, 0, errProtocol
+		}
+	}
+	if f.Method == nil {
+		if len(f.ID) == 0 || (len(f.Result) == 0) == (len(f.Error) == 0) {
+			return f, 0, errProtocol
+		}
+	} else if *f.Method == "" || len(f.Result) != 0 || len(f.Error) != 0 {
+		return f, 0, errProtocol
+	}
+	return f, len(data), nil
+}
+
+type state struct {
+	session            Session
+	emit               func(executor.Event)
+	thread, turn       string
+	finalID, finalText string
+	serverRequests     map[string]struct{}
+}
+
+func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, model string) error {
+	if err := s.send(ctx, request(0, "initialize", map[string]any{
+		"clientInfo": map[string]string{"name": "vela", "title": "Vela", "version": "0.1"},
+	})); err != nil {
+		return err
+	}
+	var initialized struct {
+		UserAgent string `json:"userAgent"`
+	}
+	if err := s.reply(ctx, "n:0", &initialized); err != nil {
+		return err
+	}
+	if strings.TrimSpace(initialized.UserAgent) == "" {
+		return errProtocol
+	}
+	if err := s.send(ctx, map[string]any{"method": "initialized", "params": struct{}{}}); err != nil {
+		return err
+	}
+	params := map[string]any{"cwd": cwd, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "on-request"}
+	if model != "" {
+		params["model"] = model
+	}
+	if err := s.send(ctx, request(1, "thread/start", params)); err != nil {
+		return err
+	}
+	var started struct {
+		Thread struct {
+			ID  string
+			Cwd json.RawMessage
+		}
+		Cwd            json.RawMessage
+		Sandbox        struct{ Type string }
+		ApprovalPolicy string
+	}
+	if err := s.reply(ctx, "n:1", &started); err != nil {
+		return err
+	}
+	if strings.TrimSpace(started.Thread.ID) == "" || started.Sandbox.Type != "readOnly" ||
+		started.ApprovalPolicy != "on-request" {
+		return errors.New("Codex did not confirm thread and requested sandbox policy")
+	}
+	// Older or minimal replies may omit cwd. Any supplied echo must
+	// identify the requested directory, including through macOS symlinks.
+	if !matchesWorkspace(started.Cwd, workspace) || !matchesWorkspace(started.Thread.Cwd, workspace) {
+		return errors.New("Codex reported a different or invalid workspace")
+	}
+	s.thread = started.Thread.ID
+	return nil
+}
+
+func matchesWorkspace(raw json.RawMessage, workspace os.FileInfo) bool {
+	if raw == nil {
+		return true
+	}
+	var path string
+	if json.Unmarshal(raw, &path) != nil || !filepath.IsAbs(path) {
+		return false
+	}
+	echo, err := os.Stat(path)
+	return err == nil && os.SameFile(workspace, echo)
+}
+
+func (s *state) reply(ctx context.Context, id string, dst any) error {
+	for {
+		f, _, err := s.receive(ctx)
+		if err != nil {
+			return err
+		}
+		if f.Method != nil {
+			if _, err := s.answer(ctx, f); err != nil {
+				return err
+			}
+			continue
+		}
+		got, _ := rpcID(f.ID)
+		if got == id {
+			return decodeReply(f, dst)
+		}
+	}
+}
+
+func decodeReply(f frame, dst any) error {
+	if len(f.Error) != 0 {
+		return errors.New("Codex App Server rejected request")
+	}
+	if !object(f.Result, dst) {
+		return errProtocol
+	}
+	return nil
+}
+
+func (s *state) answer(ctx context.Context, f frame) (bool, error) {
+	if f.Method == nil || len(f.ID) == 0 {
+		return false, nil
+	}
+	id, _ := rpcID(f.ID)
+	if _, seen := s.serverRequests[id]; seen {
+		return false, nil
+	}
+	if len(s.serverRequests) >= 128 {
+		return false, errors.New("too many Codex App Server requests")
+	}
+	if s.serverRequests == nil {
+		s.serverRequests = make(map[string]struct{})
+	}
+	s.serverRequests[id] = struct{}{}
+	switch *f.Method {
+	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+		return true, s.send(ctx, map[string]any{"id": f.ID, "result": map[string]string{"decision": "decline"}})
+	default:
+		return false, s.send(ctx, map[string]any{"id": f.ID, "error": map[string]any{
+			"code": -32601, "message": "Unsupported request",
+		}})
+	}
+}
+
+type earlyEvent struct {
+	frame      frame
+	permission bool
+}
+
+func (s *state) awaitTurn(ctx, startup context.Context) (executor.Result, error) {
+	var early []earlyEvent
+	earlyBytes := 0
+	waitCtx := startup
+	var stop context.CancelFunc
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
+	interruptSent, acknowledged := false, false
+	for {
+		if ctx.Err() != nil && stop == nil {
+			waitCtx, stop = context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
+		}
+		if stop != nil && s.turn != "" && !interruptSent {
+			if err := s.send(waitCtx, request(3, "turn/interrupt", map[string]string{
+				"threadId": s.thread, "turnId": s.turn,
+			})); err != nil {
+				return executor.Result{}, err
+			}
+			interruptSent = true
+		}
+		f, size, err := s.receive(waitCtx)
+		if err != nil {
+			if ctx.Err() != nil && stop == nil && errors.Is(err, ctx.Err()) {
+				continue // Re-arm the read with the bounded interrupt context.
+			}
+			return executor.Result{}, err
+		}
+		if f.Method != nil {
+			permission, err := s.answer(waitCtx, f)
+			if err != nil {
+				return executor.Result{}, err
+			}
+			if !tracked(f, permission) {
+				continue
+			}
+			if s.turn == "" {
+				earlyBytes += size
+				if len(early) >= maxEarly || earlyBytes > maxEarlyBytes {
+					return executor.Result{}, errors.New("Codex early notification buffer exceeded")
+				}
+				early = append(early, earlyEvent{f, permission})
+				continue
+			}
+			if result, done, err := s.event(f, permission, ctx.Err()); done || err != nil {
+				return result, err
+			}
+			continue
+		}
+		id, _ := rpcID(f.ID)
+		switch {
+		case id == "n:2" && s.turn == "":
+			var started struct {
+				Turn turnState
+			}
+			if err := decodeReply(f, &started); err != nil {
+				return executor.Result{}, err
+			}
+			if strings.TrimSpace(started.Turn.ID) == "" || started.Turn.Status != "inProgress" {
+				return executor.Result{}, errProtocol
+			}
+			s.turn = started.Turn.ID
+			if stop == nil {
+				waitCtx = ctx
+			}
+			for _, early := range early {
+				if result, done, err := s.event(early.frame, early.permission, ctx.Err()); done || err != nil {
+					return result, err
+				}
+			}
+			early = nil
+		case id == "n:3" && interruptSent && !acknowledged:
+			var ack struct{}
+			if err := decodeReply(f, &ack); err != nil {
+				return executor.Result{}, err
+			}
+			acknowledged = true
+			s.emit(executor.Event{Kind: executor.Acknowledged})
+		}
+	}
+}
+
+func tracked(f frame, permission bool) bool {
+	switch *f.Method {
+	case "turn/completed", "item/completed", "error":
+		return f.ID == nil
+	default:
+		return permission
+	}
+}
+
+type turnState struct {
+	ID     string
+	Status string
+}
+
+func (s *state) event(f frame, permission bool, cause error) (executor.Result, bool, error) {
+	var params struct {
+		ThreadID string
+		TurnID   string
+		Turn     turnState
+		Item     json.RawMessage
+	}
+	if !object(f.Params, &params) || strings.TrimSpace(params.ThreadID) == "" {
+		return executor.Result{}, false, errProtocol
+	}
+	if params.ThreadID != s.thread {
+		return executor.Result{}, false, nil
+	}
+	turn := params.TurnID
+	if *f.Method == "turn/completed" {
+		turn = params.Turn.ID
+	}
+	if strings.TrimSpace(turn) == "" {
+		return executor.Result{}, false, errProtocol
+	}
+	if turn != s.turn {
+		return executor.Result{}, false, nil
+	}
+	if permission {
+		id, _ := rpcID(f.ID)
+		s.emit(executor.Event{Kind: executor.PermissionRequested, RequestID: id, Text: "Codex permission request declined"})
+		return executor.Result{}, false, nil
+	}
+	switch *f.Method {
+	case "error":
+		s.emit(executor.Event{Kind: executor.Diagnostic, Text: "Codex reported a turn error"})
+	case "item/completed":
+		var item struct {
+			ID, Type, Phase string
+			Text            *string
+		}
+		if !object(params.Item, &item) || item.Type == "" {
+			return executor.Result{}, false, errProtocol
+		}
+		if item.Type == "agentMessage" && item.Phase == "final_answer" {
+			if strings.TrimSpace(item.ID) == "" || item.Text == nil || strings.TrimSpace(*item.Text) == "" {
+				return executor.Result{}, false, errProtocol
+			}
+			if s.finalID != "" && (s.finalID != item.ID || s.finalText != *item.Text) {
+				return executor.Result{}, false, errors.New("ambiguous Codex final answer")
+			}
+			s.finalID, s.finalText = item.ID, *item.Text
+		}
+	case "turn/completed":
+		status := executor.Status(params.Turn.Status)
+		switch status {
+		case executor.Completed, executor.Failed, executor.Interrupted:
+		default:
+			return executor.Result{}, false, errProtocol
+		}
+		switch {
+		case errors.Is(cause, context.DeadlineExceeded):
+			return executor.Result{Status: executor.Failed, Reason: "Codex turn timed out"}, true, nil
+		case status == executor.Completed:
+			if errors.Is(cause, context.Canceled) {
+				return executor.Result{Status: executor.Cancelled, Reason: "Codex completed after cancellation"}, true, nil
+			}
+			if s.finalID == "" {
+				return executor.Result{}, false, errors.New("Codex completed without a final answer")
+			}
+			return executor.Result{Status: executor.Completed, FinalResponse: s.finalText}, true, nil
+		case status == executor.Failed:
+			return executor.Result{Status: executor.Failed, Reason: "Codex turn failed"}, true, nil
+		default:
+			return executor.Result{Status: executor.Interrupted, Reason: "Codex turn interrupted"}, true, nil
+		}
+	}
+	return executor.Result{}, false, nil
+}
