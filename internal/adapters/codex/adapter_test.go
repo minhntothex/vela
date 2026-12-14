@@ -1,0 +1,202 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/minhntothex/vela/internal/executor"
+)
+
+type transport struct {
+	session   *script
+	probe     string
+	probeErr  error
+	workspace string
+}
+
+func (t *transport) Probe(context.Context) (string, []byte, error) {
+	return "/bin/codex", []byte(t.probe), t.probeErr
+}
+func (t *transport) Open(_ context.Context, workspace string) (Session, error) {
+	t.workspace = workspace
+	return t.session, nil
+}
+
+type script struct {
+	frames     []string
+	sent       []frame
+	beforeRead func(*script, context.Context)
+	closed     bool
+	closeErr   error
+}
+
+func (s *script) Send(_ context.Context, line []byte) error {
+	var f frame
+	if line[len(line)-1] != '\n' || json.Unmarshal(line, &f) != nil {
+		return errors.New("bad JSONL")
+	}
+	s.sent = append(s.sent, f)
+	return nil
+}
+func (s *script) Receive(ctx context.Context) ([]byte, error) {
+	if s.beforeRead != nil {
+		s.beforeRead(s, ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(s.frames) == 0 {
+		return nil, io.EOF
+	}
+	line := s.frames[0]
+	s.frames = s.frames[1:]
+	return []byte(line), nil
+}
+func (s *script) Close(context.Context) error {
+	s.closed = true
+	return s.closeErr
+}
+
+const (
+	initialized = `{"id":0,"result":{"userAgent":"codex"}}`
+	thread      = `{"id":1,"result":{"thread":{"id":"T"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request"}}`
+	started     = `{"id":2,"result":{"turn":{"id":"U","status":"inProgress"}}}`
+	final       = `{"method":"item/completed","params":{"threadId":"T","turnId":"U","item":{"id":"I","type":"agentMessage","phase":"final_answer","text":"VELA_OK"}}}`
+	completed   = `{"method":"turn/completed","params":{"threadId":"T","turn":{"id":"U","status":"completed"}}}`
+	failed      = `{"method":"turn/completed","params":{"threadId":"T","turn":{"id":"U","status":"failed","error":{"message":"secret"}}}}`
+	interrupted = `{"method":"turn/completed","params":{"threadId":"T","turn":{"id":"U","status":"interrupted"}}}`
+	approval    = `{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"T","turnId":"U","command":"secret"}}`
+)
+
+func attempt(t *testing.T) executor.Attempt {
+	return executor.Attempt{Key: executor.AttemptKey{RunID: "run", StepID: "step", AttemptID: "attempt"}, Workspace: t.TempDir(), Prompt: "Δ\r\nPlan\n"}
+}
+
+func run(ctx context.Context, a executor.Attempt, s *script) ([]executor.Event, error) {
+	var events []executor.Event
+	err := (Adapter{Transport: &transport{session: s}, Model: "synthetic"}).Run(ctx, a, func(e executor.Event) {
+		events = append(events, e)
+	})
+	return events, err
+}
+
+func TestDetect(t *testing.T) {
+	for _, tc := range []struct {
+		output, want string
+		interrupt    executor.Availability
+	}{
+		{"codex-cli 0.177.3\n", "0.177.3", executor.Available},
+		{"codex-cli 0.200.0-rc.1", "0.200.0-rc.1", executor.Unknown},
+		{"secret", "", executor.Unknown},
+	} {
+		caps, err := (Adapter{Transport: &transport{probe: tc.output}}).Detect(t.Context())
+		if tc.want == "" {
+			if err == nil || strings.Contains(err.Error(), tc.output) {
+				t.Fatalf("version error = %v", err)
+			}
+		} else if err != nil || caps.Executable != "/bin/codex" || caps.Version != tc.want ||
+			caps.Interrupt != tc.interrupt || caps.Authentication != executor.Unknown ||
+			caps.Questions != executor.Unknown || caps.Permissions != executor.Unavailable {
+			t.Fatalf("capabilities = %+v, error = %v", caps, err)
+		}
+	}
+	_, err := (Adapter{Transport: &transport{probeErr: errors.New("secret")}}).Detect(t.Context())
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("unsanitized or absent probe error: %v", err)
+	}
+}
+
+func TestInvalidAttemptDoesNotOpen(t *testing.T) {
+	for _, mutate := range []func(*executor.Attempt){
+		func(a *executor.Attempt) { a.Key.RunID = " " },
+		func(a *executor.Attempt) { a.Key.StepID = "" },
+		func(a *executor.Attempt) { a.Key.AttemptID = "\t" },
+		func(a *executor.Attempt) { a.Workspace = "." },
+		func(a *executor.Attempt) { a.Workspace = filepath.Join(a.Workspace, "missing") },
+		func(a *executor.Attempt) {
+			a.Workspace = filepath.Join(a.Workspace, "file")
+			if err := os.WriteFile(a.Workspace, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		func(a *executor.Attempt) { a.Prompt = "\xff" },
+	} {
+		a := attempt(t)
+		mutate(&a)
+		tr := &transport{}
+		err := (Adapter{Transport: tr}).Run(t.Context(), a, func(executor.Event) { t.Fatal("unexpected event") })
+		if err == nil || tr.workspace != "" {
+			t.Fatalf("invalid attempt opened: %v", err)
+		}
+	}
+}
+
+func TestReplay(t *testing.T) {
+	// M0.3 retained event selections, so the envelopes and item IDs here
+	// reconstruct that trace. Added interleavings exercise the correlation.
+	for _, tc := range []struct {
+		name   string
+		frames []string
+		status executor.Status
+		answer string
+	}{
+		{"success", []string{
+			strings.Replace(final, `"U"`, `"stale"`, 1), final, final, completed,
+			`{"id":"2","result":{"turn":{"id":"unrelated","status":"inProgress"}}}`,
+			`{"id":3,"result":{}}`, started, completed,
+		}, executor.Completed, "VELA_OK"},
+		{"failure", []string{started, final, `{"method":"error","params":{"threadId":"T","turnId":"U","error":{"message":"secret"}}}`, failed}, executor.Failed, ""},
+		{"permission", []string{approval, started, approval, strings.Replace(final, "VELA_OK", "VELA_DENIED", 1), completed}, executor.Completed, "VELA_DENIED"},
+		{"interrupt", []string{started, interrupted}, executor.Interrupted, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &script{frames: append([]string{thread, initialized, thread}, tc.frames...)}
+			a := attempt(t)
+			ev, err := run(t.Context(), a, s)
+			if err != nil || !s.closed {
+				t.Fatalf("run: %v, closed=%t", err, s.closed)
+			}
+			var results []executor.Result
+			for _, e := range ev {
+				if e.Key != a.Key || strings.Contains(e.Text, "secret") || strings.Contains(e.Result.Reason, "secret") {
+					t.Fatalf("invalid event: %+v", e)
+				}
+				if e.Kind == executor.Terminal {
+					results = append(results, e.Result)
+				}
+			}
+			if len(results) != 1 || results[0].Status != tc.status || results[0].FinalResponse != tc.answer {
+				t.Fatalf("terminal results = %+v", results)
+			}
+			if tc.name == "permission" {
+				reply := s.sent[len(s.sent)-1]
+				if reply.Method != nil || string(reply.ID) != "0" || string(reply.Result) != `{"decision":"decline"}` ||
+					len(ev) != 2 || ev[0].Kind != executor.PermissionRequested || ev[0].RequestID != "n:0" {
+					t.Fatalf("permission reply/events = %+v, %+v", reply, ev)
+				}
+			}
+			var params struct {
+				Cwd, Model, Sandbox, ApprovalPolicy string
+				Ephemeral                           bool
+			}
+			if json.Unmarshal(s.sent[2].Params, &params) != nil || params.Cwd != a.Workspace || params.Model != "synthetic" ||
+				params.Sandbox != "read-only" || params.ApprovalPolicy != "on-request" || !params.Ephemeral {
+				t.Fatalf("thread options: %s", s.sent[2].Params)
+			}
+			var turnParams struct {
+				ThreadID string
+				Input    []struct{ Text string }
+			}
+			if json.Unmarshal(s.sent[3].Params, &turnParams) != nil || turnParams.ThreadID != "T" ||
+				len(turnParams.Input) != 1 || turnParams.Input[0].Text != a.Prompt {
+				t.Fatalf("turn input: %s", s.sent[3].Params)
+			}
+		})
+	}
+}
