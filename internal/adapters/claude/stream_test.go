@@ -1,0 +1,213 @@
+package claude
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/minhntothex/vela/internal/executor"
+)
+
+const (
+	initLine = `{"type":"system","subtype":"init","session_id":"s"}`
+	delta    = `{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"part"}}}`
+	partial  = `{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"intermediate"}]}}`
+	final    = `{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":" Δ\r\n "}`
+	failure  = `{"type":"result","session_id":"s","subtype":"error_during_execution","is_error":true,"result":"` + secret + `"}`
+	ack      = `{"type":"control_response","response":{"subtype":"success","request_id":"stop-1"}}`
+	request  = `{"type":"control_request","request_id":"permission-7","request":{"subtype":"can_use_tool","tool_name":"Write","input":"` + secret + `"}}`
+)
+
+func play(code *int, err error, lines ...string) fakeTransport {
+	return fakeTransport{run: func(_ Request, consume func([]byte) bool) (*int, error) {
+		for _, line := range lines {
+			consume([]byte(line))
+		}
+		return code, err
+	}}
+}
+
+func TestOnlyMatchingFinalSuppliesOutput(t *testing.T) {
+	stale := strings.ReplaceAll(failure, `"s"`, `"old"`)
+	events, err := record(t, t.Context(), play(new(int), nil, initLine, delta, partial, stale, final))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := terminal(t, events, 0, executor.Completed)
+	if got.FinalResponse != " Δ\r\n " {
+		t.Fatalf("final text changed: %q", got.FinalResponse)
+	}
+	var text []string
+	for _, e := range events {
+		if e.Kind == executor.PartialText {
+			text = append(text, e.Text)
+		}
+	}
+	if !slices.Equal(text, []string{"part", "intermediate"}) {
+		t.Fatalf("partial events = %q", text)
+	}
+}
+
+func TestPermissionAfterResult(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tail   string
+		reject bool
+	}{
+		{"sessionless request", request, true},
+		{"matching session request", strings.Replace(request, "{", `{"session_id":"s",`, 1), true},
+		{"unrelated session request", strings.Replace(request, "{", `{"session_id":"old",`, 1), false},
+		{"trailing metadata", `{"type":"rate_limit_event","session_id":"s"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events, err := record(t, t.Context(), play(new(int), nil, initLine, final, tc.tail))
+			if !tc.reject {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := terminal(t, events, 0, executor.Completed); got.FinalResponse != " Δ\r\n " {
+					t.Fatalf("final text changed: %q", got.FinalResponse)
+				}
+				if len(events) != 3 {
+					t.Fatalf("tail emitted unexpected events: %+v", events)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("late permission request did not invalidate the result")
+			}
+			if !slices.ContainsFunc(events, func(e executor.Event) bool {
+				return e.Kind == executor.PermissionRequested || e.Kind == executor.Diagnostic
+			}) {
+				t.Fatal("late permission request was not surfaced")
+			}
+			if slices.ContainsFunc(events, func(e executor.Event) bool { return e.Kind == executor.Terminal }) {
+				t.Fatal("invalid stream emitted a terminal result")
+			}
+		})
+	}
+}
+
+func TestUnresolvedStreams(t *testing.T) {
+	for name, transport := range map[string]fakeTransport{
+		"partial only":    play(new(int), nil, initLine, partial),
+		"missing init":    play(new(int), nil, final),
+		"wrong session":   play(new(int), nil, initLine, strings.ReplaceAll(final, `"s"`, `"old"`)),
+		"bad JSON":        play(new(int), nil, initLine, secret, final),
+		"oversize":        play(new(int), nil, initLine, strings.Repeat(" ", MaxLineBytes)+partial, final),
+		"no error flag":   play(new(int), nil, initLine, strings.Replace(final, `"is_error":false,`, "", 1)),
+		"missing session": play(new(int), nil, initLine, strings.Replace(final, `"session_id":"s",`, "", 1)),
+		"duplicate":       play(new(int), nil, initLine, final, final),
+		"conflict":        play(new(int), nil, initLine, final, failure),
+		"malformed tail":  play(new(int), nil, initLine, final, "{"),
+		"lost exit":       play(nil, nil, initLine, final),
+		"cleanup failure": play(new(int), errors.New(secret), initLine, final),
+	} {
+		t.Run(name, func(t *testing.T) {
+			events, err := record(t, t.Context(), transport)
+			if err == nil {
+				t.Fatal("missing adapter error")
+			}
+			for _, e := range events {
+				if e.Kind == executor.Terminal {
+					t.Fatal("unresolved stream emitted a terminal result")
+				}
+			}
+		})
+	}
+}
+
+func TestFailedTurns(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		code  int
+		lines []string
+	}{
+		{"nonzero exit", 2, []string{final}},
+		{"provider error", 1, []string{ack, failure}},
+		{"empty response", 0, []string{strings.Replace(final, "Δ", "", 1)}},
+		{"unanswered permission", 0, []string{request, final}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events, err := record(t, t.Context(), play(&tc.code, nil, append([]string{initLine}, tc.lines...)...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			terminal(t, events, tc.code, executor.Failed)
+			for _, e := range events {
+				if e.Kind == executor.Acknowledged {
+					t.Fatal("unsolicited acknowledgement")
+				}
+			}
+			if tc.lines[0] == request && (events[1].Kind != executor.PermissionRequested || events[1].RequestID != "permission-7") {
+				t.Fatal("lost permission request ID")
+			}
+		})
+	}
+}
+
+func TestDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		events, err := record(t, ctx, fakeTransport{run: func(_ Request, line func([]byte) bool) (*int, error) {
+			line([]byte(initLine))
+			line([]byte(final))
+			<-ctx.Done()
+			return new(int), nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := terminal(t, events, 0, executor.Failed)
+		if got.Reason != "Claude Code timed out" {
+			t.Fatalf("wrong timeout reason: %s", got.Reason)
+		}
+	})
+}
+
+func TestInterrupt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		end    string
+		status executor.Status
+	}{
+		{"ack alone", "", ""},
+		{"error after acknowledgement", failure, executor.Interrupted},
+		{"late success", final, executor.Cancelled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			events, err := record(t, ctx, fakeTransport{run: func(_ Request, line func([]byte) bool) (*int, error) {
+				line([]byte(initLine))
+				cancel()
+				line([]byte(strings.Replace(ack, "stop-1", "unrelated", 1)))
+				line([]byte(ack))
+				line([]byte(partial))
+				if tc.end != "" {
+					line([]byte(tc.end))
+				}
+				return new(int), nil
+			}})
+			if len(events) < 4 || events[1].Kind != executor.Acknowledged || events[1].RequestID != "stop-1" ||
+				events[2].Kind != executor.PartialText || events[3].Kind != executor.ProcessExited {
+				t.Fatalf("incorrect interrupt sequence: %+v", events)
+			}
+			if tc.end == "" {
+				if err == nil || len(events) != 4 {
+					t.Fatal("acknowledgement completed an attempt")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			terminal(t, events, 0, tc.status)
+		})
+	}
+}
