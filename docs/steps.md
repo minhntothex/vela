@@ -32,7 +32,7 @@ Follow the [active platform decision](plan.md#active-platform). M0 is accepted f
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M2.1 | X1 | — | Define attempt, adapter, capability, event, and terminal result contracts. Test that acknowledgements, idle events, and stale results cannot complete a step. | Active · macOS |
+| M2.1 | X1 | — | Define attempt, adapter, capability, event, and terminal result contracts. Test that acknowledgements, idle events, and stale results cannot complete a step. | Accepted · macOS · `9d62f7c` |
 | M2.2 | X2 | — | Build fake CLI fixtures for successful output, malformed events, stderr floods, timeouts, and a hanging grandchild. Verify each scenario independently. | Active · macOS |
 | M2.3 | X1 | M2.1, M2.2 | Implement process ownership and command execution. Test separate arguments, accepted exit codes, timeout, and descendant cleanup on both systems. | Planned |
 | M2.4 | X2 | M2.1, M2.2 | Implement the Claude adapter against the agreed interface. Replay traces and verify final response, failed turn, permission request, and interruption behavior. | Planned |
