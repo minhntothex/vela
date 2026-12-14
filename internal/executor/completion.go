@@ -16,12 +16,16 @@ func NewCompletion(key AttemptKey) *Completion {
 	return &Completion{key: key}
 }
 
+func validAttemptKey(key AttemptKey) bool {
+	return strings.TrimSpace(key.RunID) != "" &&
+		strings.TrimSpace(key.StepID) != "" &&
+		strings.TrimSpace(key.AttemptID) != ""
+}
+
 // Accept returns the result only to the caller that wins the terminal transition.
 // Invalid, unrelated and nonterminal events leave the attempt open.
 func (c *Completion) Accept(event Event) (Result, bool) {
-	if event.Kind != Terminal || event.Key != c.key ||
-		strings.TrimSpace(c.key.RunID) == "" || strings.TrimSpace(c.key.StepID) == "" ||
-		strings.TrimSpace(c.key.AttemptID) == "" {
+	if event.Kind != Terminal || event.Key != c.key || !validAttemptKey(c.key) {
 		return Result{}, false
 	}
 
