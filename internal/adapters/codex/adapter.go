@@ -1,0 +1,169 @@
+// Package codex adapts the App Server JSONL protocol to executor events.
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/minhntothex/vela/internal/executor"
+)
+
+// MaxFrameBytes limits a JSONL frame excluding its newline. Receive must enforce
+// this before allocating an unbounded buffer. Send and Receive honor context
+// independently, and canceling a read must leave the stream usable for interrupt.
+const MaxFrameBytes = 256 << 10
+
+const (
+	startupLimit  = 10 * time.Second
+	shutdownLimit = 3 * time.Second
+)
+
+type Transport interface {
+	// Probe returns the resolved executable and bounded output of --version.
+	Probe(context.Context) (path string, stdout []byte, err error)
+	// Open starts a fresh app-server --stdio in workspace, using the same
+	// installation as Probe. Its context bounds startup. On error it must
+	// clean up any partially started server.
+	Open(ctx context.Context, workspace string) (Session, error)
+}
+
+type Session interface {
+	Send(context.Context, []byte) error
+	Receive(context.Context) ([]byte, error)
+	// Close ends stdio, drains stderr separately and reaps the owned server
+	// and descendants. Force shutdown on expiry and report uncertain cleanup.
+	Close(context.Context) error
+}
+
+type Adapter struct {
+	Transport Transport
+	// Model is optional. Empty uses the server default.
+	Model string
+}
+
+var _ executor.Adapter = Adapter{}
+var versionLine = regexp.MustCompile(`^codex-cli ([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?)$`)
+
+func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
+	var caps executor.Capabilities
+	if a.Transport == nil {
+		return caps, errors.New("Codex transport required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, startupLimit)
+	defer cancel()
+	path, output, err := a.Transport.Probe(ctx)
+	if err != nil || !filepath.IsAbs(path) {
+		return caps, errors.New("Codex executable unavailable")
+	}
+	if len(output) > MaxFrameBytes {
+		return caps, errors.New("oversized Codex version output")
+	}
+	match := versionLine.FindStringSubmatch(strings.TrimSpace(string(output)))
+	if match == nil {
+		return caps, errors.New("unrecognized Codex version")
+	}
+	caps.Executable, caps.Version = path, match[1]
+	if caps.Version == "0.177.3" {
+		caps.Interrupt = executor.Available
+	}
+	// The adapter can decline permissions. It does not offer host approval.
+	caps.Permissions = executor.Unavailable
+	return caps, nil
+}
+
+func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(executor.Event)) (runErr error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	defer func() {
+		if runErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(runErr, context.DeadlineExceeded) {
+			runErr = errors.Join(runErr, context.DeadlineExceeded)
+		}
+	}()
+	key := attempt.Key
+	if strings.TrimSpace(key.RunID) == "" || strings.TrimSpace(key.StepID) == "" ||
+		strings.TrimSpace(key.AttemptID) == "" {
+		return errors.New("Codex requires a complete attempt identity")
+	}
+	if !filepath.IsAbs(attempt.Workspace) {
+		return errors.New("Codex requires an absolute workspace")
+	}
+	info, err := os.Stat(attempt.Workspace)
+	if err != nil || !info.IsDir() {
+		return errors.New("Codex workspace must be an existing directory")
+	}
+	if !utf8.ValidString(attempt.Prompt) || !utf8.ValidString(a.Model) ||
+		a.Model != "" && strings.TrimSpace(a.Model) == "" {
+		return errors.New("invalid Codex prompt or model")
+	}
+	if a.Transport == nil || emit == nil {
+		return errors.New("Codex transport and event sink required")
+	}
+
+	startup, cancel := context.WithTimeout(ctx, startupLimit)
+	defer cancel()
+	session, err := a.Transport.Open(startup, attempt.Workspace)
+	if err != nil || session == nil {
+		return errors.New("Codex App Server startup failed")
+	}
+	var terminal *executor.Result
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
+		defer cancel()
+		if session.Close(closeCtx) != nil {
+			runErr = errors.Join(runErr, ErrCleanup)
+			return
+		}
+		if terminal != nil {
+			emit(executor.Event{Key: key, Kind: executor.Terminal, Result: *terminal})
+		}
+	}()
+	s := state{session: session, emit: func(event executor.Event) {
+		event.Key = key
+		emit(event)
+	}}
+	if err := s.initialize(startup, attempt.Workspace, info, a.Model); err != nil {
+		return err
+	}
+	prompt := map[string]any{"type": "text", "text": attempt.Prompt, "text_elements": []any{}}
+	if err := s.send(startup, request(2, "turn/start", map[string]any{
+		"threadId": s.thread, "input": []any{prompt},
+	})); err != nil {
+		return err
+	}
+	result, err := s.awaitTurn(ctx, startup)
+	if err == nil {
+		terminal = &result
+	}
+	return err
+}
+
+var ErrCleanup = errors.New("Codex App Server cleanup unconfirmed")
+
+func request(id int, method string, params any) map[string]any {
+	return map[string]any{"id": id, "method": method, "params": params}
+}
+
+func (s *state) send(ctx context.Context, value any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	data, err := json.Marshal(value)
+	if err != nil || len(data) > MaxFrameBytes {
+		return errors.New("invalid or oversized Codex request")
+	}
+	if err := s.session.Send(ctx, append(data, '\n')); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("Codex App Server write failed")
+	}
+	return nil
+}
