@@ -150,6 +150,17 @@ func TestFailedTurns(t *testing.T) {
 	}
 }
 
+func TestUncertainCleanupWithholdsCompletion(t *testing.T) {
+	events, err := record(t, t.Context(), play(new(int),
+		errors.Join(executor.ErrCleanup, errors.New(secret)), initLine, final))
+	if !errors.Is(err, executor.ErrCleanup) {
+		t.Fatal("cleanup uncertainty was lost")
+	}
+	if slices.ContainsFunc(events, func(e executor.Event) bool { return e.Kind == executor.Terminal }) {
+		t.Fatal("unconfirmed cleanup emitted a terminal result")
+	}
+}
+
 func TestDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)

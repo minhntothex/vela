@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/process"
 )
 
 type transport struct {
@@ -58,6 +59,8 @@ func (s *script) Receive(ctx context.Context) ([]byte, error) {
 	s.frames = s.frames[1:]
 	return []byte(line), nil
 }
+func (s *script) StderrSummary() process.StderrSummary { return process.StderrSummary{} }
+
 func (s *script) Close(context.Context) error {
 	s.closed = true
 	return s.closeErr
