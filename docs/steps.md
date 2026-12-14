@@ -37,7 +37,7 @@ Follow the [active platform decision](plan.md#active-platform). M0 is accepted f
 | M2.3 | X1 | M2.1, M2.2 | Implement process ownership and command execution. Test separate arguments, accepted exit codes, timeout, and descendant cleanup on both systems. | Accepted on macOS · `7b31641` · Windows deferred |
 | M2.4 | X2 | M2.1, M2.2 | Implement the Claude adapter against the agreed interface. Replay traces and verify final response, failed turn, permission request, and interruption behavior. | Accepted · macOS replay at `4824161` · Live integration in M2.6 |
 | M2.5 | X1 | M2.3 | Implement the Codex adapter. Test detection, version, supported options, result correlation, and cancellation against recorded fixtures. | Accepted · macOS replay at `ebafe35` · Live integration in M2.6 |
-| M2.6 | X2 | M2.4, M2.5 | Integrate both adapters with the executor. Run the shared contract suite and one live smoke test per provider. Record unsupported capabilities. | Active · macOS |
+| M2.6 | X2 | M2.4, M2.5 | Integrate both adapters with the executor. Run the shared contract suite and one live smoke test per provider. Record unsupported capabilities. | Accepted on macOS · [Live smoke tests and limitations](../spikes/integration/README.md) · [CI](https://github.com/minhntothex/vela/actions/runs/49239993934) at `0d99b37` |
 
 ## M3 · Sequential workflows
 
