@@ -1,0 +1,125 @@
+// Package claude translates one Claude Code stream-json session per attempt.
+package claude
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/minhntothex/vela/internal/executor"
+)
+
+// Transport owns discovery, process lifetime and concurrent pipe draining.
+// Probe uses the configured executable (or PATH) and returns its resolved path
+// and bounded stdout. Run uses the same installation in a fresh process.
+// It writes Input once and keeps stdin open for cancellation. On cancellation
+// write Interrupt once before bounded shutdown. Serialize stdout callbacks,
+// one JSON line (at most MaxLineBytes) per call. A false return closes
+// stdin without answering outstanding permissions, but keep delivering
+// stdout through EOF to detect duplicate results. Return only after cleanup.
+// Report ordinary nonzero exits as codes, reserving errors for transport failures.
+type Transport interface {
+	Probe(ctx context.Context, args ...string) (path string, stdout []byte, err error)
+	Run(ctx context.Context, request Request, stdout func([]byte) bool) (exitCode *int, err error)
+}
+
+type Request struct {
+	Workspace string
+	Args      []string
+	Input     []byte
+	Interrupt []byte
+}
+
+type Adapter struct {
+	Transport Transport
+}
+
+var _ executor.Adapter = Adapter{}
+
+var versionLine = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+) \(Claude Code\)$`)
+
+func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
+	var caps executor.Capabilities
+	path, out, err := a.Transport.Probe(ctx, "--version")
+	if err != nil || path == "" {
+		return caps, errors.New("Claude Code executable unavailable")
+	}
+	match := versionLine.FindStringSubmatch(strings.TrimSpace(string(out)))
+	if match == nil {
+		return caps, errors.New("unrecognized Claude Code version")
+	}
+	caps.Executable, caps.Version = path, match[1]
+	// Only this build has an observed interrupt exchange. Receiving a
+	// permission request alone does not establish host approval support.
+	if caps.Version == "2.1.346" {
+		caps.Interrupt = executor.Available
+	}
+	var auth struct{ LoggedIn *bool }
+	path, out, err = a.Transport.Probe(ctx, "auth", "status", "--json")
+	if err == nil && path == caps.Executable && json.Unmarshal(out, &auth) == nil && auth.LoggedIn != nil {
+		caps.Authentication = executor.Unavailable
+		if *auth.LoggedIn {
+			caps.Authentication = executor.Available
+		}
+	}
+	return caps, nil
+}
+
+func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(executor.Event)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	key := attempt.Key
+	if strings.TrimSpace(key.RunID) == "" || strings.TrimSpace(key.StepID) == "" ||
+		strings.TrimSpace(key.AttemptID) == "" {
+		return errors.New("Claude Code requires a complete attempt identity")
+	}
+	if attempt.Workspace == "" {
+		return errors.New("Claude Code requires an explicit workspace")
+	}
+	if !utf8.ValidString(attempt.Prompt) {
+		return errors.New("invalid UTF-8 prompt")
+	}
+	prompt, _ := json.Marshal(attempt.Prompt)
+	req := Request{
+		Workspace: attempt.Workspace,
+		Args: []string{
+			"-p", "--safe-mode", "--restricted", "--strict-mcp-config", "--disable-slash-commands",
+			"--no-session-persistence", "--verbose", "--input-format", "stream-json",
+			"--output-format", "stream-json", "--include-partial-messages",
+			"--permission-mode", "manual", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
+		},
+		Input:     []byte(`{"type":"user","message":{"role":"user","content":` + string(prompt) + "}}\n"),
+		Interrupt: []byte(`{"type":"control_request","request_id":"stop-1","request":{"subtype":"interrupt"}}` + "\n"),
+	}
+	send := func(e executor.Event) {
+		e.Key = key
+		emit(e)
+	}
+	stream := turn{ctx: ctx, send: send}
+	code, err := a.Transport.Run(ctx, req, stream.consume)
+	if code != nil {
+		exit := *code
+		send(executor.Event{Kind: executor.ProcessExited, ExitCode: &exit})
+	}
+	if err != nil {
+		return errors.New("Claude Code transport failed")
+	}
+	if stream.invalid {
+		return errors.New("invalid Claude Code event stream")
+	}
+	if ctx.Err() != nil && (code == nil || stream.result == nil) {
+		return ctx.Err()
+	}
+	if code == nil {
+		return errors.New("Claude Code exit unconfirmed")
+	}
+	if stream.result == nil {
+		return errors.New("Claude Code terminal result missing")
+	}
+	send(executor.Event{Kind: executor.Terminal, Result: stream.outcome(*code)})
+	return nil
+}
