@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/process"
 )
 
 const secret = "SYNTHETIC_SECRET"
@@ -24,8 +25,9 @@ func (f fakeTransport) Probe(_ context.Context, args ...string) (string, []byte,
 	return f.probe(args...)
 }
 
-func (f fakeTransport) Run(_ context.Context, r Request, line func([]byte) bool) (*int, error) {
-	return f.run(r, line)
+func (f fakeTransport) Run(_ context.Context, r Request, line func([]byte) bool) (*int, process.StderrSummary, error) {
+	code, err := f.run(r, line)
+	return code, process.StderrSummary{}, err
 }
 
 func TestDetect(t *testing.T) {

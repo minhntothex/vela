@@ -1,7 +1,14 @@
 // Package executor defines the boundary between a workflow attempt and its adapter.
 package executor
 
-import "context"
+import (
+	"context"
+
+	"github.com/minhntothex/vela/internal/process"
+)
+
+// ErrCleanup requires retaining workspace ownership until cleanup is verified.
+var ErrCleanup = process.ErrCleanup
 
 // AttemptKey is assigned before dispatch. A retry gets a new AttemptID.
 type AttemptKey struct {

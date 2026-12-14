@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/process"
 )
 
 // MaxFrameBytes limits a JSONL frame excluding its newline. Receive must enforce
@@ -40,6 +41,7 @@ type Session interface {
 	// Close ends stdio, drains stderr separately and reaps the owned server
 	// and descendants. Force shutdown on expiry and report uncertain cleanup.
 	Close(context.Context) error
+	StderrSummary() process.StderrSummary
 }
 
 type Adapter struct {
@@ -59,6 +61,9 @@ func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
 	ctx, cancel := context.WithTimeout(ctx, startupLimit)
 	defer cancel()
 	path, output, err := a.Transport.Probe(ctx)
+	if errors.Is(err, executor.ErrCleanup) {
+		return caps, executor.ErrCleanup
+	}
 	if err != nil || !filepath.IsAbs(path) {
 		return caps, errors.New("Codex executable unavailable")
 	}
@@ -110,6 +115,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	startup, cancel := context.WithTimeout(ctx, startupLimit)
 	defer cancel()
 	session, err := a.Transport.Open(startup, attempt.Workspace)
+	if errors.Is(err, executor.ErrCleanup) {
+		return executor.ErrCleanup
+	}
 	if err != nil || session == nil {
 		return errors.New("Codex App Server startup failed")
 	}
@@ -117,7 +125,11 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
 		defer cancel()
-		if session.Close(closeCtx) != nil {
+		closeErr := session.Close(closeCtx)
+		if text := session.StderrSummary().Text(); text != "" {
+			emit(executor.Event{Key: key, Kind: executor.Diagnostic, Text: text})
+		}
+		if closeErr != nil {
 			runErr = errors.Join(runErr, ErrCleanup)
 			return
 		}
@@ -145,7 +157,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	return err
 }
 
-var ErrCleanup = errors.New("Codex App Server cleanup unconfirmed")
+var ErrCleanup = executor.ErrCleanup
 
 func request(id int, method string, params any) map[string]any {
 	return map[string]any{"id": id, "method": method, "params": params}
