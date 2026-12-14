@@ -35,7 +35,7 @@ Follow the [active platform decision](plan.md#active-platform). M0 is accepted f
 | M2.1 | X1 | — | Define attempt, adapter, capability, event, and terminal result contracts. Test that acknowledgements, idle events, and stale results cannot complete a step. | Accepted · macOS · `9d62f7c` |
 | M2.2 | X2 | — | Build fake CLI fixtures for successful output, malformed events, stderr floods, timeouts, and a hanging grandchild. Verify each scenario independently. | Accepted · macOS · [Fixtures](../testdata/fakecli/README.md) at `dbe9b00` |
 | M2.3 | X1 | M2.1, M2.2 | Implement process ownership and command execution. Test separate arguments, accepted exit codes, timeout, and descendant cleanup on both systems. | Active · macOS · Windows deferred |
-| M2.4 | X2 | M2.1, M2.2 | Implement the Claude adapter against the agreed interface. Replay traces and verify final response, failed turn, permission request, and interruption behavior. | Active · macOS |
+| M2.4 | X2 | M2.1, M2.2 | Implement the Claude adapter against the agreed interface. Replay traces and verify final response, failed turn, permission request, and interruption behavior. | Accepted · macOS replay at `4824161` · Live integration in M2.6 |
 | M2.5 | X1 | M2.3 | Implement the Codex adapter. Test detection, version, supported options, result correlation, and cancellation against recorded fixtures. | Planned |
 | M2.6 | X2 | M2.4, M2.5 | Integrate both adapters with the executor. Run the shared contract suite and one live smoke test per provider. Record unsupported capabilities. | Planned |
 
