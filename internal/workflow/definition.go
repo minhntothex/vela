@@ -1,0 +1,122 @@
+// Package workflow parses and validates Vela workflow definitions.
+package workflow
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type Definition struct {
+	Version Version          `yaml:"version"`
+	Name    string           `yaml:"name"`
+	Inputs  map[string]Input `yaml:"inputs,omitempty"`
+	Steps   []Step           `yaml:"steps"`
+}
+
+type Version int
+
+func (v *Version) UnmarshalYAML(node *yaml.Node) error {
+	if node.ShortTag() != "!!int" {
+		return errors.New("workflow version must be an integer")
+	}
+	var n int
+	if err := node.Decode(&n); err != nil {
+		return err
+	}
+	*v = Version(n)
+	return nil
+}
+
+type Input struct {
+	Type     string `yaml:"type"`
+	Required bool   `yaml:"required,omitempty"`
+}
+
+type StepType string
+
+const (
+	Agent    StepType = "agent"
+	Command  StepType = "command"
+	Approval StepType = "approval"
+)
+
+type Step struct {
+	ID       string            `yaml:"id"`
+	Type     StepType          `yaml:"type"`
+	Disabled bool              `yaml:"disabled,omitempty"`
+	Timeout  time.Duration     `yaml:"timeout,omitempty"`
+	Retry    *Retry            `yaml:"retry,omitempty"`
+	Outputs  map[string]Output `yaml:"outputs,omitempty"`
+
+	Agent      string `yaml:"agent,omitempty"`
+	Profile    string `yaml:"profile,omitempty"`
+	Prompt     string `yaml:"prompt,omitempty"`
+	PromptFile string `yaml:"prompt_file,omitempty"`
+
+	Executable        string   `yaml:"executable,omitempty"`
+	Args              []string `yaml:"args,omitempty"`
+	AcceptedExitCodes []int    `yaml:"accepted_exit_codes,omitempty"`
+
+	Action   string   `yaml:"action,omitempty"`
+	Target   string   `yaml:"target,omitempty"`
+	Reason   string   `yaml:"reason,omitempty"`
+	Evidence []string `yaml:"evidence,omitempty"`
+}
+
+type Retry struct {
+	MaxAttempts int `yaml:"max_attempts"`
+}
+
+type OutputSource string
+
+const (
+	FinalResponse OutputSource = "final_response"
+	Stdout        OutputSource = "stdout"
+	File          OutputSource = "file"
+)
+
+type Output struct {
+	Source   OutputSource `yaml:"source"`
+	Filename string       `yaml:"filename"`
+	Path     string       `yaml:"path,omitempty"` // Workspace-relative source for file outputs.
+	Required bool         `yaml:"required,omitempty"`
+}
+
+// Parse reads one V1 YAML document. It does not read referenced files or
+// substitute template values.
+func Parse(r io.Reader) (Definition, error) {
+	var source bytes.Buffer
+	decoder := yaml.NewDecoder(io.TeeReader(r, &source))
+	var document yaml.Node
+	if err := decoder.Decode(&document); err != nil {
+		return Definition{}, fmt.Errorf("decode workflow: %w", err)
+	}
+	var extra yaml.Node
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return Definition{}, fmt.Errorf("decode trailing YAML: %w", err)
+		}
+		return Definition{}, errors.New("expected one workflow document")
+	}
+	if err := checkYAMLTypes(document.Content[0]); err != nil {
+		return Definition{}, err
+	}
+
+	// Node.Decode does not offer KnownFields. Decode the checked source
+	// again so unknown fields still fail, including in nested records.
+	strict := yaml.NewDecoder(&source)
+	strict.KnownFields(true)
+	var def Definition
+	if err := strict.Decode(&def); err != nil {
+		return Definition{}, fmt.Errorf("decode workflow: %w", err)
+	}
+	if err := def.Validate(); err != nil {
+		return Definition{}, err
+	}
+	return def, nil
+}
