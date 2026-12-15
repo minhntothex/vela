@@ -65,6 +65,16 @@ var migrations = []string{
 		notifications INTEGER NOT NULL CHECK (notifications IN (0, 1))
 	) STRICT;
 	INSERT INTO settings (id, max_concurrent_runs, notifications) VALUES (1, 1, 0);`,
+	`CREATE TABLE workflow_versions (
+		id TEXT PRIMARY KEY NOT NULL,
+		workflow_id TEXT NOT NULL,
+		definition_yaml BLOB NOT NULL
+	) STRICT;
+	CREATE TABLE run_snapshots (
+		run_id TEXT PRIMARY KEY NOT NULL,
+		workflow_version_id TEXT NOT NULL REFERENCES workflow_versions(id),
+		frozen_json BLOB NOT NULL
+	) STRICT;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {
