@@ -75,6 +75,7 @@ var migrations = []string{
 		workflow_version_id TEXT NOT NULL REFERENCES workflow_versions(id),
 		frozen_json BLOB NOT NULL
 	) STRICT;`,
+	runSchema,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

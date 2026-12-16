@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -169,6 +170,17 @@ func TestSchedulerStops(t *testing.T) {
 			if err == nil || out.Status != tc.status || out.Steps[tc.stop].Status != tc.status || len(out.Accepted) != tc.stop || len(out.Evidence) != 0 {
 				t.Fatalf("stop %d: %+v, err %v", tc.stop, out, err)
 			}
+			persisted, loadErr := s.Snapshots.LoadCheckpoint(t.Context(), "run")
+			check(t, loadErr)
+			if persisted.Status != tc.status || persisted.NextStep != tc.stop || persisted.Steps[tc.stop].Status != tc.status {
+				t.Fatalf("incorrect stop checkpoint %+v", persisted)
+			}
+			if tc.name == "timeout" && persisted.Steps[0].Attempts[0].Reason != "timeout" {
+				t.Fatal(persisted)
+			}
+			if tc.name == "cleanup after success" && persisted.Steps[0].Attempts[0].Reason != "cleanup failed" {
+				t.Fatal(persisted)
+			}
 			if tc.stop == 0 {
 				paths, err := filepath.Glob(filepath.Join(dir, "runs/*/steps/*/*/artifacts/*"))
 				check(t, err)
@@ -266,6 +278,11 @@ func TestSchedulerCommand(t *testing.T) {
 	if out.Status != Completed || out.Steps[0].Status != Skipped || len(out.Steps[0].Attempts) != 0 {
 		t.Fatal(out)
 	}
+	c, err := s.Snapshots.LoadCheckpoint(t.Context(), "run")
+	check(t, err)
+	if c.NextStep != 3 || !reflect.DeepEqual(c.Run, out.Run) {
+		t.Fatal(c)
+	}
 	data, err := s.Artifacts.Read(out.Accepted["print"].Outputs["results"])
 	check(t, err)
 	if string(data) != "[][synthetic with spaces]" {
@@ -276,7 +293,8 @@ func TestSchedulerCommand(t *testing.T) {
 func TestScheduleFeature(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	s, workspace, _ := setupRun(t, feature(t))
+	path := filepath.Join(t.TempDir(), "vela.db")
+	s, workspace, _ := setupRunAt(t, feature(t), path)
 	bin := t.TempDir()
 	fixture := filepath.Join(bin, "agent")
 	t.Setenv("GOPROXY", "off")
@@ -371,5 +389,21 @@ func TestSynthetic(t *testing.T) {
 	}
 	if !slices.Equal(out.Evidence, []artifacts.Metadata{tests, review}) || review.SHA256 != sha256.Sum256([]byte("Review OK\n")) {
 		t.Fatal(out.Evidence)
+	}
+	check(t, s.Snapshots.Close())
+	reopened, err := storage.Open(ctx, path)
+	check(t, err)
+	defer reopened.Close()
+	c, err := reopened.LoadCheckpoint(ctx, "run")
+	check(t, err)
+	if !reflect.DeepEqual(c.Run, out.Run) || c.NextStep != 4 || c.LastSequence != 11 || len(c.Artifacts) != 3 {
+		t.Fatalf("approval checkpoint %+v", c)
+	}
+	for _, m := range c.Artifacts {
+		if m != out.Accepted[m.Key.StepID].Outputs[m.Name] {
+			t.Fatal(m)
+		}
+		_, err := s.Artifacts.Read(m)
+		check(t, err)
 	}
 }
