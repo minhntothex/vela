@@ -193,6 +193,7 @@ func TestRejectInvalidWorkflow(t *testing.T) {
 		{"approval to earlier step", "target: summary", "target: review", "later step"},
 		{"approval to itself", "target: summary", "target: approve", "later step"},
 		{"unknown target", "target: summary", "target: missing", "later step"},
+		{"disabled approval", "id: approve", "id: approve\n    disabled: true", "approval cannot be disabled"},
 		{"disabled target", "id: summary", "id: summary\n    disabled: true", "enabled agent or command"},
 		{"forward evidence", "steps.review.outputs.report\n", "steps.summary.outputs.diff\n", "must precede"},
 		{"disabled evidence", "id: review", "id: review\n    disabled: true", "producer \"review\" is disabled"},
