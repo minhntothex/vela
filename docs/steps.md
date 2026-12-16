@@ -47,14 +47,16 @@ Follow the [active platform decision](plan.md#active-platform). M0 is accepted f
 | M3.2 | X2 | M3.1 | Implement artifact storage and validation. Test required content, path containment, stale files, size limits, hashes, and per-attempt isolation. | Accepted · macOS · `9f41c52` |
 | M3.3 | X1 | M3.1 | Implement workflow version storage, frozen inputs and prompts, and YAML round trips. Editing the source must leave an active snapshot unchanged. | Accepted · macOS · `3e18411` |
 | M3.4 | X2 | M3.2, M3.3 | Resolve context and output references once. Test literal template text, missing inputs, content limits, and path access. | Accepted · macOS · `94e5cc3` |
-| M3.5 | X1 | M3.4 | Connect the sequential scheduler. Execute the sample through review with fake agents, stop on missing evidence, and wait at the approval step. | Active · macOS |
+| M3.5 | X1 | M3.4 | Connect the sequential scheduler. Execute the sample through review with fake agents, stop on missing evidence, and wait at the approval step. | Accepted · macOS · `cebdadc` |
+
+M3 passed locally on macOS at `cebdadc`. Run `go test -count=1 -v -run '^TestSchedul' ./internal/engine` to check the sample with fake CLIs, exact handoff, missing evidence and the approval boundary. The separate `TestProcessAdapters/claude/success` fixture intermittently exceeded its five-second detection deadline during parallel suite runs. Isolated, serial and default-parallel reruns passed. The cause remains open.
 
 ## M4 · Decisions and recovery
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M4.1 | X1 | — | Persist run, step, attempt, and ordered event transitions. Verify checkpoint durability, idempotent completion, and restart after an interrupted write. | Planned |
-| M4.2 | X2 | — | Implement canonical workspace ownership and change detection. Test alias paths, dirty files, and exclusion of a second writer. | Planned |
+| M4.1 | X1 | — | Persist run, step, attempt, and ordered event transitions. Verify checkpoint durability, idempotent completion, and restart after an interrupted write. | Active · macOS |
+| M4.2 | X2 | — | Implement canonical workspace ownership and change detection. Test alias paths, dirty files, and exclusion of a second writer. | Active · macOS |
 | M4.3 | X1 | M4.1 | Implement pause, resume, cancel, and explicit skip policies. Verify pause takes effect at the boundary and a cancelled run never dispatches another step. | Planned |
 | M4.4 | X2 | M4.1, M4.2 | Implement workflow decisions and separate runtime permission requests. Reject stale evidence, expired requests, and duplicate decisions. | Planned |
 | M4.5 | X1 | M4.2, M4.3, M4.4 | Implement retry, linked rerun, run again, and recovery. Verify preserved attempts, fresh downstream approvals, and no automatic repetition of uncertain side effects. | Planned |
