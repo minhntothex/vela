@@ -1,0 +1,269 @@
+//go:build unix
+
+package workflow
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// MaxInlineBytes bounds the total resolved prompt or command arguments.
+const MaxInlineBytes = MaxPromptBytes
+
+type ResolvedStep struct {
+	Prompt string
+	Args   []string
+}
+
+// OutputReference identifies a declared output from a preceding step.
+type OutputReference struct {
+	StepID string
+	Name   string
+	Output Output
+	Path   bool // True requests a verified absolute filename.
+}
+
+type ResolveOptions struct {
+	ContextFiles map[string]string // Configured names mapped to workspace-relative files.
+	// ReadOutput must return data verified against the accepted attempt's metadata.
+	ReadOutput func(OutputReference) (string, error)
+	// AllowPath evaluates the consuming step's access to a verified path.
+	// A nil policy denies path references.
+	AllowPath func(stepID, path string) bool
+}
+
+// ResolveStep uses the stored definition and frozen data for one enabled
+// agent or command step. Inserted values are opaque UTF-8 text.
+func ResolveStep(d Definition, frozen Frozen, stepID string, options ResolveOptions) (ResolvedStep, error) {
+	positions := make(map[string]int, len(d.Steps))
+	for i, step := range d.Steps {
+		if _, exists := positions[step.ID]; exists {
+			return ResolvedStep{}, errors.New("duplicate step identity")
+		}
+		positions[step.ID] = i
+	}
+	i, ok := positions[stepID]
+	if !ok || d.Steps[i].Disabled {
+		return ResolvedStep{}, errors.New("unknown or disabled consumer step")
+	}
+	step := d.Steps[i]
+	r := resolver{
+		def: d, frozen: frozen, options: options, positions: positions, consumer: i,
+		values: make(map[valueKey]string),
+	}
+	defer func() {
+		if r.root != nil {
+			r.root.Close()
+		}
+	}()
+	switch step.Type {
+	case Agent:
+		prompt, ok := frozen.Prompts[stepID]
+		if !ok {
+			return ResolvedStep{}, errors.New("missing frozen prompt")
+		}
+		if len(prompt) > MaxInlineBytes {
+			return ResolvedStep{}, errInlineLimit
+		}
+		text, err := r.expand(string(prompt), MaxInlineBytes)
+		if err != nil {
+			return ResolvedStep{}, fmt.Errorf("prompt: %w", err)
+		}
+		if strings.TrimFunc(text, func(r rune) bool { return r == '\uFEFF' || unicode.IsSpace(r) }) == "" {
+			return ResolvedStep{}, errors.New("resolved agent prompt is blank")
+		}
+		return ResolvedStep{Prompt: text}, nil
+	case Command:
+		if !staticShellPrefix(step) {
+			return ResolvedStep{}, errors.New("shell options and script must be static before argument interpolation")
+		}
+		out := ResolvedStep{Args: make([]string, len(step.Args))}
+		remaining := MaxInlineBytes
+		for i, arg := range step.Args {
+			text, err := r.expand(arg, remaining)
+			if err != nil {
+				return ResolvedStep{}, fmt.Errorf("argument %d: %w", i+1, err)
+			}
+			out.Args[i] = text
+			remaining -= len(text)
+		}
+		return out, nil
+	default:
+		return ResolvedStep{}, errors.New("consumer step does not accept templates")
+	}
+}
+
+// staticShellPrefix checks direct shell names only. Wrappers, renamed
+// executables and what a fixed script does with its data are outside this check.
+func staticShellPrefix(step Step) bool {
+	for i, arg := range step.Args {
+		if !strings.Contains(arg, "{{") {
+			continue
+		}
+		// Only the prefix before the first substitution can establish a
+		// fixed script (or script filename) followed by positional data.
+		switch strings.ToLower(filepath.Base(step.Executable)) {
+		case "sh", "bash", "rbash", "dash", "ash", "ksh", "ksh93", "mksh", "zsh", "rzsh":
+			return hasFixedScript(step.Args[:i])
+		case "fish", "csh", "tcsh", "nu", "pwsh", "powershell":
+			return false
+		}
+		break
+	}
+	return true
+}
+
+func hasFixedScript(prefix []string) bool {
+	for i, arg := range prefix {
+		switch {
+		case arg == "--":
+			return i+1 < len(prefix)
+		case strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "+"):
+			// Accept only known short flags without operands, including
+			// clusters like -ec. Unknown option arity makes the script
+			// boundary ambiguous, so reject interpolation in that case.
+			if len(arg) == 1 || strings.TrimLeft(arg[1:], "cefilnuvx") != "" {
+				return false
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+var errInlineLimit = errors.New("inline content exceeds the byte limit")
+
+type valueKey struct {
+	ref  reference
+	path bool
+}
+
+type resolver struct {
+	def       Definition
+	frozen    Frozen
+	options   ResolveOptions
+	positions map[string]int
+	consumer  int
+	values    map[valueKey]string
+	root      *os.Root
+}
+
+func (r *resolver) expand(source string, limit int) (string, error) {
+	var out strings.Builder
+	for {
+		literal, rest, found := strings.Cut(source, "{{")
+		if err := appendText(&out, literal, limit); err != nil {
+			return "", err
+		}
+		if !found {
+			return out.String(), nil
+		}
+		expression, next, closed := strings.Cut(rest, "}}")
+		if !closed {
+			return "", errors.New("invalid template reference")
+		}
+		expression = strings.TrimSpace(expression)
+		ref, err := parseReference(expression, false)
+		if err != nil {
+			return "", errors.New("invalid template reference")
+		}
+		key := valueKey{ref: ref, path: ref.root == "steps" && strings.HasSuffix(expression, ".path")}
+		value, err := r.lookup(key)
+		if err != nil {
+			return "", err
+		}
+		if err := appendText(&out, value, limit); err != nil {
+			if err == errInlineLimit && ref.root == "steps" && !key.path && r.options.AllowPath != nil {
+				return "", fmt.Errorf("%w, use .path if the consumer can read the artifact", err)
+			}
+			return "", err
+		}
+		source = next
+	}
+}
+
+func appendText(out *strings.Builder, text string, limit int) error {
+	if len(text) > limit-out.Len() {
+		return errInlineLimit
+	}
+	if !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
+		return errors.New("inline content must be UTF-8 without NUL")
+	}
+	out.WriteString(text)
+	return nil
+}
+
+func (r *resolver) lookup(key valueKey) (string, error) {
+	if value, ok := r.values[key]; ok {
+		return value, nil
+	}
+	value, err := r.load(key)
+	if err != nil {
+		return "", err
+	}
+	r.values[key] = value
+	return value, nil
+}
+
+func (r *resolver) load(key valueKey) (string, error) {
+	ref := key.ref
+	switch ref.root {
+	case "inputs":
+		input, declared := r.def.Inputs[ref.name]
+		value, present := r.frozen.Inputs[ref.name]
+		if !declared || !present || input.Required && strings.TrimSpace(value) == "" {
+			return "", errors.New("missing template input")
+		}
+		return value, nil
+	case "project":
+		return r.context(ref.name)
+	case "steps":
+		if r.def.validateProducer(ref, r.consumer, r.positions) != nil || r.options.ReadOutput == nil {
+			return "", errors.New("unavailable producer output")
+		}
+		if key.path && r.options.AllowPath == nil {
+			return "", errors.New("consumer has no artifact path access")
+		}
+		producer := r.def.Steps[r.positions[ref.producer]]
+		value, err := r.options.ReadOutput(OutputReference{
+			StepID: producer.ID, Name: ref.name, Output: producer.Outputs[ref.name], Path: key.path,
+		})
+		if err != nil {
+			return "", errors.New("could not verify accepted producer output")
+		}
+		if key.path {
+			if !filepath.IsAbs(value) || strings.IndexByte(value, 0) >= 0 ||
+				!r.options.AllowPath(r.def.Steps[r.consumer].ID, value) {
+				return "", errors.New("consumer has no artifact path access")
+			}
+		}
+		return value, nil
+	default:
+		return "", errors.New("invalid template reference")
+	}
+}
+
+func (r *resolver) context(name string) (string, error) {
+	file, exists := r.options.ContextFiles[name]
+	if !exists || !relativeFile(file) || !filepath.IsAbs(r.frozen.Workspace) {
+		return "", errors.New("unavailable configured project context")
+	}
+	if r.root == nil {
+		root, err := os.OpenRoot(r.frozen.Workspace)
+		if err != nil {
+			return "", errors.New("could not open project context workspace")
+		}
+		r.root = root
+	}
+	data, err := readPrompt(r.root, file)
+	if err != nil {
+		return "", errors.New("could not read project context within the byte limit")
+	}
+	return string(data), nil
+}
