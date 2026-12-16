@@ -46,8 +46,8 @@ Follow the [active platform decision](plan.md#active-platform). M0 is accepted f
 | M3.1 | X1 | — | Define workflow and run records. Parse the [sample](examples/feature.yaml) and reject duplicate IDs, forward references, unknown agents, and disabled producers. | Accepted · macOS · `4417fb6` |
 | M3.2 | X2 | M3.1 | Implement artifact storage and validation. Test required content, path containment, stale files, size limits, hashes, and per-attempt isolation. | Accepted · macOS · `9f41c52` |
 | M3.3 | X1 | M3.1 | Implement workflow version storage, frozen inputs and prompts, and YAML round trips. Editing the source must leave an active snapshot unchanged. | Accepted · macOS · `3e18411` |
-| M3.4 | X2 | M3.2, M3.3 | Resolve context and output references once. Test literal template text, missing inputs, content limits, and path access. | Active · macOS |
-| M3.5 | X1 | M3.4 | Connect the sequential scheduler. Execute the sample through review with fake agents, stop on missing evidence, and wait at the approval step. | Planned |
+| M3.4 | X2 | M3.2, M3.3 | Resolve context and output references once. Test literal template text, missing inputs, content limits, and path access. | Accepted · macOS · `94e5cc3` |
+| M3.5 | X1 | M3.4 | Connect the sequential scheduler. Execute the sample through review with fake agents, stop on missing evidence, and wait at the approval step. | Active · macOS |
 
 ## M4 · Decisions and recovery
 
