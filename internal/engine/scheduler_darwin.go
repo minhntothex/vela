@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/executor"
@@ -37,7 +38,7 @@ func (s Scheduler) Run(ctx context.Context, runID string) (Execution, error) {
 	if s.Snapshots == nil || s.Artifacts == nil {
 		return Execution{}, errors.New("snapshot and artifact stores required")
 	}
-	snap, err := s.Snapshots.LoadRunSnapshot(ctx, runID)
+	snap, err := s.Snapshots.StartRun(ctx, runID)
 	if err != nil {
 		return Execution{}, err
 	}
@@ -52,37 +53,52 @@ func (s Scheduler) Run(ctx context.Context, runID string) (Execution, error) {
 	}
 	for i, step := range d.Steps {
 		record := &out.Steps[i]
-		if step.Disabled {
-			record.Status = Skipped
-			continue
-		}
 		if err := ctx.Err(); err != nil {
-			out.Status = errorStatus(err)
-			return out, err
+			return out.finishPending(ctx, s.Snapshots, record, errorStatus(err), err)
+		}
+		if step.Disabled {
+			if _, err := out.finishPending(ctx, s.Snapshots, record, Skipped, nil); err != nil {
+				return out, err
+			}
+			continue
 		}
 		if step.Type == workflow.Approval {
 			evidence, err := verifyEvidence(resolver, d, step)
 			if err != nil {
-				out.Status, record.Status = Failed, Failed
-				return out, fmt.Errorf("step %s: %w", step.ID, err)
+				return out.finishPending(ctx, s.Snapshots, record, Failed, err)
+			}
+			if _, err := out.finishPending(ctx, s.Snapshots, record, AwaitingApproval, nil); err != nil {
+				return out, err
 			}
 			out.Evidence = evidence
-			out.Status, record.Status = AwaitingApproval, AwaitingApproval
 			return out, nil
 		}
 		resolved, err := resolver.Resolve(d, snap.Frozen, step.ID)
 		if err != nil {
-			out.Status, record.Status = Failed, Failed
-			return out, fmt.Errorf("step %s: %w", step.ID, err)
+			return out.finishPending(ctx, s.Snapshots, record, Failed, err)
 		}
 		key := executor.AttemptKey{RunID: snap.RunID, StepID: step.ID, AttemptID: rand.Text()}
+		if err := s.Snapshots.BeginAttempt(ctx, key); err != nil {
+			return out, fmt.Errorf("start step %s: %w", step.ID, err)
+		}
 		record.Status = Running
 		record.Attempts = []Attempt{{ID: key.AttemptID, Status: Running}}
 		attempt := executor.Attempt{Key: key, Workspace: snap.Frozen.Workspace, Prompt: resolved.Prompt}
 		outputs, status, err := s.execute(ctx, step, attempt, resolved.Args)
+		if err != nil {
+			outputs = nil
+		}
+		// Persist cancellation too. A failed commit leaves the attempt unresolved
+		// and any published files unreferenced, never available to the resolver.
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		commitErr := s.Snapshots.FinishAttempt(writeCtx, key, status, err, outputs)
+		cancel()
+		if commitErr != nil {
+			return out, errors.Join(err, fmt.Errorf("commit step %s: %w", step.ID, commitErr))
+		}
 		record.Status, record.Attempts[0].Status = status, status
 		if err != nil {
-			record.Attempts[0].Reason = err.Error()
+			record.Attempts[0].Reason = storage.AttemptReason(status, err)
 			out.Status = status
 			return out, fmt.Errorf("step %s: %w", step.ID, err)
 		}
@@ -94,6 +110,22 @@ func (s Scheduler) Run(ctx context.Context, runID string) (Execution, error) {
 	}
 	out.Status = Completed
 	return out, nil
+}
+
+func (out *Execution) finishPending(ctx context.Context, store *storage.Store, record *StepRun, status Status, cause error) (Execution, error) {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := store.FinishPending(writeCtx, out.ID, record.StepID, status); err != nil {
+		return *out, errors.Join(cause, fmt.Errorf("commit step %s: %w", record.StepID, err))
+	}
+	record.Status = status
+	if status != Skipped {
+		out.Status = status
+	}
+	if cause != nil {
+		return *out, fmt.Errorf("step %s: %w", record.StepID, cause)
+	}
+	return *out, nil
 }
 
 func errorStatus(err error) Status {

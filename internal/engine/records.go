@@ -1,38 +1,21 @@
-// Package engine defines records for ordered workflow runs.
+// Package engine schedules ordered workflow runs.
 package engine
 
-type Status string
+import "github.com/minhntothex/vela/internal/storage"
+
+type Status = storage.Status
+type Run = storage.Run
+type StepRun = storage.StepRun
+type Attempt = storage.Attempt
 
 const (
-	Pending          Status = "pending"
-	Running          Status = "running"
-	AwaitingApproval Status = "awaiting_approval"
-	Paused           Status = "paused"
-	Completed        Status = "completed"
-	Failed           Status = "failed"
-	Cancelled        Status = "cancelled"
-	Skipped          Status = "skipped"
-	Interrupted      Status = "interrupted"
+	Pending          = storage.Pending
+	Running          = storage.Running
+	AwaitingApproval = storage.AwaitingApproval
+	Paused           = storage.Paused
+	Completed        = storage.Completed
+	Failed           = storage.Failed
+	Cancelled        = storage.Cancelled
+	Skipped          = storage.Skipped
+	Interrupted      = storage.Interrupted
 )
-
-// Run references the workflow version frozen before dispatch.
-type Run struct {
-	ID                string
-	WorkflowVersionID string
-	ParentRunID       string
-	Status            Status
-	Steps             []StepRun
-}
-
-// StepRun retains all attempts in dispatch order, including failed attempts.
-type StepRun struct {
-	StepID   string
-	Status   Status
-	Attempts []Attempt
-}
-
-type Attempt struct {
-	ID     string
-	Status Status
-	Reason string
-}
