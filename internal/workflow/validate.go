@@ -106,6 +106,9 @@ func (d Definition) validateApproval(step Step, index int, steps map[string]int)
 	if protected.Disabled || (protected.Type != Agent && protected.Type != Command) {
 		return fmt.Errorf("approval target %q must be an enabled agent or command", step.Target)
 	}
+	if step.Disabled {
+		return errors.New("approval cannot be disabled while its target is enabled")
+	}
 	for i, expression := range step.Evidence {
 		ref, err := parseReference(strings.TrimSpace(expression), true)
 		if err == nil {
