@@ -1,0 +1,256 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"maps"
+	"strings"
+
+	"github.com/minhntothex/vela/internal/artifacts"
+	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/workflow"
+)
+
+var ErrStale = errors.New("unexpected run, step or attempt transition")
+
+// StartRun claims a fresh snapshot. The primary key prevents a second dispatch
+// even if the previous process stopped between dispatch and completion.
+func (s *Store) StartRun(ctx context.Context, id string) (RunSnapshot, error) {
+	snap, err := s.LoadRunSnapshot(ctx, id)
+	if err != nil {
+		return RunSnapshot{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RunSnapshot{}, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "INSERT INTO workflow_runs(run_id,status) VALUES(?,?)", id, Running); err != nil {
+		return RunSnapshot{}, err
+	}
+	for i, step := range snap.Version.Definition.Steps {
+		outputs, err := json.Marshal(step.Outputs)
+		if err != nil {
+			return RunSnapshot{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO step_runs(run_id,step_id,position,kind,disabled,outputs)
+    VALUES(?,?,?,?,?,?)`, id, step.ID, i, step.Type, step.Disabled, outputs); err != nil {
+			return RunSnapshot{}, err
+		}
+	}
+	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: id}, Running); err != nil {
+		return RunSnapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RunSnapshot{}, err
+	}
+	return snap, nil
+}
+
+// Events are lifecycle transitions only. Never persist raw provider text.
+func appendEvent(ctx context.Context, tx *sql.Tx, key executor.AttemptKey, status Status) error {
+	_, err := tx.ExecContext(ctx, "UPDATE workflow_runs SET last_sequence=last_sequence+1 WHERE run_id=?", key.RunID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO run_events(run_id,sequence,step_id,attempt_id,status)
+ SELECT run_id,last_sequence,NULLIF(?,''),NULLIF(?,''),? FROM workflow_runs WHERE run_id=?`, key.StepID, key.AttemptID, status, key.RunID)
+	return err
+}
+
+func (s *Store) BeginAttempt(ctx context.Context, key executor.AttemptKey) error {
+	if strings.TrimSpace(key.AttemptID) == "" {
+		return ErrStale
+	}
+	return s.transition(ctx, key, Running, "", nil)
+}
+
+// FinishPending records a disabled step, a gate or a failure before dispatch.
+func (s *Store) FinishPending(ctx context.Context, runID, stepID string, status Status) error {
+	return s.transition(ctx, executor.AttemptKey{RunID: runID, StepID: stepID}, status, "", nil)
+}
+
+// AttemptReason returns only fixed categories for in-memory and durable records.
+func AttemptReason(status Status, cause error) string {
+	switch {
+	case status == Completed:
+		return ""
+	case errors.Is(cause, executor.ErrCleanup):
+		return "cleanup failed"
+	case errors.Is(cause, context.DeadlineExceeded):
+		return "timeout"
+	case status == Cancelled || status == Interrupted:
+		return string(status)
+	default:
+		return "failed"
+	}
+}
+
+// FinishAttempt accepts only a matching running attempt. Exact redelivery is
+// a no-op. Reasons are fixed categories, never arbitrary executor diagnostics.
+func (s *Store) FinishAttempt(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata) error {
+	if strings.TrimSpace(key.AttemptID) == "" {
+		return ErrStale
+	}
+	switch status {
+	case Completed:
+		if cause != nil {
+			return ErrStale
+		}
+	case Failed, Cancelled, Interrupted:
+		if len(outputs) != 0 {
+			return ErrStale
+		}
+	default:
+		return ErrStale
+	}
+	return s.transition(ctx, key, status, AttemptReason(status, cause), outputs)
+}
+
+func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status Status, reason string, outputs []artifacts.Metadata) error {
+	// Open uses BEGIN IMMEDIATE, serializing the state check and all writes.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	finishing := k.AttemptID != "" && status != Running
+	if finishing {
+		var prior Status
+		var priorReason string
+		err = tx.QueryRowContext(ctx, `SELECT status,reason FROM step_attempts
+   WHERE run_id=? AND step_id=? AND attempt_id=?`, k.RunID, k.StepID, k.AttemptID).Scan(&prior, &priorReason)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrStale
+		}
+		if err != nil {
+			return err
+		}
+		if prior != Running {
+			if prior != status || priorReason != reason {
+				return ErrStale
+			}
+			return checkDuplicate(ctx, tx, k, outputs)
+		}
+	}
+
+	var current Status
+	var kind workflow.StepType
+	var disabled, last bool
+	var declarations []byte
+	err = tx.QueryRowContext(ctx, `SELECT s.status,s.kind,s.disabled,s.outputs,
+   NOT EXISTS(SELECT 1 FROM step_runs WHERE run_id=r.run_id AND position>s.position)
+   FROM workflow_runs r JOIN step_runs s ON s.run_id=r.run_id AND s.position=r.next_step
+   WHERE r.run_id=? AND s.step_id=? AND r.status='running'`, k.RunID, k.StepID).Scan(&current, &kind, &disabled, &declarations, &last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrStale
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case finishing:
+		if current != Running {
+			return ErrStale
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?
+   WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, k.RunID, k.StepID, k.AttemptID)
+		if err == nil && status == Completed {
+			err = insertArtifacts(ctx, tx, k, declarations, outputs)
+		}
+	case current != Pending:
+		return ErrStale
+	case k.AttemptID != "":
+		if disabled || kind == workflow.Approval {
+			return ErrStale
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO step_attempts(run_id,step_id,attempt_id,status)
+    VALUES(?,?,?,?)`, k.RunID, k.StepID, k.AttemptID, Running)
+	case status == Skipped:
+		if !disabled || kind == workflow.Approval {
+			return ErrStale
+		}
+	case status == AwaitingApproval:
+		if disabled || kind != workflow.Approval {
+			return ErrStale
+		}
+	case status != Failed && status != Cancelled:
+		return ErrStale
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?", status, k.RunID, k.StepID); err != nil {
+		return err
+	}
+	if err = appendEvent(ctx, tx, k, status); err != nil {
+		return err
+	}
+
+	runStatus := status
+	advance := status == Completed || status == Skipped
+	if advance {
+		runStatus = Running
+		if last {
+			runStatus = Completed
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE workflow_runs SET status=?,next_step=next_step+? WHERE run_id=?`, runStatus, advance, k.RunID); err != nil {
+		return err
+	}
+	if runStatus != Running {
+		if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: k.RunID}, runStatus); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func insertArtifacts(ctx context.Context, tx *sql.Tx, k executor.AttemptKey, data []byte, outputs []artifacts.Metadata) error {
+	var declared map[string]workflow.Output
+	if err := json.Unmarshal(data, &declared); err != nil {
+		return err
+	}
+	for _, m := range outputs {
+		out, ok := declared[m.Name]
+		if !ok || m.Key != k || m.Source != out.Source || m.Filename != out.Filename {
+			return errors.New("artifact does not match attempt declaration")
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO artifacts(run_id,step_id,attempt_id,name,source,filename,size,sha256)
+    VALUES(?,?,?,?,?,?,?,?)`, k.RunID, k.StepID, k.AttemptID, m.Name, m.Source, m.Filename, m.Size, m.SHA256[:])
+		if err != nil {
+			return err
+		}
+		delete(declared, m.Name)
+	}
+	for _, out := range declared {
+		if out.Required {
+			return errors.New("missing required artifact metadata")
+		}
+	}
+	return nil
+}
+
+func checkDuplicate(ctx context.Context, tx *sql.Tx, key executor.AttemptKey, outputs []artifacts.Metadata) error {
+	saved, err := readArtifacts(ctx, tx, key.RunID)
+	if err != nil {
+		return err
+	}
+	prior := map[string]artifacts.Metadata{}
+	for _, m := range saved {
+		if m.Key == key {
+			prior[m.Name] = m
+		}
+	}
+	incoming := map[string]artifacts.Metadata{}
+	for _, m := range outputs {
+		incoming[m.Name] = m
+	}
+	if len(outputs) != len(prior) || !maps.Equal(prior, incoming) {
+		return ErrStale
+	}
+	return nil
+}
