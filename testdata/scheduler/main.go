@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 )
 
 func must(err error) {
@@ -25,7 +28,40 @@ func record(step, prompt string) {
 	must(os.WriteFile(step+".txt", []byte(prompt), 0600))
 }
 
+// In the recovery test, log each process start outside the workspace and
+// database. Exec preserves the process group and the real command exit code.
+func traceStart(path string) {
+	name := filepath.Base(os.Args[0])
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0600)
+	must(err)
+	_, err = fmt.Fprintln(f, os.Getpid(), name)
+	must(err)
+	must(f.Close())
+
+	env := os.Environ()
+	var command string
+	switch name {
+	case "go":
+		if !slices.Equal(os.Args[1:], []string{"test", "-v", "./..."}) {
+			os.Exit(2)
+		}
+		command = filepath.Join(runtime.GOROOT(), "bin", "go")
+	case "git":
+		if !slices.Equal(os.Args[1:], []string{"diff", "--stat"}) {
+			os.Exit(2)
+		}
+		command = "/usr/bin/git"
+		env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	default:
+		return
+	}
+	must(syscall.Exec(command, append([]string{command}, os.Args[1:]...), env))
+}
+
 func main() {
+	if path := os.Getenv("VELA_SCHEDULER_TRACE"); path != "" {
+		traceStart(path)
+	}
 	in := bufio.NewScanner(os.Stdin)
 	switch {
 	case filepath.Base(os.Args[0]) == "git":
