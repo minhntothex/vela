@@ -76,6 +76,7 @@ var migrations = []string{
 		frozen_json BLOB NOT NULL
 	) STRICT;`,
 	runSchema,
+	approvalSchema,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {
