@@ -94,12 +94,15 @@ func (d Decisions) scope(ctx context.Context, snap storage.RunSnapshot, c storag
 			accepted[step.StepID] = AcceptedOutputs{AttemptID: last.ID, Outputs: make(map[string]artifacts.Metadata)}
 		}
 	}
+	for id, key := range c.Reused {
+		accepted[id] = AcceptedOutputs{AttemptID: key.AttemptID, Outputs: make(map[string]artifacts.Metadata)}
+	}
 	for _, m := range c.Artifacts {
 		if a, ok := accepted[m.Key.StepID]; ok && a.AttemptID == m.Key.AttemptID {
 			a.Outputs[m.Name] = m
 		}
 	}
-	resolver := StepResolver{RunID: c.ID, Artifacts: d.Artifacts, Accepted: accepted}
+	resolver := StepResolver{RunID: c.ID, Artifacts: d.Artifacts, Accepted: accepted, sources: c.Reused}
 	evidence, err := verifyEvidence(resolver, def, gate)
 	if err != nil {
 		return storage.GateScope{}, storage.ErrStale

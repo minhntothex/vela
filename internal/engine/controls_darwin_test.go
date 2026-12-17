@@ -88,7 +88,7 @@ func TestResumeOnceAfterReopen(t *testing.T) {
 	results := make(chan error, 2)
 	for range 2 {
 		go func() {
-			runner := Scheduler{Snapshots: db, Artifacts: s.Artifacts, Adapter: adapter, RevalidateWorkspace: func(ctx context.Context, id, path string) error {
+			runner := Scheduler{Snapshots: db, Artifacts: s.Artifacts, Adapter: adapter, CheckSurvivors: noSurvivors, RevalidateWorkspace: func(ctx context.Context, id, path string) error {
 				ready <- struct{}{}
 				select {
 				case <-goAhead:
@@ -329,11 +329,11 @@ func TestSkipFailedAttemptPreservesHistory(t *testing.T) {
 	d.Steps[1].Prompt = "independent"
 	s, _, _ := setupRun(t, d)
 	ctx := t.Context()
-	s.Adapter = responding(func(ctx context.Context, a executor.Attempt) error {
+	s.Adapter = terminalAgent(func(a executor.Attempt) executor.Status {
 		if a.Key.StepID == "plan" {
-			return errors.New("failed")
+			return executor.Failed
 		}
-		return nil
+		return executor.Completed
 	})
 	failed, err := s.Run(ctx, "run")
 	if err == nil || failed.Status != Failed {
