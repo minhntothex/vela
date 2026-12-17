@@ -3,6 +3,7 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,7 +15,8 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db      *sql.DB
+	session string
 }
 
 // Open creates the database if needed and applies pending migrations.
@@ -50,7 +52,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, session: rand.Text()}, nil
 }
 
 func (s *Store) Close() error {
@@ -77,6 +79,7 @@ var migrations = []string{
 	) STRICT;`,
 	runSchema,
 	approvalSchema,
+	recoverySchema,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {
