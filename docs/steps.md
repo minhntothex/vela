@@ -59,8 +59,8 @@ M3 passed locally on macOS at `cebdadc`. Run `go test -count=1 -v -run '^TestSch
 | M4.2 | X2 | — | Implement canonical workspace ownership and change detection. Test alias paths, dirty files, and exclusion of a second writer. | Accepted · macOS · `f429bb4` |
 | M4.3 | X1 | M4.1 | Implement pause, resume, cancel, and explicit skip policies. Verify pause takes effect at the boundary and a cancelled run never dispatches another step. | Accepted · macOS · `c19b8b4` |
 | M4.4 | X2 | M4.1, M4.2 | Implement workflow decisions and separate runtime permission requests. Reject stale evidence, expired requests, and duplicate decisions. | Accepted · macOS · `e1126ff` |
-| M4.5 | X1 | M4.2, M4.3, M4.4 | Implement retry, linked rerun, run again, and recovery. Verify preserved attempts, fresh downstream approvals, and no automatic repetition of uncertain side effects. | Active · macOS |
-| M4.6 | X2 | M4.5 | Restart the sample at an approval gate. Exercise rejection and a successful rerun. Verify the final command runs exactly once after valid approval. | Planned |
+| M4.5 | X1 | M4.2, M4.3, M4.4 | Implement retry, linked rerun, run again, and recovery. Verify preserved attempts, fresh downstream approvals, and no automatic repetition of uncertain side effects. | Accepted · macOS · `dd5e4b5` |
+| M4.6 | X2 | M4.5 | Restart the sample at an approval gate. Exercise rejection and a successful rerun. Verify the final command runs exactly once after valid approval. | Active · macOS |
 
 ## M5 · Desktop management
 
