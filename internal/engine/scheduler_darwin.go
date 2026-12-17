@@ -13,6 +13,7 @@ import (
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
+	"github.com/minhntothex/vela/internal/workspace"
 )
 
 // Scheduler must not be copied after first use. The caller supplies
@@ -28,8 +29,14 @@ type Scheduler struct {
 	Revalidate func(ctx context.Context, runID, targetID string) error
 	// RevalidateWorkspace checks caller-owned workspace leases and project policy on resume.
 	RevalidateWorkspace func(ctx context.Context, runID, workspace string) error
-	mu                  sync.Mutex
-	active              map[string]context.CancelFunc
+	// CheckSurvivors must establish that no previous worker or owned process remains after reopen.
+	CheckSurvivors func(context.Context, string, string) error
+	// Repeatable is independent of the workflow max_attempts budget.
+	Repeatable func(runID, stepID string) bool
+	// ScanTimeout bounds each outcome or retry scan. Zero defaults to ten seconds.
+	ScanTimeout time.Duration
+	mu          sync.Mutex
+	active      map[string]context.CancelFunc
 }
 
 // Execution is an in-memory checkpoint. Evidence follows declaration order
@@ -38,6 +45,7 @@ type Execution struct {
 	Run
 	Accepted map[string]AcceptedOutputs
 	Evidence []artifacts.Metadata
+	reused   map[string]executor.AttemptKey
 }
 
 // Run stops at the first failure or approval. An ErrCleanup requires the
@@ -46,8 +54,12 @@ func (s *Scheduler) Run(ctx context.Context, runID string) (Execution, error) {
 	if s.Snapshots == nil || s.Artifacts == nil {
 		return Execution{}, errors.New("snapshot and artifact stores required")
 	}
+	claim, err := s.Snapshots.PrepareStart(ctx, runID)
+	if err != nil {
+		return Execution{}, err
+	}
 	s.mu.Lock()
-	snap, err := s.Snapshots.StartRun(ctx, runID)
+	snap, err := claim()
 	if err != nil {
 		s.mu.Unlock()
 		return Execution{}, err
@@ -67,7 +79,7 @@ func (s *Scheduler) Run(ctx context.Context, runID string) (Execution, error) {
 }
 
 func (s *Scheduler) resolver(out Execution) StepResolver {
-	return StepResolver{RunID: out.ID, Accepted: out.Accepted, Artifacts: s.Artifacts, ContextFiles: s.ContextFiles, AllowPath: s.AllowPath}
+	return StepResolver{sources: out.reused, RunID: out.ID, Accepted: out.Accepted, Artifacts: s.Artifacts, ContextFiles: s.ContextFiles, AllowPath: s.AllowPath}
 }
 
 var ErrReviewRequired = errors.New("fresh approval review required")
@@ -93,6 +105,14 @@ func (s *Scheduler) checkProtection(ctx context.Context, d workflow.Definition, 
 		return errors.Join(ErrReviewRequired, err)
 	}
 	return nil
+}
+
+func (s *Scheduler) scanContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := s.ScanTimeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	return context.WithTimeout(ctx, timeout)
 }
 
 func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out Execution, start int, prepared *workflow.ResolvedStep) (Execution, error) {
@@ -131,9 +151,31 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		if err != nil {
 			return out.finishPending(ctx, s.Snapshots, record, Failed, err)
 		}
+		if snap.FromStep == step.ID && snap.Feedback != "" {
+			resolved.Prompt += "\nReviewer feedback:\n" + snap.Feedback
+			if len(resolved.Prompt) > workflow.MaxInlineBytes {
+				return out.finishPending(ctx, s.Snapshots, record, Failed, errors.New("feedback exceeds prompt limit"))
+			}
+		}
 		key := executor.AttemptKey{RunID: snap.RunID, StepID: step.ID, AttemptID: rand.Text()}
 		if err := ctx.Err(); err != nil {
 			return out.finishPending(ctx, s.Snapshots, record, errorStatus(err), err)
+		}
+		// Policy callbacks and resolution can change the workspace. Check
+		// again against the committed baseline before claiming another attempt.
+		if len(record.Attempts) > 0 {
+			scanCtx, done := s.scanContext(ctx)
+			prior, verifyErr := s.Snapshots.LoadCheckpoint(scanCtx, out.ID)
+			if verifyErr == nil {
+				verifyErr = errors.Join(workspace.Verify(scanCtx, snap.Frozen.Workspace, prior.Workspace), scanCtx.Err())
+			}
+			done()
+			if verifyErr != nil {
+				if ctx.Err() != nil {
+					verifyErr = ctx.Err()
+				}
+				return out.finishPending(ctx, s.Snapshots, record, errorStatus(verifyErr), verifyErr)
+			}
 		}
 		if err := s.checkProtection(ctx, d, out, step.ID); err != nil {
 			// Leave the target pending. Only the decision service may approve it.
@@ -152,7 +194,8 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			return out.pendingError(record, err)
 		}
 		record.Status = Running
-		record.Attempts = []Attempt{{ID: key.AttemptID, Status: Running}}
+		record.Attempts = append(record.Attempts, Attempt{ID: key.AttemptID, Status: Running})
+		latest := &record.Attempts[len(record.Attempts)-1]
 		attempt := executor.Attempt{Key: key, Workspace: snap.Frozen.Workspace, Prompt: resolved.Prompt}
 		outputs, status, err := s.execute(ctx, step, attempt, resolved.Args)
 		if err != nil {
@@ -160,8 +203,23 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		}
 		// Persist cancellation too. A failed commit leaves the attempt unresolved
 		// and any published files unreferenced, never available to the resolver.
+		scanCtx, endScan := s.scanContext(context.WithoutCancel(ctx))
+		fp, scanErr := workspace.Capture(scanCtx, snap.Frozen.Workspace)
+		scanErr = errors.Join(scanErr, scanCtx.Err())
+		endScan()
+		if scanErr != nil {
+			fp = workspace.Fingerprint{}
+			status, err, outputs = Failed, errors.Join(err, scanErr), nil
+		}
+		options := storage.OutcomeOptions{Workspace: fp, Uncertain: scanErr != nil || errors.Is(err, executor.ErrCleanup) || err != nil && !errors.Is(err, errDefiniteFailure)}
+		if status == Failed && !options.Uncertain && step.Retry != nil && len(record.Attempts) < step.Retry.MaxAttempts &&
+			ctx.Err() == nil && s.Repeatable != nil && s.Repeatable(out.ID, step.ID) && !protected(d, step.ID) {
+			prior, readErr := s.Snapshots.LoadCheckpoint(ctx, out.ID)
+			options.AutoRetry = readErr == nil && prior.Workspace == fp
+		}
+		// Even a timed-out scan must leave a durable uncertain outcome.
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		runStatus, commitErr := s.Snapshots.CommitAttempt(writeCtx, key, status, err, outputs)
+		runStatus, commitErr := s.Snapshots.CommitOutcome(writeCtx, key, status, err, outputs, options)
 		cancel()
 		if commitErr != nil {
 			return out, errors.Join(err, fmt.Errorf("commit step %s: %w", step.ID, commitErr))
@@ -170,9 +228,15 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			status = Cancelled
 			err = errors.Join(context.Canceled, err)
 		}
-		record.Status, record.Attempts[0].Status = status, status
+		record.Status, latest.Status = status, status
 		if err != nil {
-			record.Attempts[0].Reason = storage.AttemptReason(status, err)
+			latest.Reason = storage.AttemptReason(status, err)
+			if runStatus == Running && options.AutoRetry {
+				record.Status = Pending
+				prepared = nil
+				i--
+				continue
+			}
 			out.Status = status
 			return out, fmt.Errorf("step %s: %w", step.ID, err)
 		}
@@ -240,7 +304,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 	defer func() {
 		if closeErr := capture.Close(); closeErr != nil {
 			status = Failed
-			err = errors.Join(err, closeErr)
+			err = errors.Join(err, executor.ErrCleanup, closeErr)
 		}
 	}()
 	if step.Timeout > 0 {
@@ -249,6 +313,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		defer cancel()
 	}
 	var result executor.Result
+	known := true
 	var input artifacts.Input
 	switch step.Type {
 	case workflow.Agent:
@@ -269,6 +334,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			Executable: step.Executable, Args: args, AcceptedExitCodes: step.AcceptedExitCodes,
 		})
 		result = cmd.Terminal.Result
+		known = cmd.ExitCode != nil
 		if cmd.CleanupFailed {
 			return nil, Failed, fmt.Errorf("%w: %s", executor.ErrCleanup, result.Reason)
 		}
@@ -280,7 +346,11 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		return nil, errorStatus(err), err
 	}
 	if result.Status != executor.Completed {
-		return nil, Status(result.Status), fmt.Errorf("%s: %s", result.Status, result.Reason)
+		err = fmt.Errorf("%s: %s", result.Status, result.Reason)
+		if result.Status == executor.Failed && known {
+			err = fmt.Errorf("%w: %s", errDefiniteFailure, result.Reason)
+		}
+		return nil, Status(result.Status), err
 	}
 	outputs, err = capture.Publish(input)
 	if err != nil {

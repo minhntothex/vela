@@ -17,6 +17,7 @@ type AcceptedOutputs struct {
 }
 
 type StepResolver struct {
+	sources      map[string]executor.AttemptKey
 	RunID        string
 	ContextFiles map[string]string
 	Accepted     map[string]AcceptedOutputs // Indexed by producer step ID.
@@ -43,6 +44,9 @@ func (r StepResolver) readOutput(ref workflow.OutputReference) (string, error) {
 	}
 	meta, ok := accepted.Outputs[ref.Name]
 	expected := executor.AttemptKey{RunID: r.RunID, StepID: ref.StepID, AttemptID: accepted.AttemptID}
+	if source, linked := r.sources[ref.StepID]; linked {
+		expected.RunID = source.RunID
+	}
 	if !ok || meta.Key != expected || meta.Name != ref.Name ||
 		meta.Source != ref.Output.Source || meta.Filename != ref.Output.Filename {
 		return "", errors.New("output metadata does not match the accepted attempt and declaration")
