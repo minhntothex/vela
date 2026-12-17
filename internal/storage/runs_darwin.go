@@ -64,12 +64,15 @@ func (s *Store) BeginAttempt(ctx context.Context, key executor.AttemptKey) error
 	if strings.TrimSpace(key.AttemptID) == "" {
 		return ErrStale
 	}
-	return s.transition(ctx, key, Running, "", nil)
+	_, err := s.transition(ctx, key, Running, "", nil)
+	return err
 }
 
 // FinishPending records a disabled step, a gate or a failure before dispatch.
+// Paused holds the run for fresh review without changing the pending step.
 func (s *Store) FinishPending(ctx context.Context, runID, stepID string, status Status) error {
-	return s.transition(ctx, executor.AttemptKey{RunID: runID, StepID: stepID}, status, "", nil)
+	_, err := s.transition(ctx, executor.AttemptKey{RunID: runID, StepID: stepID}, status, "", nil)
+	return err
 }
 
 // AttemptReason returns only fixed categories for in-memory and durable records.
@@ -79,9 +82,11 @@ func AttemptReason(status Status, cause error) string {
 		return ""
 	case errors.Is(cause, executor.ErrCleanup):
 		return "cleanup failed"
+	case status == Cancelled:
+		return string(status)
 	case errors.Is(cause, context.DeadlineExceeded):
 		return "timeout"
-	case status == Cancelled || status == Interrupted:
+	case status == Interrupted:
 		return string(status)
 	default:
 		return "failed"
@@ -91,29 +96,36 @@ func AttemptReason(status Status, cause error) string {
 // FinishAttempt accepts only a matching running attempt. Exact redelivery is
 // a no-op. Reasons are fixed categories, never arbitrary executor diagnostics.
 func (s *Store) FinishAttempt(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata) error {
+	_, err := s.CommitAttempt(ctx, key, status, cause, outputs)
+	return err
+}
+
+// CommitAttempt also returns the resulting run status at the boundary.
+// Only the scheduler owning this live attempt should use it to advance.
+func (s *Store) CommitAttempt(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata) (Status, error) {
 	if strings.TrimSpace(key.AttemptID) == "" {
-		return ErrStale
+		return "", ErrStale
 	}
 	switch status {
 	case Completed:
 		if cause != nil {
-			return ErrStale
+			return "", ErrStale
 		}
 	case Failed, Cancelled, Interrupted:
 		if len(outputs) != 0 {
-			return ErrStale
+			return "", ErrStale
 		}
 	default:
-		return ErrStale
+		return "", ErrStale
 	}
 	return s.transition(ctx, key, status, AttemptReason(status, cause), outputs)
 }
 
-func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status Status, reason string, outputs []artifacts.Metadata) error {
+func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status Status, reason string, outputs []artifacts.Metadata) (Status, error) {
 	// Open uses BEGIN IMMEDIATE, serializing the state check and all writes.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 
@@ -124,16 +136,21 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		err = tx.QueryRowContext(ctx, `SELECT status,reason FROM step_attempts
    WHERE run_id=? AND step_id=? AND attempt_id=?`, k.RunID, k.StepID, k.AttemptID).Scan(&prior, &priorReason)
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrStale
+			return "", ErrStale
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 		if prior != Running {
 			if prior != status || priorReason != reason {
-				return ErrStale
+				return "", ErrStale
 			}
-			return checkDuplicate(ctx, tx, k, outputs)
+			if err := checkDuplicate(ctx, tx, k, outputs); err != nil {
+				return "", err
+			}
+			var state Status
+			err := tx.QueryRowContext(ctx, "SELECT status FROM workflow_runs WHERE run_id=?", k.RunID).Scan(&state)
+			return state, err
 		}
 	}
 
@@ -146,15 +163,44 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
    FROM workflow_runs r JOIN step_runs s ON s.run_id=r.run_id AND s.position=r.next_step
    WHERE r.run_id=? AND s.step_id=? AND r.status='running'`, k.RunID, k.StepID).Scan(&current, &kind, &disabled, &declarations, &last)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrStale
+		return "", ErrStale
 	}
 	if err != nil {
-		return err
+		return "", err
+	}
+	request, err := lastRunEvent(ctx, tx, k.RunID)
+	if err != nil {
+		return "", err
+	}
+	if current == Pending && !finishing {
+		switch request {
+		case PauseRequested:
+			if status != Cancelled {
+				if err = setRunStatus(ctx, tx, k.RunID, Paused); err != nil {
+					return "", err
+				}
+				if err = tx.Commit(); err != nil {
+					return "", err
+				}
+				return Paused, ErrPaused
+			}
+		case CancelRequested:
+			if err = cancelPending(ctx, tx, k.RunID, k.StepID); err != nil {
+				return "", err
+			}
+			if err = tx.Commit(); err != nil {
+				return "", err
+			}
+			return Cancelled, context.Canceled
+		}
 	}
 	switch {
 	case finishing:
+		if request == CancelRequested && reason != "cleanup failed" {
+			status, reason, outputs = Cancelled, "cancelled", nil
+		}
 		if current != Running {
-			return ErrStale
+			return "", ErrStale
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?
    WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, k.RunID, k.StepID, k.AttemptID)
@@ -162,32 +208,37 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 			err = insertArtifacts(ctx, tx, k, declarations, outputs)
 		}
 	case current != Pending:
-		return ErrStale
+		return "", ErrStale
 	case k.AttemptID != "":
 		if disabled || kind == workflow.Approval {
-			return ErrStale
+			return "", ErrStale
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO step_attempts(run_id,step_id,attempt_id,status)
     VALUES(?,?,?,?)`, k.RunID, k.StepID, k.AttemptID, Running)
+	case status == Paused:
+		if err = setRunStatus(ctx, tx, k.RunID, Paused); err != nil {
+			return "", err
+		}
+		return Paused, tx.Commit()
 	case status == Skipped:
 		if !disabled || kind == workflow.Approval {
-			return ErrStale
+			return "", ErrStale
 		}
 	case status == AwaitingApproval:
 		if disabled || kind != workflow.Approval {
-			return ErrStale
+			return "", ErrStale
 		}
 	case status != Failed && status != Cancelled:
-		return ErrStale
+		return "", ErrStale
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?", status, k.RunID, k.StepID); err != nil {
-		return err
+		return "", err
 	}
 	if err = appendEvent(ctx, tx, k, status); err != nil {
-		return err
+		return "", err
 	}
 
 	runStatus := status
@@ -196,17 +247,19 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		runStatus = Running
 		if last {
 			runStatus = Completed
+		} else if request == PauseRequested {
+			runStatus = Paused
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE workflow_runs SET status=?,next_step=next_step+? WHERE run_id=?`, runStatus, advance, k.RunID); err != nil {
-		return err
+		return "", err
 	}
 	if runStatus != Running {
 		if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: k.RunID}, runStatus); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return tx.Commit()
+	return runStatus, tx.Commit()
 }
 
 func insertArtifacts(ctx context.Context, tx *sql.Tx, k executor.AttemptKey, data []byte, outputs []artifacts.Metadata) error {

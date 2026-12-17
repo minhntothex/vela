@@ -1,0 +1,214 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/minhntothex/vela/internal/artifacts"
+	"github.com/minhntothex/vela/internal/storage"
+	"github.com/minhntothex/vela/internal/workflow"
+)
+
+// Pause and Cancel address live work through the owning scheduler. A request
+// commits before signalling the worker. Run or Resume waits for cleanup.
+func (s *Scheduler) Pause(ctx context.Context, id string) error {
+	return s.control(ctx, id, storage.PauseRequested)
+}
+
+func (s *Scheduler) Cancel(ctx context.Context, id string) error {
+	return s.control(ctx, id, storage.CancelRequested)
+}
+
+func (s *Scheduler) control(ctx context.Context, id string, request Status) error {
+	if s.Snapshots == nil {
+		return storage.ErrStale
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cancel := s.active[id]
+	if err := s.Snapshots.RequestControl(ctx, id, request, cancel != nil); err != nil {
+		return err
+	}
+	if request == storage.CancelRequested && cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+// Skip requires a configured policy plus the exact checkpoint seen by
+// the caller. It never starts a subsequent step.
+func (s *Scheduler) Skip(ctx context.Context, id, stepID string, sequence int64) error {
+	if s.Snapshots == nil {
+		return storage.ErrStale
+	}
+	return s.Snapshots.SkipStep(ctx, id, stepID, sequence, s.AllowSkip)
+}
+
+// Resume claims only a validated paused checkpoint. A concurrent change
+// invalidates the claim. No running or failed attempt is replayed.
+func (s *Scheduler) Resume(ctx context.Context, id string) (Execution, error) {
+	return s.continueRun(ctx, id, Paused)
+}
+
+// ContinueAfterGate is only for the running cursor immediately after the
+// decision service commits a completed gate. It never accepts a decision.
+func (s *Scheduler) ContinueAfterGate(ctx context.Context, id string) (Execution, error) {
+	return s.continueRun(ctx, id, Running)
+}
+
+func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status) (Execution, error) {
+	if s.Snapshots == nil || s.Artifacts == nil {
+		return Execution{}, errors.New("snapshot and artifact stores required")
+	}
+	c, err := s.Snapshots.LoadCheckpoint(ctx, id)
+	if err != nil {
+		return Execution{}, err
+	}
+	if c.Status != expected {
+		return Execution{}, storage.ErrStale
+	}
+	snap, err := s.Snapshots.LoadRunSnapshot(ctx, id)
+	if err != nil {
+		return Execution{}, err
+	}
+	if expected == Running && (c.NextStep < 1 || c.NextStep >= len(snap.Version.Definition.Steps) || snap.Version.Definition.Steps[c.NextStep-1].Type != workflow.Approval) {
+		return Execution{}, storage.ErrStale
+	}
+	if s.RevalidateWorkspace != nil {
+		if err := s.RevalidateWorkspace(ctx, id, snap.Frozen.Workspace); err != nil {
+			return Execution{Run: c.Run}, err
+		}
+	}
+	out, err := s.restore(ctx, snap, c)
+	if err != nil {
+		return Execution{Run: c.Run}, err
+	}
+	d := snap.Version.Definition
+	step := d.Steps[c.NextStep]
+	var prepared workflow.ResolvedStep
+	if !step.Disabled {
+		resolver := s.resolver(out)
+		if step.Type == workflow.Approval {
+			_, err = verifyEvidence(resolver, d, step)
+		} else {
+			prepared, err = resolver.Resolve(d, snap.Frozen, step.ID)
+		}
+		if err != nil {
+			return out, err
+		}
+	}
+	s.mu.Lock()
+	if s.active[id] != nil {
+		s.mu.Unlock()
+		return out, storage.ErrStale
+	}
+	if expected == Paused {
+		err = s.Snapshots.ResumeRun(ctx, id, c.LastSequence)
+	} else {
+		err = s.Snapshots.CheckApprovedCursor(ctx, id, c.LastSequence)
+	}
+	if err != nil {
+		s.mu.Unlock()
+		return Execution{}, err
+	}
+	ctx, done := s.register(ctx, id)
+	s.mu.Unlock()
+	defer done()
+	out.Status = Running
+	return s.dispatch(ctx, snap, out, c.NextStep, &prepared)
+}
+
+// register is called under mu immediately after claiming the run.
+func (s *Scheduler) register(ctx context.Context, id string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	if s.active == nil {
+		s.active = make(map[string]context.CancelFunc)
+	}
+	s.active[id] = cancel
+	return ctx, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.active, id)
+		cancel()
+	}
+}
+
+func (s *Scheduler) restore(ctx context.Context, snap storage.RunSnapshot, c storage.Checkpoint) (Execution, error) {
+	d := snap.Version.Definition
+	if c.WorkflowVersionID != snap.Version.ID || len(c.Steps) != len(d.Steps) || c.NextStep < 0 || c.NextStep >= len(d.Steps) {
+		return Execution{}, storage.ErrStale
+	}
+	root := snap.Frozen.Workspace
+	path, err := filepath.EvalSymlinks(root)
+	if err != nil || !filepath.IsAbs(root) || path != root {
+		return Execution{}, errors.New("workspace no longer canonical")
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return Execution{}, errors.New("workspace unavailable")
+	}
+	for name, in := range d.Inputs {
+		if in.Required && strings.TrimSpace(snap.Frozen.Inputs[name]) == "" {
+			return Execution{}, errors.New("missing required input")
+		}
+	}
+	out := Execution{Run: c.Run, Accepted: make(map[string]AcceptedOutputs)}
+	for i, record := range c.Steps {
+		step := d.Steps[i]
+		if record.StepID != step.ID {
+			return Execution{}, storage.ErrStale
+		}
+		if i >= c.NextStep {
+			if record.Status != Pending || len(record.Attempts) != 0 {
+				return Execution{}, storage.ErrStale
+			}
+			continue
+		}
+		if step.Type == workflow.Approval {
+			if step.Disabled || record.Status != Completed || len(record.Attempts) != 0 {
+				return Execution{}, storage.ErrStale
+			}
+			continue
+		}
+		if record.Status == Skipped {
+			continue
+		}
+		if record.Status != Completed || len(record.Attempts) == 0 {
+			return Execution{}, storage.ErrStale
+		}
+		a := record.Attempts[len(record.Attempts)-1]
+		if a.Status != Completed || a.ID == "" {
+			return Execution{}, storage.ErrStale
+		}
+		out.Accepted[step.ID] = AcceptedOutputs{AttemptID: a.ID, Outputs: make(map[string]artifacts.Metadata)}
+	}
+	for _, m := range c.Artifacts {
+		a, ok := out.Accepted[m.Key.StepID]
+		if !ok || m.Key.RunID != c.ID || m.Key.AttemptID != a.AttemptID {
+			return Execution{}, storage.ErrStale
+		}
+		a.Outputs[m.Name] = m
+	}
+	resolver := s.resolver(out)
+	for _, step := range d.Steps[:c.NextStep] {
+		if err := ctx.Err(); err != nil {
+			return Execution{}, err
+		}
+		a, ok := out.Accepted[step.ID]
+		if !ok {
+			continue
+		}
+		for name, decl := range step.Outputs {
+			_, exists := a.Outputs[name]
+			if !exists && !decl.Required {
+				continue
+			}
+			if _, err := resolver.readOutput(workflow.OutputReference{StepID: step.ID, Name: name, Output: decl}); err != nil {
+				return Execution{}, errors.New("cannot verify checkpoint artifact")
+			}
+		}
+	}
+	return out, nil
+}
