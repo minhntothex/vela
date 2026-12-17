@@ -60,14 +60,16 @@ M3 passed locally on macOS at `cebdadc`. Run `go test -count=1 -v -run '^TestSch
 | M4.3 | X1 | M4.1 | Implement pause, resume, cancel, and explicit skip policies. Verify pause takes effect at the boundary and a cancelled run never dispatches another step. | Accepted · macOS · `c19b8b4` |
 | M4.4 | X2 | M4.1, M4.2 | Implement workflow decisions and separate runtime permission requests. Reject stale evidence, expired requests, and duplicate decisions. | Accepted · macOS · `e1126ff` |
 | M4.5 | X1 | M4.2, M4.3, M4.4 | Implement retry, linked rerun, run again, and recovery. Verify preserved attempts, fresh downstream approvals, and no automatic repetition of uncertain side effects. | Accepted · macOS · `dd5e4b5` |
-| M4.6 | X2 | M4.5 | Restart the sample at an approval gate. Exercise rejection and a successful rerun. Verify the final command runs exactly once after valid approval. | Active · macOS |
+| M4.6 | X2 | M4.5 | Restart the sample at an approval gate. Exercise rejection and a successful rerun. Verify the final command runs exactly once after valid approval. | Accepted · macOS · `1fc9d20` |
+
+M4 passed locally on macOS at `1fc9d20`. Run `GOPROXY=off go test -race -p 1 -count=1 -run '^TestFeatureRecovery$' ./internal/engine` with dependencies cached. The test reopens SQLite, recreates the scheduler and reacquires the workspace lease. It uses fake agent CLIs and real Go and Git commands. A separate process trace confirms zero summary starts after rejection and one after fresh approval. An injected SQLite failure leaves the outcome unknown without repeating the command. This simulates a lost commit and does not exercise an OS crash.
 
 ## M5 · Desktop management
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M5.1 | X1 | — | Expose typed project, profile, settings, and workflow services. Verify project removal preserves files and imported definitions require trust review. | Planned |
-| M5.2 | X2 | — | Build the six-screen navigation shell and editor layout with test data. Verify keyboard navigation, theme changes, and panel resizing. | Planned |
+| M5.1 | X1 | — | Expose typed project, profile, settings, and workflow services. Verify project removal preserves files and imported definitions require trust review. | Active · macOS |
+| M5.2 | X2 | — | Build the six-screen navigation shell and editor layout with test data. Verify keyboard navigation, theme changes, and panel resizing. | Active · macOS |
 | M5.3 | X1 | M5.1, M5.2 | Wire project selection, agent profiles, capability display, settings, and storage cleanup. Reopen the app and verify persisted values and safe defaults. | Planned |
 | M5.4 | X2 | M5.1, M5.2 | Implement workflow CRUD, import, export, step editing, and drag and drop. Reordering a dependency must produce an actionable validation error. | Planned |
 | M5.5 | X2 | M5.3, M5.4 | Connect prompt preview, context, required inputs, and run dialog. Build the sample in the UI, round-trip it, and start it against fake CLIs. | Planned |
