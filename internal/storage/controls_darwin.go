@@ -121,8 +121,8 @@ func (s *Store) ResumeRun(ctx context.Context, id string, sequence int64) error 
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET status=?
- WHERE run_id=? AND status=? AND last_sequence=?`, Running, id, Paused, sequence)
+	result, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET status=?,session=?
+ WHERE run_id=? AND status=? AND last_sequence=?`, Running, s.session, id, Paused, sequence)
 	if err != nil {
 		return err
 	}
@@ -154,9 +154,10 @@ func (s *Store) SkipStep(ctx context.Context, id, stepID string, sequence int64,
 	err = tx.QueryRowContext(ctx, `SELECT r.next_step FROM workflow_runs r JOIN step_runs s
  ON s.run_id=r.run_id AND s.position=r.next_step
  WHERE r.run_id=? AND s.step_id=? AND r.last_sequence=?
+ AND NOT EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)
  AND ((r.status='paused' AND s.status='pending') OR (r.status='failed' AND s.status='failed'
- AND (SELECT a.reason FROM step_attempts a WHERE a.run_id=r.run_id AND a.step_id=s.step_id
-      AND a.status='failed' ORDER BY a.rowid DESC LIMIT 1)!='cleanup failed'))`, id, stepID, sequence).Scan(&index)
+ AND EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.step_id=s.step_id
+ AND a.status='failed')))`, id, stepID, sequence).Scan(&index)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStale
 	}

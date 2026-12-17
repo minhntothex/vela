@@ -6,6 +6,7 @@ import (
 
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/workspace"
 )
 
 // NextStep is the zero-based first unfinished step. LastSequence is the
@@ -15,6 +16,10 @@ type Checkpoint struct {
 	NextStep     int
 	LastSequence int64
 	Artifacts    []artifacts.Metadata
+	Reused       map[string]executor.AttemptKey
+	Workspace    workspace.Fingerprint
+	session      string
+	Uncertain    bool
 }
 
 // LoadCheckpoint only reads state. It neither dispatches nor repairs attempts.
@@ -25,8 +30,10 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 	}
 	defer tx.Rollback()
 	var c Checkpoint
-	err = tx.QueryRowContext(ctx, `SELECT r.run_id,s.workflow_version_id,r.status,r.next_step,r.last_sequence
- FROM workflow_runs r JOIN run_snapshots s USING(run_id) WHERE r.run_id=?`, id).Scan(&c.ID, &c.WorkflowVersionID, &c.Status, &c.NextStep, &c.LastSequence)
+	var fingerprint []byte
+	err = tx.QueryRowContext(ctx, `SELECT r.run_id,s.workflow_version_id,r.status,r.next_step,r.last_sequence,coalesce(r.parent_id,''),r.workspace_hash,r.session,EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)
+ FROM workflow_runs r JOIN run_snapshots s USING(run_id) WHERE r.run_id=?`, id).Scan(&c.ID, &c.WorkflowVersionID, &c.Status, &c.NextStep, &c.LastSequence, &c.ParentRunID, &fingerprint, &c.session, &c.Uncertain)
+	copy(c.Workspace[:], fingerprint)
 	if err != nil {
 		return Checkpoint{}, err
 	}
@@ -54,6 +61,10 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 	if err := rows.Err(); err != nil {
 		return Checkpoint{}, err
 	}
+	c.Reused, err = loadSources(ctx, tx, id)
+	if err != nil {
+		return Checkpoint{}, err
+	}
 	c.Artifacts, err = readArtifacts(ctx, tx, id)
 	if err != nil {
 		return Checkpoint{}, err
@@ -62,8 +73,11 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 }
 
 func readArtifacts(ctx context.Context, tx *sql.Tx, id string) ([]artifacts.Metadata, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT step_id,attempt_id,name,source,filename,size,sha256
- FROM artifacts WHERE run_id=? ORDER BY step_id,attempt_id,name`, id)
+	rows, err := tx.QueryContext(ctx, `SELECT run_id,step_id,attempt_id,name,source,filename,size,sha256
+ FROM artifacts WHERE run_id=?
+ UNION ALL SELECT a.run_id,a.step_id,a.attempt_id,a.name,a.source,a.filename,a.size,a.sha256
+ FROM reused_steps r JOIN artifacts a ON a.run_id=r.source_run AND a.step_id=r.step_id
+ AND a.attempt_id=r.source_attempt WHERE r.run_id=? ORDER BY step_id,attempt_id,name`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +86,7 @@ func readArtifacts(ctx context.Context, tx *sql.Tx, id string) ([]artifacts.Meta
 	for rows.Next() {
 		var m artifacts.Metadata
 		var digest []byte
-		m.Key.RunID = id
-		if err := rows.Scan(&m.Key.StepID, &m.Key.AttemptID, &m.Name, &m.Source, &m.Filename, &m.Size, &digest); err != nil {
+		if err := rows.Scan(&m.Key.RunID, &m.Key.StepID, &m.Key.AttemptID, &m.Name, &m.Source, &m.Filename, &m.Size, &digest); err != nil {
 			return nil, err
 		}
 		copy(m.SHA256[:], digest)

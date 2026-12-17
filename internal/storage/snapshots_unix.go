@@ -13,9 +13,11 @@ import (
 )
 
 type RunSnapshot struct {
-	RunID   string
-	Version WorkflowVersion
-	Frozen  workflow.Frozen
+	RunID    string
+	FromStep string `json:",omitempty"`
+	Feedback string `json:",omitempty"`
+	Version  WorkflowVersion
+	Frozen   workflow.Frozen
 }
 
 // CreateRunSnapshot captures inputs and prompts from a stored version and
@@ -50,10 +52,10 @@ func (s *Store) LoadRunSnapshot(ctx context.Context, runID string) (RunSnapshot,
 	var snapshot RunSnapshot
 	var definition, frozen []byte
 	err := s.db.QueryRowContext(ctx, `
-		SELECT r.run_id, v.id, v.workflow_id, v.definition_yaml, r.frozen_json
+		SELECT r.run_id, v.id, v.workflow_id, v.definition_yaml, r.frozen_json,r.from_step,r.feedback
 		FROM run_snapshots AS r JOIN workflow_versions AS v ON v.id = r.workflow_version_id
 		WHERE r.run_id = ?`, runID).
-		Scan(&snapshot.RunID, &snapshot.Version.ID, &snapshot.Version.WorkflowID, &definition, &frozen)
+		Scan(&snapshot.RunID, &snapshot.Version.ID, &snapshot.Version.WorkflowID, &definition, &frozen, &snapshot.FromStep, &snapshot.Feedback)
 	if err != nil {
 		return RunSnapshot{}, err
 	}

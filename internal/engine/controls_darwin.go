@@ -77,10 +77,8 @@ func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status)
 	if expected == Running && (c.NextStep < 1 || c.NextStep >= len(snap.Version.Definition.Steps) || snap.Version.Definition.Steps[c.NextStep-1].Type != workflow.Approval) {
 		return Execution{}, storage.ErrStale
 	}
-	if s.RevalidateWorkspace != nil {
-		if err := s.RevalidateWorkspace(ctx, id, snap.Frozen.Workspace); err != nil {
-			return Execution{Run: c.Run}, err
-		}
+	if err := s.verifyStopped(ctx, snap, c); err != nil {
+		return Execution{Run: c.Run}, err
 	}
 	out, err := s.restore(ctx, snap, c)
 	if err != nil {
@@ -154,15 +152,20 @@ func (s *Scheduler) restore(ctx context.Context, snap storage.RunSnapshot, c sto
 			return Execution{}, errors.New("missing required input")
 		}
 	}
-	out := Execution{Run: c.Run, Accepted: make(map[string]AcceptedOutputs)}
+	out := Execution{Run: c.Run, reused: c.Reused, Accepted: make(map[string]AcceptedOutputs)}
 	for i, record := range c.Steps {
 		step := d.Steps[i]
 		if record.StepID != step.ID {
 			return Execution{}, storage.ErrStale
 		}
 		if i >= c.NextStep {
-			if record.Status != Pending || len(record.Attempts) != 0 {
+			if record.Status != Pending {
 				return Execution{}, storage.ErrStale
+			}
+			for _, a := range record.Attempts {
+				if i != c.NextStep || a.Status != Failed || a.Reason == "cleanup failed" {
+					return Execution{}, storage.ErrStale
+				}
 			}
 			continue
 		}
@@ -173,6 +176,13 @@ func (s *Scheduler) restore(ctx context.Context, snap storage.RunSnapshot, c sto
 			continue
 		}
 		if record.Status == Skipped {
+			continue
+		}
+		if source, ok := c.Reused[step.ID]; ok {
+			if c.ParentRunID == "" || record.Status != Completed || len(record.Attempts) != 0 || source.StepID != step.ID || source.AttemptID == "" || source.RunID == "" {
+				return Execution{}, storage.ErrStale
+			}
+			out.Accepted[step.ID] = AcceptedOutputs{AttemptID: source.AttemptID, Outputs: make(map[string]artifacts.Metadata)}
 			continue
 		}
 		if record.Status != Completed || len(record.Attempts) == 0 {
@@ -186,7 +196,11 @@ func (s *Scheduler) restore(ctx context.Context, snap storage.RunSnapshot, c sto
 	}
 	for _, m := range c.Artifacts {
 		a, ok := out.Accepted[m.Key.StepID]
-		if !ok || m.Key.RunID != c.ID || m.Key.AttemptID != a.AttemptID {
+		source := c.ID
+		if k, reused := c.Reused[m.Key.StepID]; reused {
+			source = k.RunID
+		}
+		if !ok || m.Key.RunID != source || m.Key.AttemptID != a.AttemptID {
 			return Execution{}, storage.ErrStale
 		}
 		a.Outputs[m.Name] = m

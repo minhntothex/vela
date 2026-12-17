@@ -11,6 +11,7 @@ import (
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/workflow"
+	"github.com/minhntothex/vela/internal/workspace"
 )
 
 var ErrStale = errors.New("unexpected run, step or attempt transition")
@@ -18,35 +19,61 @@ var ErrStale = errors.New("unexpected run, step or attempt transition")
 // StartRun claims a fresh snapshot. The primary key prevents a second dispatch
 // even if the previous process stopped between dispatch and completion.
 func (s *Store) StartRun(ctx context.Context, id string) (RunSnapshot, error) {
+	claim, err := s.PrepareStart(ctx, id)
+	if err != nil {
+		return RunSnapshot{}, err
+	}
+	return claim()
+}
+
+// PrepareStart performs filesystem work without claiming a run. Call the
+// returned transaction under the scheduler lock just before registration.
+func (s *Store) PrepareStart(ctx context.Context, id string) (func() (RunSnapshot, error), error) {
 	snap, err := s.LoadRunSnapshot(ctx, id)
 	if err != nil {
-		return RunSnapshot{}, err
+		return nil, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	fp, err := workspace.Capture(ctx, snap.Frozen.Workspace)
 	if err != nil {
-		return RunSnapshot{}, err
+		return nil, err
 	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "INSERT INTO workflow_runs(run_id,status) VALUES(?,?)", id, Running); err != nil {
-		return RunSnapshot{}, err
+	return func() (RunSnapshot, error) {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return RunSnapshot{}, err
+		}
+		defer tx.Rollback()
+		if err = s.insertRun(ctx, tx, snap, fp, Running); err != nil {
+			return RunSnapshot{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return RunSnapshot{}, err
+		}
+		return snap, nil
+	}, nil
+}
+
+func (s *Store) insertRun(ctx context.Context, tx *sql.Tx, snap RunSnapshot, fp workspace.Fingerprint, state Status) error {
+	id := snap.RunID
+	var err error
+	if _, err = tx.ExecContext(ctx, "INSERT INTO workflow_runs(run_id,status,workspace_hash,session) VALUES(?,?,?,?)", id, state, fp[:], s.session); err != nil {
+		return err
 	}
 	for i, step := range snap.Version.Definition.Steps {
 		outputs, err := json.Marshal(step.Outputs)
 		if err != nil {
-			return RunSnapshot{}, err
+			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO step_runs(run_id,step_id,position,kind,disabled,outputs)
     VALUES(?,?,?,?,?,?)`, id, step.ID, i, step.Type, step.Disabled, outputs); err != nil {
-			return RunSnapshot{}, err
+			return err
 		}
 	}
-	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: id}, Running); err != nil {
-		return RunSnapshot{}, err
+	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: id}, state); err != nil {
+		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return RunSnapshot{}, err
-	}
-	return snap, nil
+
+	return nil
 }
 
 // Events are lifecycle transitions only. Never persist raw provider text.
@@ -64,14 +91,14 @@ func (s *Store) BeginAttempt(ctx context.Context, key executor.AttemptKey) error
 	if strings.TrimSpace(key.AttemptID) == "" {
 		return ErrStale
 	}
-	_, err := s.transition(ctx, key, Running, "", nil)
+	_, err := s.transition(ctx, key, Running, "", nil, OutcomeOptions{})
 	return err
 }
 
 // FinishPending records a disabled step, a gate or a failure before dispatch.
 // Paused holds the run for fresh review without changing the pending step.
 func (s *Store) FinishPending(ctx context.Context, runID, stepID string, status Status) error {
-	_, err := s.transition(ctx, executor.AttemptKey{RunID: runID, StepID: stepID}, status, "", nil)
+	_, err := s.transition(ctx, executor.AttemptKey{RunID: runID, StepID: stepID}, status, "", nil, OutcomeOptions{})
 	return err
 }
 
@@ -103,6 +130,16 @@ func (s *Store) FinishAttempt(ctx context.Context, key executor.AttemptKey, stat
 // CommitAttempt also returns the resulting run status at the boundary.
 // Only the scheduler owning this live attempt should use it to advance.
 func (s *Store) CommitAttempt(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata) (Status, error) {
+	return s.CommitOutcome(ctx, key, status, cause, outputs, OutcomeOptions{})
+}
+
+type OutcomeOptions struct {
+	Workspace workspace.Fingerprint
+	Uncertain bool
+	AutoRetry bool
+}
+
+func (s *Store) CommitOutcome(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata, opt OutcomeOptions) (Status, error) {
 	if strings.TrimSpace(key.AttemptID) == "" {
 		return "", ErrStale
 	}
@@ -118,10 +155,10 @@ func (s *Store) CommitAttempt(ctx context.Context, key executor.AttemptKey, stat
 	default:
 		return "", ErrStale
 	}
-	return s.transition(ctx, key, status, AttemptReason(status, cause), outputs)
+	return s.transition(ctx, key, status, AttemptReason(status, cause), outputs, opt)
 }
 
-func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status Status, reason string, outputs []artifacts.Metadata) (Status, error) {
+func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status Status, reason string, outputs []artifacts.Metadata, opt OutcomeOptions) (Status, error) {
 	// Open uses BEGIN IMMEDIATE, serializing the state check and all writes.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -202,8 +239,8 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		if current != Running {
 			return "", ErrStale
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?
-   WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, k.RunID, k.StepID, k.AttemptID)
+		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?,uncertain=?
+   WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, opt.Uncertain || reason == "cleanup failed" || reason == "timeout" || status == Interrupted, k.RunID, k.StepID, k.AttemptID)
 		if err == nil && status == Completed {
 			err = insertArtifacts(ctx, tx, k, declarations, outputs)
 		}
@@ -212,6 +249,9 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 	case k.AttemptID != "":
 		if disabled || kind == workflow.Approval {
 			return "", ErrStale
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET session=? WHERE run_id=?", s.session, k.RunID); err != nil {
+			return "", err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO step_attempts(run_id,step_id,attempt_id,status)
     VALUES(?,?,?,?)`, k.RunID, k.StepID, k.AttemptID, Running)
@@ -234,6 +274,11 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 	if err != nil {
 		return "", err
 	}
+	if finishing && opt.Workspace != (workspace.Fingerprint{}) {
+		if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET workspace_hash=? WHERE run_id=?", opt.Workspace[:], k.RunID); err != nil {
+			return "", err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, "UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?", status, k.RunID, k.StepID); err != nil {
 		return "", err
 	}
@@ -241,6 +286,12 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		return "", err
 	}
 
+	if finishing && status == Failed && reason == "failed" && opt.AutoRetry && !opt.Uncertain && request == Running {
+		if err = resetFailed(ctx, tx, k.RunID, k.StepID); err != nil {
+			return "", err
+		}
+		return Running, tx.Commit()
+	}
 	runStatus := status
 	advance := status == Completed || status == Skipped
 	if advance {
