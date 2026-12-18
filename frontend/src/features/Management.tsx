@@ -1,0 +1,352 @@
+import { useEffect, useRef, useState } from 'react'
+import * as api from '../bindings/github.com/minhntothex/vela/internal/app/management'
+import * as local from '../bindings/github.com/minhntothex/vela/internal/app/local'
+import { PickWorkspace } from '../bindings/github.com/minhntothex/vela/internal/desktop/service'
+import type { CleanupPreview, Detection } from '../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { Profile, Project, Preferences as Settings } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Icon } from '../components/Icon'
+import type { Theme } from './Screens'
+import './management.css'
+
+const changed = 'vela-projects-changed'
+
+function useQuery<T>(read: () => Promise<T>) {
+  const [data, set] = useState<T>()
+  const [failed, fail] = useState(false)
+  const [revision, reload] = useState(0)
+  useEffect(() => {
+    let current = true
+    const refresh = () => reload(n => n + 1)
+    window.addEventListener(changed, refresh)
+    read().then(value => { if (current) { set(value); fail(false) } },
+      () => { if (current) { set(undefined); fail(true) } })
+    return () => { current = false; window.removeEventListener(changed, refresh) }
+  }, [read, revision])
+  return { data, failed, refresh: () => reload(n => n + 1) }
+}
+
+function useAction() {
+  const [busy, setBusy] = useState(false)
+  const [message, show] = useState('')
+  async function run(action: () => Promise<void>, error: string) {
+    setBusy(true)
+    show('')
+    try { await action() } catch { show(error) } finally { setBusy(false) }
+  }
+  return { busy, run, show, notice: message && <p role="alert">{message}</p> }
+}
+
+// Serialize preference writes so a late theme response cannot undo a newer selection.
+let writes = Promise.resolve()
+function persist(action: () => PromiseLike<void>) {
+  const result = writes.then(action)
+  writes = result.catch(() => {})
+  return result
+}
+
+export function useAppearance() {
+  const [theme, set] = useState<Theme>('System')
+  const edited = useRef(false)
+  useEffect(() => {
+    let mounted = true
+    writes.then(() => api.Settings()).then(p => {
+      if (mounted && !edited.current) set(p.theme === 'dark' ? 'Dark' : p.theme === 'light' ? 'Light' : 'System')
+    }).catch(() => {})
+    return () => { mounted = false }
+  }, [])
+  function choose(next: Theme) {
+    edited.current = true
+    set(next)
+    persist(() => local.SetTheme(next.toLowerCase())).catch(() => {
+      window.dispatchEvent(new Event('vela-theme-failed'))
+    })
+  }
+  return [theme, choose] as const
+}
+
+async function projects() {
+  const [list, active] = await Promise.all([api.ListProjects(), api.ActiveProject()])
+  return { list: list ?? [], active }
+}
+async function selection() {
+  const { list, active } = await projects()
+  const current = list.find(p => p.id === active)
+  if (current) return { current, branch: await local.ProjectBranch(active) }
+}
+
+export function ActiveWorkspace() {
+  const { data, failed } = useQuery(selection)
+  return <span className="active-workspace"><strong>{data?.current.name ?? 'Select project'}</strong>
+    <small><Icon name="branch" size={13} />{failed ? 'Unavailable' : data?.branch || (data ? 'Local folder' : 'Projects')}</small></span>
+}
+
+export function RecentProjects({ open }: { open: () => void }) {
+  const { data } = useQuery(projects)
+  return <>{data?.list.length ? data.list.slice(-3).reverse().map(p =>
+    <button className="row" key={p.id} onClick={open}><Icon name="Projects"/><strong>{p.name}</strong>
+      <small>{p.id === data.active ? 'Active' : p.workingDirectory}</small><Icon name="right"/></button>) :
+    <button className="link" onClick={open}>Manage projects</button>}</>
+}
+
+function refs(field: string) {
+  return field.split(/[,\s]+/).filter(Boolean)
+}
+function Environment({ names }: { names: string[] | null }) {
+  return <label>Environment references<input name="env" defaultValue={names?.join(', ')} placeholder="API_KEY, CI_USER" />
+    <small>Variable names only. Never paste credentials.</small></label>
+}
+
+function Folder({ value, label, update }: { value: string; label: string; update: (s: string) => void }) {
+  const { busy, run, notice } = useAction()
+  return <div><label>{label}<input value={value} onChange={e => update(e.target.value)} placeholder="/path/to/project" /></label>
+    <button type="button" className="link" disabled={busy} onClick={() => run(async () => {
+      const path = await PickWorkspace()
+      if (path) update(path)
+    }, 'Cannot open folder picker.')}>Choose folder…</button>{notice}</div>
+}
+
+function Remove({ name, remove, disabled }: { name: string; remove: () => void; disabled: boolean }) {
+  const [confirm, ask] = useState(false)
+  return confirm ? <div className="actions">
+    <button disabled={disabled} onClick={() => ask(false)}>Cancel</button>
+    <button className="danger" disabled={disabled} onClick={remove}>Confirm removal</button>
+  </div> : <button aria-label={'Remove ' + name} disabled={disabled} onClick={() => ask(true)}>Remove</button>
+}
+
+const blankProject: Project = { id: '', name: '', root: '', workingDirectory: '.', defaultProfileId: '', environmentRefs: [], contextFiles: {} }
+
+function ProjectForm({ project, profiles, close, save }: {
+  project: Project; profiles: Profile[]; close: () => void; save: (project: Project) => Promise<void>
+}) {
+  const [root, setRoot] = useState(project.root)
+  const { busy, run, notice } = useAction()
+  return <form onSubmit={event => {
+    event.preventDefault()
+    const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
+    run(async () => {
+      const entries = data.context.split('\n').filter(row => row.trim()).map(row => {
+        const i = row.indexOf('=')
+        if (i < 1) throw Error()
+        return [row.slice(0, i).trim(), row.slice(i + 1).trim()]
+      })
+      const contextFiles = Object.fromEntries(entries)
+      if (Object.keys(contextFiles).length !== entries.length) throw Error()
+      const saved = await api.SaveProject({ ...project, root, name: data.name.trim(), workingDirectory: data.dir,
+        defaultProfileId: data.profile, environmentRefs: refs(data.env), contextFiles })
+      await save(saved)
+    }, 'Check the name, folder, relative paths, context entries and variable names.')
+  }}>
+    <h3>{project.id ? 'Edit project' : 'Add project'}</h3>
+    <label>Project name<input required name="name" defaultValue={project.name} /></label>
+    <Folder label="Project folder" value={root} update={setRoot} />
+    <div className="fields">
+      <label>Working directory<input name="dir" defaultValue={project.workingDirectory} /></label>
+      <label>Default profile<select name="profile" defaultValue={project.defaultProfileId}>
+        <option value="">No default</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select></label>
+    </div>
+    <label>Context files<textarea name="context" rows={3} placeholder="rules=docs/rules.md"
+      defaultValue={Object.entries(project.contextFiles ?? {}).map(([k, v]) => k + '=' + v).join('\n')} />
+      <small>One name=relative/path per line, relative to the working directory.</small></label>
+    <Environment names={project.environmentRefs} />
+    {notice}
+    <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
+      <button className="action" disabled={busy || !root}>Save and select</button></div>
+  </form>
+}
+
+async function projectData() {
+  const [data, profiles, prefs] = await Promise.all([projects(), api.ListProfiles(), api.Settings()])
+  return { ...data, profiles: profiles ?? [], defaultRoot: prefs.defaultWorkspace }
+}
+
+export function Projects() {
+  const { data, failed } = useQuery(projectData)
+  const [draft, edit] = useState<Project>()
+  const { busy, run, notice } = useAction()
+  if (!data) return <p>{failed ? 'Projects unavailable.' : 'Loading projects…'}</p>
+  return <div className="management">
+    <div className="label-line"><h3>Local workspaces</h3>
+      {!draft && <button className="action" onClick={() => edit({ ...blankProject, root: data.defaultRoot })}>Add project</button>}</div>
+    <small>Removing a project leaves its files on disk.</small>
+    {draft && <ProjectForm project={draft} profiles={data.profiles} close={() => edit(undefined)}
+      save={async saved => {
+        await run(async () => { await api.SelectProject(saved.id) }, 'Project saved. Select it from the list.')
+        window.dispatchEvent(new Event(changed))
+        edit(undefined)
+      }} />}
+    {notice}
+    {!draft && data.list.map(p => <article key={p.id}>
+      <div><strong>{p.name}</strong><small>{p.root}</small></div>
+      <div className="actions">
+        {p.id === data.active ? <span className="selected">Active</span> :
+          <button disabled={busy} onClick={() => run(async () => {
+            await api.SelectProject(p.id)
+            window.dispatchEvent(new Event(changed))
+          }, 'Could not select project.')}>Select</button>}
+        <button disabled={busy} onClick={() => edit(p)}>Edit</button>
+        <Remove name={p.name} disabled={busy} remove={() => run(async () => {
+          await api.RemoveProject(p.id)
+          window.dispatchEvent(new Event(changed))
+        }, 'Could not remove project.')} />
+      </div>
+    </article>)}
+  </div>
+}
+
+const blankProfile: Profile = { id: '', name: '', agent: 'codex', executable: '', model: '', effort: '', permission: 'read-only', environmentRefs: [] }
+
+function ProfileForm({ profile, close }: { profile: Profile; close: () => void }) {
+  const { busy, run, notice } = useAction()
+  const [agent, select] = useState(profile.agent)
+  return <form onSubmit={event => {
+    event.preventDefault()
+    const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
+    run(async () => {
+      await api.SaveProfile({ ...profile, name: data.name.trim(), agent, executable: data.path,
+        environmentRefs: refs(data.env), model: data.model ?? profile.model })
+      close()
+    }, 'Check the unique name, absolute executable path and variable names.')
+  }}>
+    <h3>{profile.id ? 'Edit profile' : 'Add profile'}</h3>
+    <div className="fields">
+      <label>Profile name<input name="name" required defaultValue={profile.name}/></label>
+      <label>Agent<select value={agent} onChange={e => select(e.target.value)} disabled={!!profile.id}>
+        <option value="codex">Codex</option><option value="claude">Claude Code</option>
+      </select></label>
+    </div>
+    <label>Executable path<input name="path" defaultValue={profile.executable} placeholder={'Search PATH for ' + agent} />
+      <small>Use an absolute path if Finder cannot locate the CLI.</small></label>
+    {agent === 'codex' && <label>Model<input name="model" defaultValue={profile.model} placeholder="Server default" /></label>}
+    <Environment names={profile.environmentRefs} />
+    <small>Saved permission preference · {profile.permission}. The installation check sends no prompt.</small>
+    {notice}
+    <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
+      <button className="action" disabled={busy}>Save profile</button></div>
+  </form>
+}
+
+function AgentCard({ profile, edit, refresh }: { profile: Profile; edit: () => void; refresh: () => void }) {
+  const { busy, run, notice } = useAction()
+  const [caps, set] = useState<Detection>()
+  return <section>
+    <article>
+      <div><strong>{profile.name}</strong><small>{profile.agent === 'codex' ? 'Codex' : 'Claude Code'} · {profile.executable || 'Search PATH'}</small></div>
+      <div className="actions">
+        <button className="link" disabled={busy} onClick={() => run(async () => {
+          set(undefined)
+          set(await local.DetectProfile(profile.id))
+        }, 'Check cancelled or CLI unavailable. Verify the executable path.')}>Check CLI</button>
+        <button disabled={busy} onClick={edit}>Edit</button>
+        <Remove name={profile.name} disabled={busy} remove={() => run(async () => {
+          await api.RemoveProfile(profile.id)
+          refresh()
+        }, 'Remove project references before deleting this profile.')} />
+      </div>
+    </article>
+    {notice}
+    {caps ? <dl>
+      <dt>Installation</dt><dd>{caps.path}</dd>
+      <dt>Version</dt><dd>{caps.version}</dd>
+      <dt>Authentication</dt><dd>{caps.authentication}</dd>
+      <dt>Interrupt</dt><dd>{caps.interrupt}</dd>
+      <dt>Permission requests</dt><dd>{caps.permissions}</dd>
+      <dt>Questions</dt><dd>{caps.questions}</dd>
+    </dl> : <small>Capabilities unknown until checked.</small>}
+  </section>
+}
+
+async function profiles() { return (await api.ListProfiles()) ?? [] }
+
+export function Profiles() {
+  const { data, failed, refresh } = useQuery(profiles)
+  const [draft, edit] = useState<Profile>()
+  if (!data) return <p>{failed ? 'Profiles unavailable.' : 'Loading profiles…'}</p>
+  return <div className="management">
+    <div className="label-line"><h3>Agent profiles</h3>
+      {!draft && <button className="action" onClick={() => edit(blankProfile)}>Add profile</button>}</div>
+    {!draft && !data.length && <p>Save a Codex or Claude Code profile to check your installation.</p>}
+    {draft ? <ProfileForm profile={draft} close={() => { edit(undefined); refresh() }} /> :
+      data.map(p => <AgentCard key={p.id} profile={p} edit={() => edit(p)} refresh={refresh} />)}
+  </div>
+}
+
+function SettingsForm({ settings, theme, saved }: { settings: Settings; theme: Theme; saved: () => void }) {
+  const [workspace, set] = useState(settings.defaultWorkspace)
+  const { busy, run, show, notice } = useAction()
+  return <form onSubmit={event => {
+    event.preventDefault()
+    const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
+    run(async () => {
+      await persist(() => api.SaveSettings({ theme: theme.toLowerCase(), defaultWorkspace: workspace,
+        shell: data.shell, notifications: !!data.notify, maxConcurrentRuns: Number(data.concurrent),
+        maxAttempts: Number(data.attempts), timeoutSeconds: Number(data.timeout), retentionDays: Number(data.days) }))
+      saved()
+      show('Settings saved.')
+    }, 'Check the workspace, shell path and run limits.')
+  }}>
+    <h3>Run defaults</h3>
+    <div className="fields">
+      <Folder label="Default workspace" value={workspace} update={set} />
+      <label>Default shell<input name="shell" defaultValue={settings.shell} placeholder="Absolute path" /></label>
+      <label>Concurrent runs<input name="concurrent" type="number" min={1} required defaultValue={settings.maxConcurrentRuns}/></label>
+      <label>Maximum attempts<input name="attempts" type="number" min={1} required defaultValue={settings.maxAttempts}/></label>
+      <label>Timeout in seconds<input name="timeout" type="number" min={0} required defaultValue={settings.timeoutSeconds}/></label>
+      <label>Retention in days<input name="days" type="number" min={0} required defaultValue={settings.retentionDays}/></label>
+    </div>
+    <small>Zero disables the default timeout or keeps all versions. Retries require a repeatable step. Imported workflows require review.</small>
+    <label className="toggle"><input type="checkbox" name="notify" defaultChecked={settings.notifications}/>Notifications</label>
+    {notice}
+    <div className="actions"><button className="action" disabled={busy}>Save settings</button></div>
+  </form>
+}
+
+const bytes = (n: number) => n.toLocaleString() + ' bytes'
+async function usage() { return local.StorageUsage() }
+
+function Storage() {
+  const { data, failed, refresh } = useQuery(usage)
+  const { busy, run, notice, show } = useAction()
+  const [preview, set] = useState<CleanupPreview>()
+  return <section>
+    <h3>Local storage</h3>
+    {data && <dl><dt>Database</dt><dd>{bytes(data.databaseBytes)}</dd>
+      <dt>Registered artifacts</dt><dd>{bytes(data.artifactBytes)} · {data.artifactCount} files</dd></dl>}
+    {failed && <p>Usage unavailable.</p>}
+    <p>Cleanup removes expired workflow versions without run snapshots. Projects, artifacts and run history stay intact. SQLite reuses freed space.</p>
+    {preview ? <div className="preview">
+      <strong>{preview.versions} versions · {bytes(preview.bytes)}</strong>
+      <p>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'All versions are retained.'}</p>
+      <div className="actions">
+        <button disabled={busy} onClick={() => set(undefined)}>{preview.token ? 'Cancel' : 'Close'}</button>
+        {preview.token && <button disabled={busy} className="danger" onClick={() => run(async () => {
+          set(undefined)
+          await local.ConfirmCleanup(preview.token, true)
+          refresh()
+          show('Cleanup complete.')
+        }, 'Cleanup could not proceed. Preview again.')}>Confirm cleanup</button>}
+      </div>
+    </div> : <button className="link" disabled={busy} onClick={() => run(async () => {
+      set(await local.PreviewCleanup())
+    }, 'Preview unavailable.')}>Preview cleanup</button>}
+    {notice}
+  </section>
+}
+
+async function preferences() { return api.Settings() }
+
+export function Preferences({ theme }: { theme: Theme }) {
+  const { data, failed, refresh } = useQuery(preferences)
+  const [warning, warn] = useState(false)
+  useEffect(() => {
+    const onFailure = () => warn(true)
+    window.addEventListener('vela-theme-failed', onFailure)
+    return () => window.removeEventListener('vela-theme-failed', onFailure)
+  }, [])
+  return <div className="management">
+    {warning && <p role="alert">Theme changed for this session only.</p>}
+    {failed && <p>Settings unavailable.</p>}
+    {data && <SettingsForm settings={data} theme={theme} saved={refresh} />}
+    {data && <Storage key={data.retentionDays} />}
+  </div>
+}

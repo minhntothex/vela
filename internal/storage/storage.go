@@ -81,6 +81,7 @@ var migrations = []string{
 	approvalSchema,
 	recoverySchema,
 	catalogSchema,
+	retentionSchema,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

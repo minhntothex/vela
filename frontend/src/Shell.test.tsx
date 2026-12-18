@@ -7,7 +7,6 @@ afterEach(cleanup)
 async function openShell() {
   render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
   await screen.findByText('Desktop connected · darwin/arm64')
-  screen.getByText('Sample data · Preview only')
 }
 
 test('keyboard navigation moves focus and keeps the theme across screens', async () => {
@@ -22,6 +21,13 @@ test('keyboard navigation moves focus and keeps the theme across screens', async
     expect(document.activeElement).toBe(buttons[index])
     expect(nav.getByRole('button', { current: 'page' })).toBe(buttons[index])
     screen.getByRole('heading', { level: 2, name })
+    screen.getByText('Desktop connected · darwin/arm64')
+    const preview = screen.queryByText('Sample data · Preview only')
+    if (name === 'Overview' || name === 'Executions') {
+      expect(preview).not.toBeNull()
+    } else {
+      expect(preview).toBeNull()
+    }
   })
   const settings = within(screen.getByRole('region', { name: 'Settings' }))
   for (const mode of ['Dark', 'Light', 'System']) {

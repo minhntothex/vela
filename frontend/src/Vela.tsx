@@ -3,8 +3,9 @@ import type { Info } from './bindings/github.com/minhntothex/vela/internal/deskt
 import { Icon } from './components/Icon'
 import { moveSelection } from './components/navigation'
 import { Editor } from './features/Editor'
-import { Appearance, Screens, screens, type Screen, type Theme } from './features/Screens'
-import { projects, runs } from './features/sample'
+import { Appearance, Screens, screens, type Screen } from './features/Screens'
+import { ActiveWorkspace, useAppearance } from './features/Management'
+import { runs } from './features/sample'
 
 function Connection({ info }: { info: PromiseLike<Info> }) {
   const [status, setStatus] = useState('Connecting to desktop…')
@@ -27,7 +28,7 @@ function Connection({ info }: { info: PromiseLike<Info> }) {
 export function Vela({ info }: { info: PromiseLike<Info> }) {
   const [screen, setScreen] = useState<Screen>('Workflows')
   const [library, setLibrary] = useState(false)
-  const [theme, choose] = useState<Theme>('System')
+  const [theme, choose] = useAppearance()
   const [open, setOpen] = useState(true)
   const [compact, setCompact] = useState(false)
   const editing = screen === 'Workflows' && !library
@@ -62,7 +63,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       </div>
       <button className="project" onClick={() => navigate('Projects')} title="View projects">
         <Icon name="Projects" />
-        <span><strong>{projects[0].name}</strong><small><Icon name="branch" size={13} />{projects[0].branch}</small></span>
+        <ActiveWorkspace />
       </button>
       <nav aria-label="Main navigation">
         {screens.map((name, index) => <button key={name} title={name + '  ⌘' + (index + 1)}
@@ -94,6 +95,9 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
         <Screens screen={screen} navigate={navigate} theme={theme} choose={choose} />
       </section>}
     </div>
-    <footer><Connection info={info} /><span>Sample data · Preview only</span></footer>
+    <footer>
+      <Connection info={info} />
+      {(screen === 'Overview' || screen === 'Executions') && <span>Sample data · Preview only</span>}
+    </footer>
   </main>
 }
