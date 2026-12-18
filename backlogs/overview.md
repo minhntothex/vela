@@ -1,0 +1,41 @@
+# Backlog overview
+
+[Backlog](README.md) · [Current scope](../docs/product.md)
+
+The backlog holds work that V1 does not include. The groups below show how the items relate. They do not set an order.
+
+## Agents and providers
+
+- [Agent adapters](agent-adapters.md): more CLIs behind the same adapter contract.
+- [Multi-agent review](multi-agent-review.md): agents that talk to each other and agree on a result.
+
+## Workflow model
+
+- [Dependency graphs](dependency-graphs.md): non-sequential scheduling.
+- [Bounded loops](bounded-loops.md): repeat and reuse with hard limits.
+- [Prompt library and templates](prompt-library-templates.md): share and version workflow content.
+
+## Editing and desktop experience
+
+- [Workflow canvas](workflow-canvas.md): visual and YAML editing over one validated definition.
+- [Interactive terminal](interactive-terminal.md): a live terminal beyond V1 logs.
+- [GPUI native UI](gpui-native-ui.md): replace the WebView frontend. Measure against the M7.2 budgets first.
+
+## Integrations and analytics
+
+- [Git and PR integrations](git-and-pr-integrations.md): bind decisions to the exact change published.
+- [Usage analytics](usage-analytics.md): cost, tokens, and performance, where providers supply trustworthy data.
+
+## Automation and reach
+
+- [Standalone runner and API](standalone-runner-and-api.md): run ownership shared by several clients.
+- [Scheduling and triggers](scheduling-and-triggers.md): unattended runs.
+- [Remote execution](remote-execution.md): approve from another device without exposing arbitrary execution.
+- [Cloud sync](cloud-sync.md): optional, with clear limits on what leaves the machine.
+
+## Likely dependencies
+
+- Scheduling and remote execution both need the standalone runner.
+- Bounded loops and multi-agent review build on dependency graphs.
+- Git and PR integrations build on the V1 workspace ownership checks.
+- The workflow canvas depends on the editing model from M5.4.
