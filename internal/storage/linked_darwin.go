@@ -86,8 +86,8 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = oneRequest(tx.ExecContext(ctx, `INSERT INTO run_snapshots(run_id,workflow_version_id,frozen_json,from_step,feedback)
- SELECT ?,v.workflow_version_id,v.frozen_json,?,? FROM run_snapshots v JOIN workflow_runs r USING(run_id)
+	if err = oneRequest(tx.ExecContext(ctx, `INSERT INTO run_snapshots(run_id,workflow_version_id,frozen_json,from_step,feedback,project_id,review_digest)
+ SELECT ?,v.workflow_version_id,v.frozen_json,?,?,v.project_id,v.review_digest FROM run_snapshots v JOIN workflow_runs r USING(run_id)
  WHERE r.run_id=? AND r.last_sequence=? AND r.status IN ('completed','failed','cancelled')
  AND NOT EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)`,
 		req.RunID, req.StepID, req.Feedback, req.ParentID, req.Sequence)); err != nil {
