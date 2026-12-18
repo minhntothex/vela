@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { Info } from './bindings/github.com/minhntothex/vela/internal/desktop/models'
+import { Icon } from './components/Icon'
+import { moveSelection } from './components/navigation'
+import { Editor } from './features/Editor'
+import { Appearance, Screens, screens, type Screen, type Theme } from './features/Screens'
+import { projects, runs } from './features/sample'
 
-export function Vela({ info }: { info: PromiseLike<Info> }) {
+function Connection({ info }: { info: PromiseLike<Info> }) {
   const [status, setStatus] = useState('Connecting to desktop…')
-
   useEffect(() => {
     let active = true
     info.then(
@@ -17,12 +21,79 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     return () => { active = false }
   }, [info])
 
-  return (
-    <main>
-      <div>
+  return <span role="status" className={status.startsWith('Desktop connected') ? 'connected' : ''}>{status}</span>
+}
+
+export function Vela({ info }: { info: PromiseLike<Info> }) {
+  const [screen, setScreen] = useState<Screen>('Workflows')
+  const [library, setLibrary] = useState(false)
+  const [theme, choose] = useState<Theme>('System')
+  const [open, setOpen] = useState(true)
+  const [compact, setCompact] = useState(false)
+  const editing = screen === 'Workflows' && !library
+
+  function navigate(next: Screen) {
+    setLibrary(false)
+    setScreen(next)
+  }
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+      if (/^[1-6]$/.test(event.key)) {
+        event.preventDefault()
+        navigate(screens[Number(event.key) - 1])
+      } else if (editing && event.key.toLowerCase() === 'j') {
+        event.preventDefault()
+        setOpen(prev => !prev)
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [editing])
+
+  return <main data-theme={theme} className={compact ? 'compact' : ''}>
+    <aside>
+      <div className="brand">
         <h1>Vela</h1>
-        <p role="status">{status}</p>
+        <button className="icon" onClick={() => setCompact(!compact)} aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}>
+          <Icon name="panel" />
+        </button>
       </div>
-    </main>
-  )
+      <button className="project" onClick={() => navigate('Projects')} title="View projects">
+        <Icon name="Projects" />
+        <span><strong>{projects[0].name}</strong><small><Icon name="branch" size={13} />{projects[0].branch}</small></span>
+      </button>
+      <nav aria-label="Main navigation">
+        {screens.map((name, index) => <button key={name} title={name + '  ⌘' + (index + 1)}
+          aria-label={name} aria-current={screen === name ? 'page' : undefined} aria-keyshortcuts={'Meta+' + (index + 1)}
+          onClick={() => navigate(name)}
+          onKeyDown={event => {
+            const next = moveSelection(event, index, screens.length)
+            if (next === undefined) return
+            event.currentTarget.parentElement?.querySelectorAll('button')[next].focus()
+            navigate(screens[next])
+          }}>
+          <Icon name={name} /><span>{name}</span>
+        </button>)}
+      </nav>
+      <Appearance theme={theme} choose={choose} />
+    </aside>
+    <div className="workspace">
+      <header>
+        {editing && <><button className="crumb" onClick={() => setLibrary(true)}>Workflows</button><Icon name="right" size={16} /></>}
+        <h2>{editing ? runs[0].workflow : screen}</h2>
+        {editing && <button className="icon" title="Execution history" aria-label="Execution history" onClick={() => navigate('Executions')}><Icon name="history" /></button>}
+        {screen === 'Overview' && <button className="action" onClick={() => navigate('Workflows')}>Open workflow</button>}
+        {editing && <button className="action" disabled title="Runs are unavailable in the sample editor"><Icon name="play" size={15}/>Run workflow</button>}
+      </header>
+      <div className="editor-host" hidden={!editing}>
+        <Editor open={open} toggle={() => setOpen(!open)} />
+      </div>
+      {!editing && <section className="page scroll" key={screen} aria-label={screen}>
+        <Screens screen={screen} navigate={navigate} theme={theme} choose={choose} />
+      </section>}
+    </div>
+    <footer><Connection info={info} /><span>Sample data · Preview only</span></footer>
+  </main>
 }
