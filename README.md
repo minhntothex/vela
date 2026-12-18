@@ -1,0 +1,70 @@
+<h1 align="center">
+  <img src="build/appicon.png" width="144" height="144" alt=""><br>
+  Vela
+</h1>
+
+<p align="center">A local desktop app for running Claude Code and Codex in one repeatable workflow.</p>
+
+Want Claude Code to write a plan, Codex to implement it, your test suite to check the result, and Claude Code to review it? Define those steps once. Vela passes each result to the next step, stops when a command fails, and asks you before it continues.
+
+> **Status:** V1 is in development. The desktop app builds and runs on macOS. Windows is in scope but not yet validated. Execution monitoring, run history, and notifications are not built yet. See the [plan](docs/plan.md) and [step list](docs/steps.md).
+
+## Features
+
+- **Agent steps.** Pick Claude Code or Codex for each step, with its own profile, model, permission mode, and prompt.
+- **Command steps.** Run any executable, such as your tests. A nonzero exit stops the workflow.
+- **Approval steps.** Review the evidence, then approve or reject the next action. Rejecting prevents the protected action.
+- **Exact handoff.** Each step receives the saved output of the steps before it. You can inspect what the next step will get.
+- **Local workspaces.** Add a project folder, set its context files and environment references, and reuse workflows across projects. Removing a project never touches your source files.
+- **Workflow editor.** Reorder steps, validate references as you edit, and import or export workflows as YAML.
+
+Vela does not bundle the agents. Install Claude Code and Codex yourself and sign in to each. Local storage does not make model execution offline.
+
+## Build from source
+
+Building needs Git, Go 1.26 or later, Node.js, and pnpm 8.15.9.
+
+```sh
+git clone https://github.com/minhntothex/vela.git
+cd vela
+(cd frontend && pnpm install --frozen-lockfile && pnpm build)
+go build -mod=readonly -tags production -trimpath -o vela ./cmd/desktop
+./vela
+```
+
+The build embeds `frontend/dist`, so run the frontend build first. Finder and Explorer may not see the same `PATH` as your terminal. Vela can find Claude Code and Codex from the **Agents** screen, where you can also set their paths by hand.
+
+## A typical run
+
+1. Choose a project and describe the task.
+2. Claude Code writes a plan. Codex receives it and edits the workspace.
+3. A command runs your tests.
+4. Claude Code reviews the changes.
+5. You read the review and the test evidence, then approve or ask for changes. Changes invalidate the results and approvals that depend on them.
+
+The [sample workflow](docs/examples/feature.yaml) defines these steps. [Workflow format](docs/workflow.md) explains the syntax.
+
+## Development
+
+Vela uses Go, Wails v3, React, TypeScript, and SQLite. Run the checks for each side from the repository root.
+
+```sh
+go vet ./... && go test ./...
+cd frontend && pnpm typecheck && pnpm test
+```
+
+To work on the interface, run `pnpm dev` in `frontend/`.
+
+Work follows one [step](docs/steps.md) at a time. Read the [team workflow](AGENTS.md) before you start.
+
+## Documentation
+
+| Question | Document |
+| --- | --- |
+| What can a developer do in V1? | [Product scope](docs/product.md) |
+| Where does each responsibility belong? | [Architecture](docs/architecture.md) |
+| How do execution, approval, and recovery work? | [Technical design](docs/technical.md) |
+| How will we measure it? | [Testing and performance](docs/testing.md) |
+| What is deferred? | [Backlog](backlogs/README.md) |
+
+The full index is in [docs/README.md](docs/README.md).
