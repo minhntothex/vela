@@ -1,19 +1,32 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { Vela } from './Vela'
+
+vi.mock('./bindings/github.com/minhntothex/vela/internal/app/management', () => ({
+  ListWorkflows: async () => [],
+  ListProjects: async () => [],
+  ActiveProject: async () => '',
+  ListProfiles: async () => [],
+  Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0 }),
+}))
+vi.mock('./bindings/github.com/minhntothex/vela/internal/app/local', () => ({
+  SetTheme: async () => {},
+  StorageUsage: async () => ({ databaseBytes: 0, artifactBytes: 0, artifactCount: 0 }),
+}))
 
 afterEach(cleanup)
 
 async function openShell() {
   render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
   await screen.findByText('Desktop connected · darwin/arm64')
+  await screen.findByText(/Create a workflow or import/)
 }
 
 test('keyboard navigation moves focus and keeps the theme across screens', async () => {
   await openShell()
   const nav = within(screen.getByRole('navigation'))
   const buttons = nav.getAllByRole('button')
-  const titles = ['Overview', 'Projects', 'Feature delivery', 'Executions', 'Agents', 'Settings']
+  const titles = ['Overview', 'Projects', 'Workflows', 'Executions', 'Agents', 'Settings']
   expect(buttons).toHaveLength(titles.length)
   fireEvent.keyDown(buttons[2], { key: 'Home' })
   titles.forEach((name, index) => {
@@ -42,28 +55,33 @@ test('keyboard navigation moves focus and keeps the theme across screens', async
   expect(nav.getByRole('button', { current: 'page' })).toBe(buttons[2])
 })
 
-test('editor shows the selected sample and preserves selection through the library', async () => {
+async function openEditor() {
   await openShell()
-  expect(screen.getByRole('button', { name: 'Run workflow' }).hasAttribute('disabled')).toBe(true)
-  const list = within(screen.getByRole('list', { name: 'Workflow steps' }))
-  const selected = () => list.getByRole('button', { current: 'step' })
-  fireEvent.keyDown(selected(), { key: 'End' })
-  expect(document.activeElement).toBe(selected())
-  screen.getByRole('heading', { name: 'Show diff summary' })
-  screen.getByText('Pending')
-  fireEvent.keyDown(selected(), { key: 'ArrowUp' })
-  screen.getByRole('heading', { name: 'Approve summary' })
-  screen.getByText('Awaiting approval')
-  fireEvent.change(screen.getByLabelText('Selected step'), { target: { value: '2' } })
-  fireEvent.click(screen.getByText('Workflows', { selector: 'button' }))
-  screen.getByText('Workflow library')
-  fireEvent.click(screen.getByRole('button', { name: /Feature delivery/ }))
-  screen.getByRole('heading', { name: 'Run tests' })
-  screen.getByText(/PASS: TestPagination/)
+  fireEvent.click(screen.getByRole('button', { name: /New workflow/ }))
+}
+
+test('hidden workflow drafts release focus and ignore editor shortcuts on Overview', async () => {
+  await openEditor()
+  const prompt = screen.getByLabelText('Prompt')
+  prompt.focus()
+  fireEvent.change(prompt, { target: { value: 'Keep this draft' } })
+  fireEvent.keyDown(prompt, { key: '1', metaKey: true })
+  screen.getByRole('heading', { level: 2, name: 'Overview' })
+  screen.getByText('Sample data · Preview only')
+  expect(document.activeElement).not.toBe(prompt)
+  expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull()
+  expect(fireEvent.keyDown(window, { key: 'j', metaKey: true })).toBe(true)
+  fireEvent.keyDown(window, { key: '3', metaKey: true })
+  screen.getByDisplayValue('Keep this draft')
+  screen.getByText('Unsaved')
+  const toggle = screen.getByRole('button', { name: /^Output/ })
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.keyDown(window, { key: 'j', metaKey: true })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
 })
 
 test('both dividers clamp sizes and output restores its size after collapse', async () => {
-  await openShell()
+  await openEditor()
   for (const [name, key, min, max] of [
     ['Resize steps', 'ArrowRight', 25, 45],
     ['Resize output', 'ArrowUp', 20, 55],
@@ -86,10 +104,10 @@ test('both dividers clamp sizes and output restores its size after collapse', as
 })
 
 test('dragging right or up increases the corresponding panel size', async () => {
-  await openShell()
+  await openEditor()
   for (const [name, clientX, clientY, expected] of [
     ['Resize steps', 100, 0, '41'],
-    ['Resize output', 0, -100, '40'],
+    ['Resize output', 0, -100, '35'],
   ] as const) {
     const divider = screen.getByRole('separator', { name })
     // jsdom has no layout or native pointer capture.
@@ -106,7 +124,7 @@ test('dragging right or up increases the corresponding panel size', async () => 
 
 test('execution history filters sample runs by both text and status', async () => {
   await openShell()
-  fireEvent.click(screen.getByRole('button', { name: 'Execution history' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Executions' }))
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ATLAS-API' } })
   fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'Completed' } })
   expect(screen.getAllByRole('listitem')).toHaveLength(2)

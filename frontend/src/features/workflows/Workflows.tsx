@@ -1,0 +1,190 @@
+import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../../components/Icon'
+import { Editor } from '../Editor'
+import { newStep, stepIssues, StepType, type Workflow, type WorkflowSummary } from './definition'
+import './workflows.css'
+
+import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
+type Panel = 'import' | 'export' | 'duplicate' | 'delete' | 'discard'
+const unavailable = 'Could not load local workflows. Check the desktop connection and refresh.'
+
+export function Workflows({ active }: { active: boolean }) {
+  const [list, setList] = useState<WorkflowSummary[]>([])
+  const [draft, setDraft] = useState<Workflow>()
+  const [dirty, setDirty] = useState(false)
+  const [panel, setPanel] = useState<Panel>()
+  const [selected, setSelected] = useState<WorkflowSummary>()
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  const root = useRef<HTMLDivElement>(null)
+  const editing = active && !busy && panel !== 'discard'
+
+  useEffect(() => {
+    const focused = document.activeElement
+    if (!active && focused instanceof HTMLElement && root.current?.contains(focused)) focused.blur()
+  }, [active])
+
+  const issues = draft ? stepIssues(draft.definition) : []
+  const invalid = issues.some(row => row.length)
+
+  function clear() {
+    setPanel(undefined)
+    setText('')
+    setError('')
+    setNotice('')
+  }
+
+  async function request(failure: string, operation: () => Promise<void>) {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await operation()
+    } catch {
+      setError(failure)
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+
+  function refresh() {
+    return request(unavailable, async () => setList(await api.ListWorkflows() ?? []))
+  }
+  useEffect(() => { void refresh() }, [])
+
+  function edit(workflow: Workflow, message = '') {
+    clear()
+    setDraft(workflow)
+    setDirty(!workflow.id)
+    setNotice(message)
+  }
+
+  function back() {
+    clear()
+    setDraft(undefined)
+    setDirty(false)
+    setList([])
+    void refresh()
+  }
+
+  function check(save: boolean) {
+    if (!draft || invalid) return
+    void request('Could not save this version. Check the connection or reopen the latest version.', async () => {
+      try {
+        await api.ValidateWorkflow(draft.definition)
+      } catch (reason) {
+        const step = reason instanceof Error && /^step ([\w-]+):/.exec(reason.message)
+        setError(step ? 'Check “' + step[1] + '” for missing fields, invalid paths or execution settings.'
+          : 'Could not validate. Check the name, step IDs, required fields and desktop connection.')
+        return
+      }
+      if (save) edit(await api.SaveWorkflow(draft), 'Saved locally')
+      else setNotice(dirty ? 'Valid · Unsaved' : 'Valid · Saved locally')
+    })
+  }
+
+  function show(action: Panel, item?: WorkflowSummary) {
+    clear()
+    setSelected(item)
+    if (action === 'duplicate') setText(item!.name + ' copy')
+    setPanel(action)
+  }
+
+  function readFile(file: File) {
+    void request('Choose a UTF-8 YAML file up to 8 MiB.', async () => {
+      setText('')
+      if (file.size > 8 * 1024 * 1024) throw new Error()
+      setText(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()))
+    })
+  }
+
+  return <div ref={root} className="wf" hidden={!active}>
+    <header>
+      {draft && <><button className="crumb" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</button>
+        <Icon name="right" size={15} /></>}
+      <h2>{draft ? draft.definition.Name || 'Untitled workflow' : 'Workflows'}</h2>
+      {draft ? <>
+        <small aria-live="polite">{notice || (dirty ? 'Unsaved' : 'Saved locally')}</small>
+        <button className="link" disabled={!editing || invalid} onClick={() => check(false)}>Validate</button>
+        <button className="action" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</button>
+      </> : <>
+        <button className="link" disabled={busy} onClick={() => show('import')}>Import YAML</button>
+        <button className="action" disabled={busy} onClick={() => edit({ id: '', versionId: '',
+          definition: { Version: 1, Name: 'Untitled workflow', Inputs: null, Steps: [newStep(StepType.Agent)] } })}>
+          + New workflow
+        </button>
+      </>}
+    </header>
+    {error && <div className="wf-alert" role="alert">{error}</div>}
+    {panel === 'discard' && <div className="wf-alert">
+      Discard unsaved edits?
+      <button disabled={busy} onClick={clear}>Keep editing</button>
+      <button disabled={busy} onClick={back}>Discard changes</button>
+    </div>}
+    {draft ? <div className="editor-host" inert={!editing}>
+      <Editor active={editing} definition={draft.definition} issues={issues} update={definition => {
+        clear()
+        setDraft({ ...draft, definition })
+        setDirty(true)
+      }} />
+    </div> : <section className="page scroll" aria-label="Workflow library">
+      <div className="label-line"><h3>Local workflows</h3>
+        <button className="link" disabled={busy} onClick={() => { clear(); void refresh() }}>Refresh</button>
+      </div>
+      {panel && <fieldset disabled={busy}>
+        {panel === 'import' && <>
+          <h3>Import a workflow</h3>
+          <p>Import saves a new local copy. It does not grant trust, open referenced files or run steps.</p>
+          <input type="file" aria-label="Choose YAML file" accept=".yaml,.yml" onChange={e => {
+            const file = e.target.files?.[0]
+            if (file) readFile(file)
+            e.target.value = ''
+          }} />
+          <label>Workflow YAML<textarea rows={10} value={text} onChange={e => setText(e.target.value)} /></label>
+          <button className="action" disabled={!text.trim()} onClick={() => request(
+            'Import failed. Check the V1 YAML, step order and required fields.',
+            async () => edit(await api.ImportWorkflow(text), 'Imported locally · Review before use')
+          )}>Import copy</button>
+        </>}
+        {panel === 'export' && <>
+          <label>Exported YAML<textarea rows={12} readOnly value={text} onFocus={e => e.target.select()} /></label>
+          <a download="workflow.yaml" href={'data:text/yaml;charset=utf-8,' + encodeURIComponent(text)}>Download YAML</a>
+        </>}
+        {panel === 'duplicate' && selected && <>
+          <label>Copy name<input value={text} onChange={e => setText(e.target.value)} /></label>
+          <button className="action" disabled={!text.trim()} onClick={() => request('Could not duplicate. Refresh the library and try again.',
+            async () => edit(await api.DuplicateWorkflow(selected.id, text)))}>Create copy</button>
+        </>}
+        {panel === 'delete' && selected && <>
+          <p>Remove “{selected.name}” from the library? Existing run snapshots will be kept.</p>
+          <button className="action" onClick={() => request('Could not delete this version. Refresh the library and try again.', async () => {
+            await api.RemoveWorkflow(selected.id, selected.versionId)
+            setList(list.filter(item => item.id !== selected.id))
+            clear()
+          })}>Confirm deletion</button>
+        </>}
+        <button onClick={clear}>{panel === 'export' ? 'Close' : 'Cancel'}</button>
+      </fieldset>}
+      {!panel && !list.length && !error && <p>{busy ? 'Loading…' : 'Create a workflow or import a YAML file to get started.'}</p>}
+      {!panel && list.map(item => <div className="row" key={item.id}>
+        <button className="wf-open" disabled={busy} onClick={() => request(unavailable,
+          async () => edit(await api.GetWorkflow(item.id)))}>
+          <Icon name="Workflows" /><strong>{item.name}</strong>
+        </button>
+        <button disabled={busy} onClick={() => show('duplicate', item)}>Duplicate</button>
+        <button disabled={busy} onClick={() => request('Could not export. Refresh the library and try again.', async () => {
+          const yaml = await api.ExportWorkflow(item.id)
+          show('export', item)
+          setText(yaml)
+        })}>Export</button>
+        <button disabled={busy} onClick={() => show('delete', item)}>Delete</button>
+      </div>)}
+    </section>}
+  </div>
+}

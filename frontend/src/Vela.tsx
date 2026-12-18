@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react'
 import type { Info } from './bindings/github.com/minhntothex/vela/internal/desktop/models'
 import { Icon } from './components/Icon'
 import { moveSelection } from './components/navigation'
-import { Editor } from './features/Editor'
+import { Workflows } from './features/workflows/Workflows'
 import { Appearance, Screens, screens, type Screen } from './features/Screens'
 import { ActiveWorkspace, useAppearance } from './features/Management'
-import { runs } from './features/sample'
 
 function Connection({ info }: { info: PromiseLike<Info> }) {
   const [status, setStatus] = useState('Connecting to desktop…')
@@ -27,14 +26,10 @@ function Connection({ info }: { info: PromiseLike<Info> }) {
 
 export function Vela({ info }: { info: PromiseLike<Info> }) {
   const [screen, setScreen] = useState<Screen>('Workflows')
-  const [library, setLibrary] = useState(false)
   const [theme, choose] = useAppearance()
-  const [open, setOpen] = useState(true)
   const [compact, setCompact] = useState(false)
-  const editing = screen === 'Workflows' && !library
 
   function navigate(next: Screen) {
-    setLibrary(false)
     setScreen(next)
   }
 
@@ -44,14 +39,11 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       if (/^[1-6]$/.test(event.key)) {
         event.preventDefault()
         navigate(screens[Number(event.key) - 1])
-      } else if (editing && event.key.toLowerCase() === 'j') {
-        event.preventDefault()
-        setOpen(prev => !prev)
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [editing])
+  }, [])
 
   return <main data-theme={theme} className={compact ? 'compact' : ''}>
     <aside>
@@ -81,19 +73,16 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       <Appearance theme={theme} choose={choose} />
     </aside>
     <div className="workspace">
-      <header>
-        {editing && <><button className="crumb" onClick={() => setLibrary(true)}>Workflows</button><Icon name="right" size={16} /></>}
-        <h2>{editing ? runs[0].workflow : screen}</h2>
-        {editing && <button className="icon" title="Execution history" aria-label="Execution history" onClick={() => navigate('Executions')}><Icon name="history" /></button>}
-        {screen === 'Overview' && <button className="action" onClick={() => navigate('Workflows')}>Open workflow</button>}
-        {editing && <button className="action" disabled title="Runs are unavailable in the sample editor"><Icon name="play" size={15}/>Run workflow</button>}
-      </header>
-      <div className="editor-host" hidden={!editing}>
-        <Editor open={open} toggle={() => setOpen(!open)} />
-      </div>
-      {!editing && <section className="page scroll" key={screen} aria-label={screen}>
-        <Screens screen={screen} navigate={navigate} theme={theme} choose={choose} />
-      </section>}
+      <Workflows active={screen === 'Workflows'} />
+      {screen !== 'Workflows' && <>
+        <header>
+          <h2>{screen}</h2>
+          {screen === 'Overview' && <button className="action" onClick={() => navigate('Workflows')}>Open workflow</button>}
+        </header>
+        <section className="page scroll" key={screen} aria-label={screen}>
+          <Screens screen={screen} navigate={navigate} theme={theme} choose={choose} />
+        </section>
+      </>}
     </div>
     <footer>
       <Connection info={info} />
