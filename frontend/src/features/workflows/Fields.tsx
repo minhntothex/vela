@@ -1,0 +1,128 @@
+import type { ReactNode } from 'react'
+import { OutputSource, StepType, uniqueID, validID, type Definition, type Step, type Output } from './definition'
+
+function NamedFields<T extends { Required: boolean }>({ title, values, create, change, children }: {
+  title: string
+  values: Record<string, T | undefined> | null
+  create: () => T
+  change: (entries: Record<string, T>) => void
+  children?: (value: T, patch: (updates: Partial<T>) => void) => ReactNode
+}) {
+  const entries = Object.entries(values ?? {}) as [string, T][]
+  return <>
+    {entries.map(([name, value], i) => {
+      function replace(key: string, next: T) {
+        const copy = entries.slice()
+        copy[i] = [key, next]
+        change(Object.fromEntries(copy))
+      }
+      const patch = (updates: Partial<T>) => replace(name, { ...value, ...updates })
+      return <fieldset key={i}>
+        <div className="wf-line">
+          <label>{title} name<input value={name} onChange={e => {
+            const key = e.target.value
+            if (!Object.hasOwn(values!, key)) replace(key, value)
+          }} /></label>
+          <label className="wf-check"><input type="checkbox" checked={value.Required}
+            onChange={e => replace(name, { ...value, Required: e.target.checked })} />Required</label>
+          <button onClick={() => change(Object.fromEntries(entries.filter((_, n) => n !== i)))}>Remove {title.toLowerCase()}</button>
+        </div>
+        {!validID(name) && <small className="Failed">Enter a unique identifier.</small>}
+        {children?.(value, patch)}
+      </fieldset>
+    })}
+    <button className="link" onClick={() => change({ ...Object.fromEntries(entries),
+      [uniqueID(title.toLowerCase(), Object.keys(values ?? {}))]: create() })}>+ Add {title.toLowerCase()}</button>
+  </>
+}
+
+export function Settings({ definition, update }: { definition: Definition; update: (next: Definition) => void }) {
+  return <details className="wf-settings">
+    <summary>Workflow settings</summary>
+    <label>Workflow name<input value={definition.Name} onChange={e => update({ ...definition, Name: e.target.value })} /></label>
+    <NamedFields<{ Type: string; Required: boolean }> title="Input" values={definition.Inputs} create={() => ({ Type: 'string', Required: true })}
+      change={Inputs => update({ ...definition, Inputs })} />
+  </details>
+}
+
+function Items({ label, values, change }: { label: string; values: string[] | null; change: (next: string[]) => void }) {
+  return <div>
+    {values?.map((value, i) => <div className="wf-line" key={i}>
+      <label>{label} {i + 1}<textarea rows={1} value={value} onChange={e =>
+        change(values.map((item, n) => n === i ? e.target.value : item))} /></label>
+      <button aria-label={'Remove ' + label + ' ' + (i + 1)} onClick={() => change(values.filter((_, n) => n !== i))}>Remove</button>
+    </div>)}
+    <button className="link" onClick={() => change([...(values ?? []), ''])}>+ Add {label.toLowerCase()}</button>
+  </div>
+}
+
+export function Fields({ step, patch, file, switchSource }: {
+  step: Step
+  patch: (changes: Partial<Step>) => void
+  file: boolean
+  switchSource: (file: boolean) => void
+}) {
+  const agent = step.Type === StepType.Agent
+  const source = agent ? OutputSource.FinalResponse : OutputSource.Stdout
+  return <>
+    <div className="fields">
+      <label>Step ID<input value={step.ID} onChange={e => patch({ ID: e.target.value })} /></label>
+      {agent && <>
+        <label>Agent<select value={step.Agent} onChange={e => patch({ Agent: e.target.value })}>
+          <option value="claude">Claude Code</option><option value="codex">Codex</option>
+        </select></label>
+        <label>Profile<input placeholder="Project default" value={step.Profile} onChange={e => patch({ Profile: e.target.value })} /></label>
+      </>}
+      {step.Type === StepType.Command && <label>Executable<input value={step.Executable}
+        onChange={e => patch({ Executable: e.target.value })} /></label>}
+      {step.Type === StepType.Approval && <label>Target step ID<input value={step.Target}
+        onChange={e => patch({ Target: e.target.value })} /></label>}
+    </div>
+    {agent && <>
+      <div className="label-line"><strong>Prompt</strong>
+        <select aria-label="Prompt source" value={file ? 'file' : 'inline'} onChange={e => switchSource(e.target.value === 'file')}>
+          <option value="inline">Inline</option><option value="file">Markdown file</option>
+        </select>
+      </div>
+      {file ? <label>Project-relative path<input value={step.PromptFile} onChange={e => patch({ PromptFile: e.target.value })} /></label>
+        : <textarea aria-label="Prompt" rows={6} value={step.Prompt} onChange={e => patch({ Prompt: e.target.value })} />}
+    </>}
+    {step.Type === StepType.Command && <>
+      <Items label="Argument" values={step.Args} change={Args => patch({ Args })} />
+      {step.AcceptedExitCodes?.map((code, i) => <div className="wf-line" key={i}>
+        <label>Accepted exit code {i + 1}<input type="number" min={0} max={255} value={code}
+          onChange={e => patch({ AcceptedExitCodes: step.AcceptedExitCodes!.map((c, n) => n === i ? Number(e.target.value) : c) })} /></label>
+        <button onClick={() => patch({ AcceptedExitCodes: step.AcceptedExitCodes!.filter((_, n) => n !== i) })}>Remove code</button>
+      </div>)}
+      <button className="link" onClick={() => patch({ AcceptedExitCodes: [...step.AcceptedExitCodes ?? [], 0] })}>+ Add accepted exit code</button>
+      {!step.AcceptedExitCodes?.length && <small>Default is 0</small>}
+    </>}
+    {step.Type === StepType.Approval ? <>
+      <label>Action<input value={step.Action} onChange={e => patch({ Action: e.target.value })} /></label>
+      <label>Reason<textarea rows={3} value={step.Reason} onChange={e => patch({ Reason: e.target.value })} /></label>
+      <Items label="Evidence" values={step.Evidence} change={Evidence => patch({ Evidence })} />
+    </> : <>
+      <details><summary>Outputs ({Object.keys(step.Outputs ?? {}).length})</summary>
+        <NamedFields<Output> title="Output" values={step.Outputs} change={Outputs => patch({ Outputs })}
+          create={() => ({ Source: source, Filename: '', Path: '', Required: true })}>
+          {(out, change) => <div className="fields">
+            <label>Source<select value={out.Source} onChange={e => change({ Source: e.target.value as OutputSource, Path: '' })}>
+              <option value={source}>{agent ? 'Final response' : 'Standard output'}</option>
+              <option value={OutputSource.File}>Workspace file</option>
+            </select></label>
+            {out.Source === OutputSource.File && <label>Workspace path<input value={out.Path} onChange={e => change({ Path: e.target.value })} /></label>}
+            <label>Artifact filename<input value={out.Filename} onChange={e => change({ Filename: e.target.value })} /></label>
+          </div>}
+        </NamedFields>
+      </details>
+      <details><summary>Execution settings</summary>
+        <div className="fields">
+          <label>Timeout (seconds)<input type="number" min={0} step="any" placeholder="Default" value={step.Timeout / 1e9 || ''}
+            onChange={e => patch({ Timeout: Math.round(Number(e.target.value) * 1e9) })} /></label>
+          <label>Maximum attempts<input type="number" min={1} placeholder="Default" value={step.Retry?.MaxAttempts ?? ''}
+            onChange={e => patch({ Retry: e.target.value ? { MaxAttempts: Number(e.target.value) } : null })} /></label>
+        </div>
+      </details>
+    </>}
+  </>
+}
