@@ -1,0 +1,232 @@
+// Package app implements Vela's management operations without a WebView.
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/minhntothex/vela/internal/redact"
+	"github.com/minhntothex/vela/internal/storage"
+)
+
+// Management is the entire bound application API. It has no executor,
+// credential lookup, arbitrary file reader, or raw database methods.
+type Management struct {
+	db      *storage.Store
+	secrets []string
+}
+
+func New(db *storage.Store, knownSecrets ...string) *Management {
+	return &Management{db: db, secrets: slices.Clone(knownSecrets)}
+}
+
+var (
+	errInvalid = errors.New("invalid or sensitive configuration")
+	errStore   = errors.New("record unavailable, changed or in use")
+	errPath    = errors.New("check the workspace and project-relative paths")
+	envName    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
+	credential = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]{6,}|\bbearer\s+\S+|(?:api[_-]?key|password|passwd|secret|token|authorization)\s*[:=]|--(?:api-key|password|token|secret)\b|://[^/\s]+:[^/\s]+@)`)
+)
+
+// Free text is for nonsecret content only. Reject known literals and
+// common embedded credentials instead of rewriting commands or prompts.
+func (m *Management) public(v any) bool {
+	data, err := json.Marshal(v)
+	if err != nil || len(data) > 8<<20 {
+		return false
+	}
+	var decoded any
+	if json.Unmarshal(data, &decoded) != nil {
+		return false
+	}
+	var visit func(any) bool
+	visit = func(x any) bool {
+		switch val := x.(type) {
+		case string:
+			return !strings.ContainsRune(val, 0) && !credential.MatchString(val) && (len(m.secrets) == 0 || redact.Text(val, m.secrets...) == val)
+		case []any:
+			for _, item := range val {
+				if !visit(item) {
+					return false
+				}
+			}
+		case map[string]any:
+			for k, item := range val {
+				if !visit(k) || !visit(item) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return visit(decoded)
+}
+
+// Never return driver diagnostics, filesystem paths from errors, or failed inputs.
+func result[T any](m *Management, v T, err error) (T, error) {
+	var zero T
+	if err != nil {
+		return zero, errStore
+	}
+	if !m.public(v) {
+		return zero, errInvalid
+	}
+	return v, nil
+}
+
+func stored(err error) error {
+	if err != nil {
+		return errStore
+	}
+	return nil
+}
+
+func validName(name string) bool {
+	return len(name) <= 200 && strings.TrimSpace(name) != "" && !strings.ContainsAny(name, "\r\n\x00")
+}
+
+func refs(names []string) bool {
+	for _, name := range names {
+		if !envName.MatchString(name) {
+			return false
+		}
+	}
+	return true
+}
+
+func directory(path string) (string, error) {
+	if !filepath.IsAbs(path) || !utf8.ValidString(path) {
+		return "", errPath
+	}
+	dir, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", errPath
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return "", errPath
+	}
+	return dir, nil
+}
+
+func projectPath(p storage.Project) (string, error) {
+	base, err := directory(p.Root)
+	if err != nil || base != p.Root || !fs.ValidPath(p.WorkingDirectory) {
+		return "", errPath
+	}
+	dir, err := directory(filepath.Join(base, p.WorkingDirectory))
+	if err != nil {
+		return "", errPath
+	}
+	rel, err := filepath.Rel(base, dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", errPath
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", errPath
+	}
+	defer root.Close()
+	for key, name := range p.ContextFiles {
+		if !validName(key) || !fs.ValidPath(name) {
+			return "", errPath
+		}
+		info, err := root.Stat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			return "", errPath
+		}
+	}
+	return dir, nil
+}
+
+func (m *Management) SaveProject(ctx context.Context, p storage.Project) (storage.Project, error) {
+	if !validName(p.Name) || !refs(p.EnvironmentRefs) || !m.public(p) {
+		return storage.Project{}, errInvalid
+	}
+	root, err := directory(p.Root)
+	if err != nil {
+		return storage.Project{}, err
+	}
+	p.Root = root
+	if p.WorkingDirectory == "" {
+		p.WorkingDirectory = "."
+	}
+	if _, err = projectPath(p); err != nil || !m.public(p) {
+		return storage.Project{}, errPath
+	}
+	v, err := m.db.PutProject(ctx, p)
+	return result(m, v, err)
+}
+
+func (m *Management) ListProjects(ctx context.Context) ([]storage.Project, error) {
+	v, err := m.db.Projects(ctx)
+	return result(m, v, err)
+}
+
+func (m *Management) RemoveProject(ctx context.Context, id string) error {
+	return stored(m.db.RemoveProject(ctx, id))
+}
+
+func (m *Management) SelectProject(ctx context.Context, id string) error {
+	return stored(m.db.SelectProject(ctx, id))
+}
+
+func (m *Management) ActiveProject(ctx context.Context) (string, error) {
+	v, err := m.db.ActiveProject(ctx)
+	return result(m, v, err)
+}
+
+func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storage.Profile, error) {
+	if !validName(p.Name) || !refs(p.EnvironmentRefs) || !m.public(p) ||
+		!slices.Contains([]string{"codex", "claude"}, p.Agent) ||
+		!slices.Contains([]string{"", "read-only", "workspace-write"}, p.Permission) ||
+		(p.Executable != "" && !filepath.IsAbs(p.Executable)) {
+		return storage.Profile{}, errInvalid
+	}
+	if p.Permission == "" {
+		p.Permission = "read-only"
+	}
+	v, err := m.db.PutProfile(ctx, p)
+	return result(m, v, err)
+}
+
+func (m *Management) ListProfiles(ctx context.Context) ([]storage.Profile, error) {
+	v, err := m.db.Profiles(ctx)
+	return result(m, v, err)
+}
+
+func (m *Management) RemoveProfile(ctx context.Context, id string) error {
+	return stored(m.db.RemoveProfile(ctx, id))
+}
+
+func (m *Management) Settings(ctx context.Context) (storage.Preferences, error) {
+	v, err := m.db.Preferences(ctx)
+	return result(m, v, err)
+}
+
+func (m *Management) SaveSettings(ctx context.Context, p storage.Preferences) error {
+	if !m.public(p) || !slices.Contains([]string{"system", "light", "dark"}, p.Theme) ||
+		p.MaxConcurrentRuns < 1 || p.MaxAttempts < 1 || p.TimeoutSeconds < 0 || p.RetentionDays < 0 ||
+		(p.Shell != "" && !filepath.IsAbs(p.Shell)) {
+		return errInvalid
+	}
+	if p.DefaultWorkspace != "" {
+		dir, err := directory(p.DefaultWorkspace)
+		if err != nil {
+			return err
+		}
+		p.DefaultWorkspace = dir
+		if !m.public(p) {
+			return errInvalid
+		}
+	}
+	return stored(m.db.SetPreferences(ctx, p))
+}

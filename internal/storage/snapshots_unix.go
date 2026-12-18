@@ -26,6 +26,14 @@ func (s *Store) CreateRunSnapshot(ctx context.Context, runID, versionID, workspa
 	if strings.TrimSpace(runID) == "" || strings.TrimSpace(versionID) == "" {
 		return RunSnapshot{}, errors.New("run and version IDs are required")
 	}
+	// Editor versions must enter through the project-scoped review path.
+	var managed bool
+	if err := s.db.QueryRowContext(ctx, "SELECT managed FROM workflow_versions WHERE id=?", versionID).Scan(&managed); err != nil {
+		return RunSnapshot{}, err
+	}
+	if managed {
+		return RunSnapshot{}, errors.New("workflow requires project review")
+	}
 	version, err := s.LoadWorkflowVersion(ctx, versionID)
 	if err != nil {
 		return RunSnapshot{}, err
