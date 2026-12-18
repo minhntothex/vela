@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/minhntothex/vela/frontend"
 	"github.com/minhntothex/vela/internal/app"
@@ -35,6 +36,26 @@ func windowOptions() application.WebviewWindowOptions {
 	}
 }
 
+func confirmProbe(ctx context.Context, agent, path string) bool {
+	response := make(chan bool, 1)
+	args := "--version"
+	if agent == "claude" {
+		args += " and auth status --json"
+	}
+	dialog := application.Get().Dialog.Question().SetTitle("Check " + agent + " installation?").SetMessage("Only continue if you trust this executable. Vela will run " + args + " using:\n\n" + path)
+	dialog.AddButton("Check").OnClick(func() { response <- true })
+	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault().OnClick(func() { response <- false })
+	dialog.Show()
+	select {
+	case ok := <-response:
+		return ok
+	case <-ctx.Done():
+		return false
+	case <-time.After(2 * time.Minute):
+		return false
+	}
+}
+
 func main() {
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -45,7 +66,8 @@ func main() {
 		log.Fatal("cannot open application data")
 	}
 	defer db.Close()
-	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(app.New(db)))
+	management := app.New(db)
+	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)))
 	host.Window.NewWithOptions(windowOptions())
 	if err := host.Run(); err != nil {
 		log.Fatal(err)

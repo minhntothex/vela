@@ -7,6 +7,22 @@ import * as storage$0 from "../storage/models.js";
 // @ts-ignore: Unused imports
 import * as workflow$0 from "../workflow/models.js";
 
+export interface CleanupPreview {
+    "token": string;
+    "retentionDays": number;
+    "versions": number;
+    "bytes": number;
+}
+
+export interface Detection {
+    "path": string;
+    "version": string;
+    "authentication": string;
+    "interrupt": string;
+    "permissions": string;
+    "questions": string;
+}
+
 /**
  * Show the commands, arguments, inline prompts and project-relative paths
  * in Workflow and Project before confirming the digest. Never return the

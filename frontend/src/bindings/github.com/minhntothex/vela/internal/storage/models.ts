@@ -31,3 +31,9 @@ export interface Project {
     "environmentRefs": string[] | null;
     "defaultProfileId": string;
 }
+
+export interface Usage {
+    "databaseBytes": number;
+    "artifactBytes": number;
+    "artifactCount": number;
+}

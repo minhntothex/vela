@@ -1,0 +1,116 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { Profile, Project, Preferences } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Vela } from '../Vela'
+
+const invoke = vi.hoisted(() => vi.fn())
+vi.mock('@wailsio/runtime', () => ({ Call: { ByName: invoke } }))
+
+let projects: Project[], profiles: Profile[], active: string, settings: Preferences
+
+beforeEach(() => {
+  projects = []
+  profiles = []
+  active = ''
+  settings = { theme: 'dark', notifications: false, defaultWorkspace: '', shell: '', retentionDays: 0,
+    maxAttempts: 1, maxConcurrentRuns: 1, timeoutSeconds: 0 }
+  invoke.mockReset().mockImplementation(async (method: string, value: unknown) => {
+    switch (method.split('.').pop()) {
+      case 'ListProjects': return projects
+      case 'ActiveProject': return active
+      case 'SelectProject': active = String(value); return
+      case 'ProjectBranch': return 'feature/demo'
+      case 'PickWorkspace': return '/demo'
+      case 'SaveProject': {
+        const p = { ...value as Project, id: 'p1' }
+        projects = [p]
+        return p
+      }
+      case 'RemoveProject': projects = []; active = ''; return
+      case 'ListProfiles': return profiles
+      case 'SaveProfile': profiles = [{ ...value as Profile, id: 'c1' }]; return profiles[0]
+      case 'DetectProfile': return { path: '/demo/codex', version: '0.177.3', interrupt: 'Available',
+        authentication: 'Unknown', questions: 'Unknown', permissions: 'Unavailable' }
+      case 'Settings': return settings
+      case 'SaveSettings': settings = value as Preferences; return
+      case 'SetTheme': settings = { ...settings, theme: String(value) }; return
+      case 'StorageUsage': return { artifactBytes: 512, artifactCount: 1, databaseBytes: 4096 }
+      case 'PreviewCleanup': return { token: 'ticket', versions: 2, retentionDays: 7, bytes: 350 }
+      case 'ConfirmCleanup': return
+      default: throw Error(method)
+    }
+  })
+})
+
+afterEach(cleanup)
+
+async function start(page: string) {
+  render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })}/>)
+  await screen.findByText('Desktop connected · darwin/arm64')
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: page }))
+}
+const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
+const change = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+test('selects a picked workspace and reflects removal in the sidebar', async () => {
+  await start('Projects')
+  await click('Add project')
+  change('Project name', 'Demo')
+  await click('Choose folder…')
+  await screen.findByDisplayValue('/demo')
+  change(/Context files/, 'rules=rules.md')
+  await click('Save and select')
+  await screen.findByText('feature/demo')
+  expect(projects[0].contextFiles).toEqual({ rules: 'rules.md' })
+  expect(active).toBe('p1')
+  cleanup()
+  await start('Projects')
+  await screen.findByText('feature/demo')
+  await click('Remove Demo')
+  expect(projects).toHaveLength(1)
+  await click('Confirm removal')
+  await screen.findByText('Select project')
+  expect(projects).toHaveLength(0)
+})
+
+test('checks only a saved profile on an explicit action and displays unknown capabilities', async () => {
+  await start('Agents')
+  await click('Add profile')
+  change('Profile name', 'Reviewer')
+  change(/Environment references/, 'API_KEY, TEAM')
+  await click('Save profile')
+  await screen.findByText('Reviewer')
+  expect(profiles[0].environmentRefs).toEqual(['API_KEY', 'TEAM'])
+  expect(profiles[0].permission).toBe('read-only')
+  expect(screen.queryByText('0.177.3')).toBeNull()
+  await click('Check CLI')
+  await screen.findByText('0.177.3')
+  expect(invoke).toHaveBeenCalledWith(expect.stringMatching(/Local\.DetectProfile$/), 'c1')
+  expect(screen.getAllByText('Unknown')).toHaveLength(2)
+  screen.getByText('Unavailable')
+})
+
+test('restores settings, previews cleanup and requires a separate confirmation', async () => {
+  await start('Settings')
+  await screen.findByText('Run defaults')
+  expect(screen.getByRole('main').dataset.theme).toBe('Dark')
+  expect((screen.getByLabelText('Maximum attempts') as HTMLInputElement).value).toBe('1')
+  fireEvent.click(screen.getAllByRole('button', { name: 'Light theme' })[0])
+  change('Retention in days', '7')
+  await click('Save settings')
+  await screen.findByText('Settings saved.')
+  expect(settings).toMatchObject({ theme: 'light', retentionDays: 7 })
+  cleanup()
+  await start('Settings')
+  await screen.findByDisplayValue('7')
+  expect(screen.getByRole('main').dataset.theme).toBe('Light')
+  await click('Preview cleanup')
+  await screen.findByText('2 versions · 350 bytes')
+  await click('Cancel')
+  const confirmations = () => invoke.mock.calls.filter(([name]) => name.endsWith('.ConfirmCleanup'))
+  expect(confirmations()).toHaveLength(0)
+  await click('Preview cleanup')
+  await click('Confirm cleanup')
+  await screen.findByText('Cleanup complete.')
+  expect(confirmations()).toEqual([['github.com/minhntothex/vela/internal/app.Local.ConfirmCleanup', 'ticket', true]])
+})
