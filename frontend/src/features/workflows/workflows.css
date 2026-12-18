@@ -1,0 +1,65 @@
+.wf {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.wf header h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.wf header > :not(h2) { flex: none }
+.wf .wf-open { flex: 1 1 180px; color: var(--ink); text-align: left; justify-content: flex-start }
+.wf button:disabled { opacity: .55 }
+.wf :is(.row, fieldset, .wf-line, .wf-alert, .wf-tools) button { padding: 6px 9px; font-size: 13px }
+.wf a { color: var(--accent) }
+.wf fieldset { min-width: 0; border: 1px solid var(--border); margin: 10px 0; border-radius: 9px; padding: 14px }
+.wf fieldset p { margin-top: 0 }
+.wf label { display: block; font-size: 13px; font-weight: 500; margin: 8px 0 }
+.wf :is(input:not([type=checkbox]), textarea, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+  margin-top: 6px;
+}
+.wf textarea {
+  background: var(--code);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: 13px/1.55 var(--mono);
+  color: var(--ink);
+  padding: 10px;
+  resize: vertical;
+}
+.wf .wf-line, .wf .wf-tools, .wf .wf-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.wf .wf-line label:first-child { flex: 1 1 120px }
+.wf .wf-line .wf-check { display: flex; gap: 4px; align-items: center }
+.wf .wf-line button { align-self: flex-end; margin-bottom: 10px }
+.wf .configuration { padding-top: 0 }
+.wf .configuration .wf-settings { margin: 0 0 18px; border-top: none; border-bottom: 1px solid var(--border); color: var(--muted) }
+.wf .step-heading { margin-bottom: 12px }
+.wf .wf-tools { margin-bottom: 12px }
+.wf .wf-tools button { background: var(--surface); border: 1px solid var(--border); color: var(--ink) }
+.wf .wf-tools button:hover:enabled { background: var(--selection); color: var(--accent) }
+.wf .configuration .label-line { margin-top: 12px; font-size: 13px }
+.wf .label-line select { width: auto; font-size: 12px; padding: 4px }
+.wf .configuration details { margin-top: 14px }
+.wf .wf-alert { color: var(--warning); background: color-mix(in srgb, var(--warning) 9%, var(--paper)); font-size: 13px; padding: 8px 16px; max-height: 24%; overflow: auto; flex: none }
+.wf .wf-alert button { color: inherit; text-decoration: underline }
+.wf .step-list > select { display: none }
+.wf ol { flex: 1 }
+.wf ol button { cursor: grab; -webkit-user-drag: element }
+.wf ol .wf-over button { outline: 2px dashed var(--accent) }
+.wf .wf-add { padding: 12px 16px; border-top: 1px solid var(--border) }
+.wf .wf-add select { font-size: 13px; color: var(--accent); margin: 0 0 6px }
+.wf .output-toggle small { display: block }
+@media (max-width: 700px) {
+  .wf .step-list { flex-direction: row; gap: 10px; align-items: center }
+  .wf .step-list > select { display: block; flex: 1; margin: 0 }
+  .wf .wf-add { padding: 0; border: none }
+  .wf .wf-add select { margin: 0 }
+  .wf .wf-add small { display: none }
+  .wf header .action:disabled { display: inline-flex }
+  .wf header { gap: 5px; padding-inline: 8px; flex-wrap: wrap; height: auto; min-height: 48px }
+  .wf header h2 { flex: 1; min-width: 60px }
+  .wf header small { order: 1; width: 100%; padding-bottom: 4px }
+}

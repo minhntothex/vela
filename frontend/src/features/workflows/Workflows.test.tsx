@@ -1,0 +1,265 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { Workflows } from './Workflows'
+import { newStep, OutputSource, stepIssues, StepType, type Workflow } from './definition'
+
+const api = vi.hoisted(() => ({
+  ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ValidateWorkflow: vi.fn(), SaveWorkflow: vi.fn(),
+  DuplicateWorkflow: vi.fn(), RemoveWorkflow: vi.fn(), ImportWorkflow: vi.fn(), ExportWorkflow: vi.fn(),
+  ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(),
+}))
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
+
+const plan = { ...newStep(StepType.Agent), ID: 'plan', Prompt: 'Write a plan',
+  Outputs: { spec: { Source: OutputSource.FinalResponse, Filename: 'plan.md', Path: '', Required: true } } }
+const build = { ...newStep(StepType.Command), ID: 'build', Executable: 'build',
+  Args: ['{{ steps.plan.outputs.spec.path }}', '', 'with spaces'] }
+const gate = { ...newStep(StepType.Approval), ID: 'approve', Target: 'build', Action: 'Build',
+  Evidence: ['steps.plan.outputs.spec'] }
+const saved: Workflow = { id: 'existing', versionId: 'v1', definition: {
+  Name: 'Release', Version: 1, Inputs: null, Steps: [plan, gate, build],
+} }
+const summary = { id: saved.id, versionId: saved.versionId, name: saved.definition.Name }
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.ListWorkflows.mockResolvedValue([summary])
+  api.GetWorkflow.mockResolvedValue(saved)
+  api.SaveWorkflow.mockImplementation(async (w: Workflow) => ({ ...w, id: 'saved', versionId: 'v2' }))
+})
+afterEach(() => {
+  cleanup()
+  expect(api.ConfirmWorkflow).not.toHaveBeenCalled()
+  expect(api.ReviewWorkflow).not.toHaveBeenCalled()
+})
+
+async function library() {
+  render(<Workflows active />)
+  await screen.findByText('Release')
+  expect(screen.queryByText('Run workflow')).toBeNull()
+}
+const click = (label: string) => fireEvent.click(screen.getByText(label))
+const fill = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
+async function editor() {
+  await library()
+  click('Release')
+  await screen.findByLabelText('Prompt')
+}
+
+test('inline and file drafts survive source changes, step navigation and renaming without mixing serialized sources', async () => {
+  await editor()
+  fill('Prompt', 'New unsaved work')
+  fill('Prompt source', 'file')
+  fill('Prompt source', 'inline')
+  screen.getByDisplayValue('New unsaved work')
+  fill('Prompt source', 'file')
+  fill('Selected step', '1')
+  fill('Selected step', '0')
+  fill('Project-relative path', 'draft.md')
+  fill('Prompt source', 'inline')
+  screen.getByDisplayValue('New unsaved work')
+  fill('Step ID', 'renamed')
+  fill('Prompt source', 'file')
+  screen.getByDisplayValue('draft.md')
+  fill('Step ID', 'plan')
+  click('Save')
+  await screen.findByText('Saved locally')
+  fill('Prompt source', 'inline')
+  screen.getByDisplayValue('New unsaved work')
+  click('Save')
+  await screen.findByText('Saved locally')
+  for (const [i, expected] of [
+    { Prompt: '', PromptFile: 'draft.md' },
+    { Prompt: 'New unsaved work', PromptFile: '' },
+  ].entries()) {
+    expect(api.ValidateWorkflow.mock.calls[i][0].Steps[0]).toMatchObject(expected)
+    expect(api.SaveWorkflow.mock.calls[i][0].definition.Steps[0]).toMatchObject(expected)
+  }
+})
+
+test.each([0, 1])('dragging the unselected agent onto selected index %i follows its prompt source', async selected => {
+  const file = { ...newStep(StepType.Agent), ID: 'from_file', PromptFile: 'prompt.md' }
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Steps: [plan, file] } })
+  await editor()
+  fill('Prompt source', 'file')
+  fill('Project-relative path', 'inactive.md')
+  fill('Prompt source', 'inline')
+  fill('Step ID', 'renamed')
+  fill('Selected step', '1')
+  fill('Prompt source', 'inline')
+  fill('Prompt', 'Inactive text')
+  fill('Prompt source', 'file')
+  fill('Selected step', String(selected))
+  const rows = within(screen.getByRole('list', { name: 'Workflow steps' })).getAllByRole('button')
+  const dataTransfer = { setData: vi.fn(), effectAllowed: '' }
+  fireEvent.dragStart(rows[1 - selected], { dataTransfer })
+  fireEvent.dragOver(rows[selected], { dataTransfer })
+  fireEvent.drop(rows[selected], { dataTransfer })
+  expect((screen.getByLabelText('Step ID') as HTMLInputElement).value).toBe(selected ? 'renamed' : 'from_file')
+  expect((screen.getByLabelText('Prompt source') as HTMLSelectElement).value).toBe(selected ? 'inline' : 'file')
+  screen.getByDisplayValue(selected ? plan.Prompt : 'prompt.md')
+  fill('Prompt source', selected ? 'file' : 'inline')
+  screen.getByDisplayValue(selected ? 'inactive.md' : 'Inactive text')
+  fill('Prompt source', selected ? 'inline' : 'file')
+  click('Save')
+  await screen.findByText('Saved locally')
+  const expected = [file, { ...plan, ID: 'renamed' }]
+  expect(api.ValidateWorkflow.mock.calls[0][0].Steps).toEqual(expected)
+  expect(api.SaveWorkflow.mock.calls[0][0].definition.Steps).toEqual(expected)
+})
+
+test('create and edit a version with declared inputs, outputs and separate command arguments', async () => {
+  await library()
+  click('+ New workflow')
+  click('Workflow settings')
+  fill('Workflow name', 'Deliver')
+  click('+ Add input')
+  fill('Input name', 'task')
+  fill('Step ID', 'plan')
+  fill('Prompt', 'Write {{ inputs.task }}')
+  click('Outputs (0)')
+  click('+ Add output')
+  fill('Output name', 'plan')
+  fill('Artifact filename', 'plan.md')
+  fill('Add step', 'command')
+  fill('Executable', 'go')
+  click('+ Add argument')
+  fill('Argument 1', 'two words')
+  click('+ Add argument')
+  click('Save')
+  await screen.findByText('Saved locally')
+  expect(api.SaveWorkflow).toHaveBeenCalledWith({
+    id: '', versionId: '', definition: {
+      Version: 1, Name: 'Deliver', Inputs: { task: { Type: 'string', Required: true } },
+      Steps: [{ ...plan, Prompt: 'Write {{ inputs.task }}', Outputs: { plan: plan.Outputs.spec } },
+        { ...newStep(StepType.Command), Executable: 'go', Args: ['two words', ''] }],
+    },
+  })
+  fill('Executable', 'git')
+  screen.getByText('Unsaved')
+  click('Validate')
+  await screen.findByText('Valid · Unsaved')
+  expect(api.SaveWorkflow).toHaveBeenCalledTimes(1)
+  click('Save')
+  await waitFor(() => expect(api.SaveWorkflow).toHaveBeenCalledTimes(2))
+  expect(api.SaveWorkflow.mock.lastCall?.[0]).toMatchObject({ id: 'saved', versionId: 'v2' })
+  expect(api.ValidateWorkflow).toHaveBeenCalledTimes(3)
+  await screen.findByText('Saved locally')
+})
+
+test('drag and keyboard reorder report the affected dependency and block saving until fixed', async () => {
+  await editor()
+  const list = within(screen.getByRole('list', { name: 'Workflow steps' }))
+  const rows = list.getAllByRole('button')
+  const dataTransfer = { setData: vi.fn(), effectAllowed: '' }
+  fireEvent.dragStart(rows[0], { dataTransfer })
+  fireEvent.dragOver(rows[1], { dataTransfer })
+  fireEvent.drop(rows[1], { dataTransfer })
+  expect(screen.getByRole('alert').textContent).toContain('Move “plan” before “approve”')
+  expect(list.getAllByRole('button')[0].textContent).toContain('supply “spec”')
+  click('Save')
+  expect(api.SaveWorkflow).not.toHaveBeenCalled()
+  fireEvent.keyDown(list.getByRole('button', { current: 'step' }), { altKey: true, key: 'ArrowUp' })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(document.activeElement).toBe(rows[0])
+  fireEvent.keyDown(rows[0], { key: 'ArrowDown' })
+  fireEvent.click(screen.getByLabelText('Move down'))
+  expect(screen.getByRole('alert').textContent).toContain('before its target “build”')
+  fireEvent.click(screen.getByLabelText('Move up'))
+  fill('Reason', 'Check the plan')
+  click('Save')
+  await screen.findByText('Saved locally')
+  expect(api.SaveWorkflow).toHaveBeenCalledWith({ ...saved, definition: {
+    ...saved.definition, Steps: [plan, { ...gate, Reason: 'Check the plan' }, build],
+  } })
+})
+
+test('step changes expose invalid references immediately and preserve unsaved text on failure', async () => {
+  await editor()
+  click('Disable')
+  expect(screen.getByRole('alert').textContent).toContain('Enable “plan”')
+  click('Enable')
+  click('Duplicate step')
+  expect((screen.getByLabelText('Step ID') as HTMLInputElement).value).toBe('plan_copy')
+  click('Delete step')
+  fill('Step ID', 'renamed')
+  expect(screen.getByRole('alert').textContent).toContain('Restore “plan”')
+  fill('Step ID', 'plan')
+  fill('Prompt source', 'file')
+  fill('Project-relative path', 'prompts/plan.md')
+  api.SaveWorkflow.mockRejectedValue(new Error('private details'))
+  click('Save')
+  await screen.findByRole('alert')
+  expect(screen.queryByText(/private details/)).toBeNull()
+  expect(api.SaveWorkflow.mock.calls[0][0].definition.Steps[0]).toMatchObject({ Prompt: '', PromptFile: 'prompts/plan.md' })
+  click('Workflows')
+  click('Keep editing')
+  screen.getByDisplayValue('prompts/plan.md')
+  click('Workflows')
+  click('Discard changes')
+  await screen.findByText('Release')
+})
+
+test('export and import preserve the exact YAML and never grant trust', async () => {
+  const yaml = 'version: 1\nname: Release\nsteps: [{id: check, type: command, executable: check}]\n'
+  api.ExportWorkflow.mockResolvedValue(yaml)
+  api.ImportWorkflow.mockResolvedValue({ ...saved, id: 'copy' })
+  await library()
+  click('Export')
+  const output = await screen.findByLabelText('Exported YAML') as HTMLTextAreaElement
+  expect(output.value).toBe(yaml)
+  expect(api.ExportWorkflow).toHaveBeenCalledWith('existing')
+  click('Close')
+  click('Import YAML')
+  fill('Workflow YAML', output.value)
+  click('Import copy')
+  await screen.findByText('Imported locally · Review before use')
+  expect(api.ImportWorkflow).toHaveBeenCalledWith(yaml)
+  expect(api.SaveWorkflow).not.toHaveBeenCalled()
+})
+
+test('invalid imports stay editable and rejected validation never saves or leaks service errors', async () => {
+  await library()
+  api.ImportWorkflow.mockRejectedValue(new Error('sensitive source'))
+  click('Import YAML')
+  fill('Workflow YAML', 'bad: [')
+  click('Import copy')
+  await screen.findByRole('alert')
+  screen.getByDisplayValue('bad: [')
+  expect(screen.queryByText(/sensitive source/)).toBeNull()
+  click('Cancel')
+  click('Release')
+  await screen.findByLabelText('Prompt')
+  fill('Prompt', '')
+  api.ValidateWorkflow.mockRejectedValue(new Error('step plan: sensitive source'))
+  click('Save')
+  expect((await screen.findByRole('alert')).textContent).toContain('plan')
+  expect(screen.queryByText(/sensitive source/)).toBeNull()
+  expect(api.SaveWorkflow).not.toHaveBeenCalled()
+})
+
+test('duplicate names the new workflow and deletion requires explicit confirmation of the listed version', async () => {
+  api.DuplicateWorkflow.mockResolvedValue({ ...saved, id: 'copy' })
+  await library()
+  click('Duplicate')
+  fill('Copy name', 'Second')
+  click('Create copy')
+  await screen.findByLabelText('Prompt')
+  expect(api.DuplicateWorkflow).toHaveBeenCalledWith('existing', 'Second')
+  click('Workflows')
+  await screen.findByText('Release')
+  click('Delete')
+  expect(api.RemoveWorkflow).not.toHaveBeenCalled()
+  click('Confirm deletion')
+  await screen.findByText(/Create a workflow/)
+  expect(api.RemoveWorkflow).toHaveBeenCalledWith('existing', 'v1')
+})
+
+test('references in command arguments and prompts require an earlier enabled named output', () => {
+  const consumer = { ...plan, ID: 'review', Prompt: '{{ steps.plan.outputs.spec.content }}' }
+  for (const step of [consumer, build]) {
+    expect(stepIssues({ ...saved.definition, Steps: [step, plan] })[0][0]).toContain('Move “plan”')
+    expect(stepIssues({ ...saved.definition, Steps: [{ ...plan, Outputs: null }, step] })[1][0]).toContain('Add output “spec”')
+    expect(stepIssues({ ...saved.definition, Steps: [plan, step] })).toEqual([[], []])
+  }
+})
