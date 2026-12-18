@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '../components/Icon'
-import { agents, projects, runs } from './sample'
+import { Projects, Profiles, Preferences, RecentProjects } from './Management'
+import { runs } from './sample'
 
 export const screens = ['Overview', 'Projects', 'Workflows', 'Executions', 'Agents', 'Settings'] as const
 export type Screen = typeof screens[number]
@@ -58,36 +59,24 @@ export function Screens({ screen, navigate, theme, choose }: ScreensProps) {
         <RunList items={runs.filter(run => ['Running', 'Awaiting approval'].includes(run.status))} />
         <h3>Recent failures</h3><RunList items={runs.filter(run => run.status === 'Failed')} />
         <h3>Recent projects</h3>
-        {projects.slice(0, 2).map(p => <button key={p.name} className="row" onClick={() => navigate('Projects')}>
-          <Icon name="Projects"/><strong>{p.name}</strong><small>{p.branch}</small><Icon name="right" />
-        </button>)}
+        <RecentProjects open={() => navigate('Projects')} />
       </>
-    case 'Projects':
-      return <><h3>Local workspaces</h3>{projects.map(p => <details key={p.name} open={p === projects[0]}>
-        <summary>{p.name}</summary>
-        <dl><dt>Branch</dt><dd>{p.branch}</dd><dt>Language</dt><dd>{p.language}</dd>
-          <dt>Default profile</dt><dd>{p.profile}</dd><dt>Working directory</dt><dd>Project root</dd></dl>
-      </details>)}</>
+    case 'Projects': return <Projects />
     case 'Workflows':
       return <><h3>Workflow library</h3>
         <button className="row" onClick={() => navigate('Workflows')}><Icon name="Workflows" />
           <strong>{runs[0].workflow}</strong><small>6 steps</small><Icon name="right" /></button>
         <h3>Recent runs</h3><RunList items={runs.filter(run => run.workflow === runs[0].workflow)} /></>
     case 'Executions': return <Executions />
-    case 'Agents':
-      return <><h3>Agent profiles</h3>{agents.map(a => <section className="agent" key={a.name}>
-        <div className="agent-name"><span className={'step-icon ' + a.name}><Icon name={a.name} /></span><strong>{a.title}</strong></div>
-        <dl><dt>Sample version</dt><dd>{a.version}</dd><dt>Profile</dt><dd>{a.profile}</dd>
-          <dt>Authentication</dt><dd>Unknown</dd></dl>
-      </section>)}</>
+    case 'Agents': return <Profiles />
     case 'Settings':
       return <>
         <h3>Appearance</h3>
         <div className="row"><strong>Theme</strong><Appearance theme={theme} choose={choose} /></div>
+        <Preferences theme={theme} />
         <h3>Keyboard shortcuts</h3>
         <dl><dt>Switch screen</dt><dd>⌘ 1–6</dd><dt>Select step</dt><dd>↑ or ↓ in the step list</dd>
           <dt>Toggle output</dt><dd>⌘ J</dd><dt>Resize panel</dt><dd>Arrow keys on a divider</dd></dl>
-        <h3>Run defaults</h3><dl><dt>Concurrent runs</dt><dd>1</dd><dt>Retries</dt><dd>Off</dd><dt>Imported workflows</dt><dd>Review before running</dd></dl>
       </>
   }
 }
