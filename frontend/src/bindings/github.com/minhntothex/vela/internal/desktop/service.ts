@@ -11,3 +11,7 @@ import * as $models from "./models.js";
 export function Info(): $CancellablePromise<$models.Info> {
     return $Call.ByName("github.com/minhntothex/vela/internal/desktop.Service.Info");
 }
+
+export function PickWorkspace(): $CancellablePromise<string> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/desktop.Service.PickWorkspace");
+}

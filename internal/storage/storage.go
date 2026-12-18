@@ -80,6 +80,7 @@ var migrations = []string{
 	runSchema,
 	approvalSchema,
 	recoverySchema,
+	catalogSchema,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

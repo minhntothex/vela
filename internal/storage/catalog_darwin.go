@@ -1,0 +1,136 @@
+package storage
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+)
+
+type Project struct {
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	Root             string            `json:"root"`
+	WorkingDirectory string            `json:"workingDirectory"`
+	ContextFiles     map[string]string `json:"contextFiles"`
+	EnvironmentRefs  []string          `json:"environmentRefs"`
+	DefaultProfileID string            `json:"defaultProfileId"`
+}
+
+type Profile struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Agent           string   `json:"agent"`
+	Executable      string   `json:"executable"`
+	Model           string   `json:"model"`
+	Effort          string   `json:"effort"`
+	Permission      string   `json:"permission"`
+	EnvironmentRefs []string `json:"environmentRefs"`
+}
+
+type Preferences struct {
+	Theme             string `json:"theme"`
+	DefaultWorkspace  string `json:"defaultWorkspace"`
+	Shell             string `json:"shell"`
+	TimeoutSeconds    int    `json:"timeoutSeconds"`
+	MaxAttempts       int    `json:"maxAttempts"`
+	RetentionDays     int    `json:"retentionDays"`
+	MaxConcurrentRuns int    `json:"maxConcurrentRuns"`
+	Notifications     bool   `json:"notifications"`
+}
+
+func (s *Store) Preferences(ctx context.Context) (Preferences, error) {
+	var p Preferences
+	err := s.db.QueryRowContext(ctx, `SELECT theme,default_workspace,shell,timeout_seconds,max_attempts,
+ retention_days,max_concurrent_runs,notifications FROM settings WHERE id=1`).Scan(&p.Theme, &p.DefaultWorkspace, &p.Shell, &p.TimeoutSeconds, &p.MaxAttempts, &p.RetentionDays, &p.MaxConcurrentRuns, &p.Notifications)
+	return p, err
+}
+
+func (s *Store) SetPreferences(ctx context.Context, p Preferences) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE settings SET theme=?,default_workspace=?,shell=?,timeout_seconds=?,max_attempts=?,
+ retention_days=?,max_concurrent_runs=?,notifications=? WHERE id=1`, p.Theme, p.DefaultWorkspace, p.Shell, p.TimeoutSeconds, p.MaxAttempts, p.RetentionDays, p.MaxConcurrentRuns, p.Notifications)
+	return err
+}
+
+func listConfig[T any](ctx context.Context, db *sql.DB, query string) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []T{}
+	for rows.Next() {
+		var data string
+		var entry T
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(data), &entry); err != nil {
+			return nil, err
+		}
+		result = append(result, entry)
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) Projects(ctx context.Context) ([]Project, error) {
+	return listConfig[Project](ctx, s.db, "SELECT config FROM projects ORDER BY rowid")
+}
+
+func (s *Store) Profiles(ctx context.Context) ([]Profile, error) {
+	return listConfig[Profile](ctx, s.db, "SELECT config FROM agent_profiles ORDER BY name")
+}
+
+func (s *Store) Project(ctx context.Context, id string) (Project, error) {
+	var data string
+	if err := s.db.QueryRowContext(ctx, "SELECT config FROM projects WHERE id=?", id).Scan(&data); err != nil {
+		return Project{}, err
+	}
+	var p Project
+	err := json.Unmarshal([]byte(data), &p)
+	return p, err
+}
+
+func (s *Store) PutProject(ctx context.Context, p Project) (Project, error) {
+	query := "UPDATE projects SET root=?,profile_id=nullif(?,''),config=? WHERE id=?"
+	if p.ID == "" {
+		p.ID = rand.Text()
+		query = "INSERT INTO projects(root,profile_id,config,id) VALUES(?,nullif(?,''),?,?)"
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		return Project{}, err
+	}
+	return p, oneRequest(s.db.ExecContext(ctx, query, p.Root, p.DefaultProfileID, string(data), p.ID))
+}
+
+func (s *Store) PutProfile(ctx context.Context, p Profile) (Profile, error) {
+	query := "UPDATE agent_profiles SET name=?,config=? WHERE id=?"
+	if p.ID == "" {
+		p.ID = rand.Text()
+		query = "INSERT INTO agent_profiles(name,config,id) VALUES(?,?,?)"
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		return Profile{}, err
+	}
+	return p, oneRequest(s.db.ExecContext(ctx, query, p.Name, string(data), p.ID))
+}
+
+func (s *Store) RemoveProfile(ctx context.Context, id string) error {
+	return oneRequest(s.db.ExecContext(ctx, "DELETE FROM agent_profiles WHERE id=?", id))
+}
+
+func (s *Store) RemoveProject(ctx context.Context, id string) error {
+	return oneRequest(s.db.ExecContext(ctx, "DELETE FROM projects WHERE id=?", id))
+}
+
+func (s *Store) SelectProject(ctx context.Context, id string) error {
+	return oneRequest(s.db.ExecContext(ctx, "UPDATE settings SET active_project=nullif(?,'') WHERE id=1", id))
+}
+
+func (s *Store) ActiveProject(ctx context.Context) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(active_project,'') FROM settings WHERE id=1").Scan(&id)
+	return id, err
+}
