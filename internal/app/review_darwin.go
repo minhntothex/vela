@@ -1,0 +1,160 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+
+	"github.com/minhntothex/vela/internal/storage"
+	"github.com/minhntothex/vela/internal/workflow"
+)
+
+var ErrReviewRequired = errors.New("review this workflow and project before starting")
+
+// Show the commands, arguments, inline prompts and project-relative paths
+// in Workflow and Project before confirming the digest. Never return the
+// contents of arbitrary files named by an imported workflow.
+type Review struct {
+	Project   storage.Project `json:"project"`
+	Workflow  Workflow        `json:"workflow"`
+	Workspace string          `json:"workspace"`
+	Digest    string          `json:"digest"`
+	Trusted   bool            `json:"trusted"`
+}
+
+func contextHashes(dir string, files map[string]string) (map[string][32]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, errPath
+	}
+	defer root.Close()
+	hashes := map[string][32]byte{}
+	for key, path := range files {
+		f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return nil, errPath
+		}
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			f.Close()
+			return nil, errPath
+		}
+		data, err := io.ReadAll(io.LimitReader(f, workflow.MaxInlineBytes+1))
+		f.Close()
+		if err != nil || len(data) > workflow.MaxInlineBytes {
+			return nil, errPath
+		}
+		hashes[key] = sha256.Sum256(data)
+	}
+	return hashes, nil
+}
+
+type prepared struct {
+	review Review
+	key    storage.ReviewKey
+	frozen workflow.Frozen
+}
+
+func (m *Management) prepare(ctx context.Context, projectID, id string, inputs workflow.NonsecretInputs, preview bool) (prepared, error) {
+	generation, err := m.db.Generation(ctx)
+	if err != nil {
+		return prepared{}, errStore
+	}
+	project, err := m.db.Project(ctx, projectID)
+	if err != nil || !m.public(project) {
+		return prepared{}, errStore
+	}
+	dir, err := projectPath(project)
+	if err != nil || !m.public(dir) {
+		return prepared{}, errPath
+	}
+	w, err := m.GetWorkflow(ctx, id)
+	if err != nil {
+		return prepared{}, err
+	}
+	// Required run values are deliberately outside the review. Freeze reads
+	// prompts without substituting inputs. Only execution requires real values.
+	if preview {
+		inputs = workflow.NonsecretInputs{}
+		for name := range w.Definition.Inputs {
+			inputs[name] = "preview"
+		}
+	}
+	if !m.public(inputs) {
+		return prepared{}, errInvalid
+	}
+	f, err := workflow.Freeze(w.Definition, dir, inputs)
+	if err != nil || f.Workspace != dir {
+		return prepared{}, errors.New("check required inputs and workspace prompt files")
+	}
+	for _, text := range f.Prompts {
+		if !m.public(string(text)) {
+			return prepared{}, errInvalid
+		}
+	}
+	hashes, err := contextHashes(dir, project.ContextFiles)
+	if err != nil {
+		return prepared{}, err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return prepared{}, errPath
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	data, err := json.Marshal([]any{generation, project, w, dir, stat.Dev, stat.Ino, f.Prompts, hashes})
+	if err != nil {
+		return prepared{}, errInvalid
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	k := storage.ReviewKey{ProjectID: projectID, VersionID: w.VersionID, Digest: digest, Generation: generation}
+	ok, err := m.db.Reviewed(ctx, k)
+	if err != nil {
+		return prepared{}, errStore
+	}
+	return prepared{Review{Project: project, Workflow: w, Workspace: dir, Digest: digest, Trusted: ok}, k, f}, nil
+}
+
+func (m *Management) ReviewWorkflow(ctx context.Context, projectID, id string) (Review, error) {
+	v, err := m.prepare(ctx, projectID, id, nil, true)
+	return v.review, err
+}
+
+func (m *Management) ConfirmWorkflow(ctx context.Context, projectID, id, versionID, digest string) error {
+	v, err := m.prepare(ctx, projectID, id, nil, true)
+	if err != nil {
+		return err
+	}
+	if v.key.VersionID != versionID || v.key.Digest != digest {
+		return ErrReviewRequired
+	}
+	return stored(m.db.RecordReview(ctx, v.key))
+}
+
+func (m *Management) RevokeWorkflow(ctx context.Context, projectID, versionID string) error {
+	return stored(m.db.RevokeReview(ctx, projectID, versionID))
+}
+
+// PrepareSnapshot is a backend-only handoff for the future run service.
+// The caller must hold the project lease. Persist exactly the bytes checked.
+func PrepareSnapshot(ctx context.Context, m *Management, runID, projectID, id string, inputs workflow.NonsecretInputs) (storage.RunSnapshot, error) {
+	if strings.TrimSpace(runID) == "" || !m.public(runID) {
+		return storage.RunSnapshot{}, errInvalid
+	}
+	v, err := m.prepare(ctx, projectID, id, inputs, false)
+	if err != nil {
+		return storage.RunSnapshot{}, err
+	}
+	if !v.review.Trusted {
+		return storage.RunSnapshot{}, ErrReviewRequired
+	}
+	if err = m.db.SaveReviewedSnapshot(ctx, v.key, runID, v.frozen); err != nil {
+		return storage.RunSnapshot{}, errStore
+	}
+	return m.db.LoadRunSnapshot(ctx, runID)
+}
