@@ -68,10 +68,10 @@ M4 passed locally on macOS at `1fc9d20`. Run `GOPROXY=off go test -race -p 1 -co
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M5.1 | X1 | — | Expose typed project, profile, settings, and workflow services. Verify project removal preserves files and imported definitions require trust review. | Active · macOS |
-| M5.2 | X2 | — | Build the six-screen navigation shell and editor layout with test data. Verify keyboard navigation, theme changes, and panel resizing. | Active · macOS |
-| M5.3 | X1 | M5.1, M5.2 | Wire project selection, agent profiles, capability display, settings, and storage cleanup. Reopen the app and verify persisted values and safe defaults. | Planned |
-| M5.4 | X2 | M5.1, M5.2 | Implement workflow CRUD, import, export, step editing, and drag and drop. Reordering a dependency must produce an actionable validation error. | Planned |
+| M5.1 | X1 | — | Expose typed project, profile, settings, and workflow services. Verify project removal preserves files and imported definitions require trust review. | Accepted · macOS · `8706338` |
+| M5.2 | X2 | — | Build the six-screen navigation shell and editor layout with test data. Verify keyboard navigation, theme changes, and panel resizing. | Accepted · macOS · `c69b9e9` |
+| M5.3 | X1 | M5.1, M5.2 | Wire project selection, agent profiles, capability display, settings, and storage cleanup. Reopen the app and verify persisted values and safe defaults. | Active · macOS |
+| M5.4 | X2 | M5.1, M5.2 | Implement workflow CRUD, import, export, step editing, and drag and drop. Reordering a dependency must produce an actionable validation error. | Active · macOS |
 | M5.5 | X2 | M5.3, M5.4 | Connect prompt preview, context, required inputs, and run dialog. Build the sample in the UI, round-trip it, and start it against fake CLIs. | Planned |
 
 ## M6 · Execution experience
