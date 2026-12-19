@@ -13,6 +13,9 @@ vi.mock('./bindings/github.com/minhntothex/vela/internal/app/local', () => ({
   SetTheme: async () => {},
   StorageUsage: async () => ({ databaseBytes: 0, artifactBytes: 0, artifactCount: 0 }),
 }))
+vi.mock('./bindings/github.com/minhntothex/vela/internal/app/executions', () => ({
+  ListRuns: async () => ({ items: [], nextCursor: '', hasMore: false }),
+}))
 
 afterEach(cleanup)
 
@@ -35,12 +38,7 @@ test('keyboard navigation moves focus and keeps the theme across screens', async
     expect(nav.getByRole('button', { current: 'page' })).toBe(buttons[index])
     screen.getByRole('heading', { level: 2, name })
     screen.getByText('Desktop connected · darwin/arm64')
-    const preview = screen.queryByText('Sample data · Preview only')
-    if (name === 'Overview' || name === 'Executions') {
-      expect(preview).not.toBeNull()
-    } else {
-      expect(preview).toBeNull()
-    }
+    expect(screen.queryByText('Sample data · Preview only')).toBeNull()
   })
   const settings = within(screen.getByRole('region', { name: 'Settings' }))
   for (const mode of ['Dark', 'Light', 'System']) {
@@ -67,7 +65,6 @@ test('hidden workflow drafts release focus and ignore editor shortcuts on Overvi
   fireEvent.change(prompt, { target: { value: 'Keep this draft' } })
   fireEvent.keyDown(prompt, { key: '1', metaKey: true })
   screen.getByRole('heading', { level: 2, name: 'Overview' })
-  screen.getByText('Sample data · Preview only')
   expect(document.activeElement).not.toBe(prompt)
   expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull()
   expect(fireEvent.keyDown(window, { key: 'j', metaKey: true })).toBe(true)
@@ -122,12 +119,8 @@ test('dragging right or up increases the corresponding panel size', async () => 
   }
 })
 
-test('execution history filters sample runs by both text and status', async () => {
+test('execution history shows empty state when no runs match', async () => {
   await openShell()
   fireEvent.click(screen.getByRole('button', { name: 'Executions' }))
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ATLAS-API' } })
-  fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'Completed' } })
-  expect(screen.getAllByRole('listitem')).toHaveLength(2)
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '#125' } })
-  screen.getByText('No matching executions.')
+  await screen.findByText('No matching executions.')
 })
