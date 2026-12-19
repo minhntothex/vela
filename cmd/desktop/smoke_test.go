@@ -146,7 +146,15 @@ func TestMain(m *testing.M) {
 		}
 		return true
 	})
-	app := newApp(mux, application.NewService(service), application.NewService(runs))
+	executions := management.NewExecutions(service, store, nil)
+	management.AttachExecutionHub(runs, executions)
+	app := newApp(mux, application.NewService(service), application.NewService(runs), application.NewService(executions))
+	batches := management.SubscribeAllRuns(executions)
+	go func() {
+		for batch := range batches.C() {
+			app.Event.Emit("vela:execution:batch", batch)
+		}
+	}()
 	mux.HandleFunc("GET /__rendered", func(w http.ResponseWriter, r *http.Request) {
 		items, err := service.ListWorkflows(ctx)
 		if err != nil || len(items) != 2 || items[1].ID == items[0].ID {
