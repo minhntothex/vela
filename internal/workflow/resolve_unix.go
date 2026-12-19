@@ -3,6 +3,7 @@
 package workflow
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -29,7 +30,7 @@ type OutputReference struct {
 }
 
 type ResolveOptions struct {
-	ContextFiles map[string]string // Configured names mapped to workspace-relative files.
+	ContextFiles map[string]string // Legacy unmanaged workflows only.
 	// ReadOutput must return data verified against the accepted attempt's metadata.
 	ReadOutput func(OutputReference) (string, error)
 	// AllowPath evaluates the consuming step's access to a verified path.
@@ -251,6 +252,10 @@ func (r *resolver) load(key valueKey) (string, error) {
 
 func (r *resolver) context(name string) (string, error) {
 	file, exists := r.options.ContextFiles[name]
+	ref, reviewed := r.frozen.Context[name]
+	if r.frozen.Managed || r.frozen.Context != nil {
+		file, exists = ref.Path, reviewed
+	}
 	if !exists || !relativeFile(file) || !filepath.IsAbs(r.frozen.Workspace) {
 		return "", errors.New("unavailable configured project context")
 	}
@@ -264,6 +269,10 @@ func (r *resolver) context(name string) (string, error) {
 	data, err := readPrompt(r.root, file)
 	if err != nil {
 		return "", errors.New("could not read project context within the byte limit")
+	}
+	// Consume the same buffer that was hashed. Never reopen after verification.
+	if reviewed && sha256.Sum256(data) != ref.SHA256 {
+		return "", errors.New("project context has changed since review")
 	}
 	return string(data), nil
 }

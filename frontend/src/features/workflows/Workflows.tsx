@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
+import { RunDialog } from './RunDialog'
 import { Editor } from '../Editor'
 import { newStep, stepIssues, StepType, type Workflow, type WorkflowSummary } from './definition'
 import './workflows.css'
@@ -20,7 +21,8 @@ export function Workflows({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
-  const editing = active && !busy && panel !== 'discard'
+  const [run, setRun] = useState(false)
+  const editing = !run && active && !busy && panel !== 'discard'
 
   useEffect(() => {
     const focused = document.activeElement
@@ -105,6 +107,7 @@ export function Workflows({ active }: { active: boolean }) {
   }
 
   return <div ref={root} className="wf" hidden={!active}>
+    {run && draft && <RunDialog workflow={draft} close={() => setRun(false)} />}
     <header>
       {draft && <><button className="crumb" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</button>
         <Icon name="right" size={15} /></>}
@@ -113,6 +116,8 @@ export function Workflows({ active }: { active: boolean }) {
         <small aria-live="polite">{notice || (dirty ? 'Unsaved' : 'Saved locally')}</small>
         <button className="link" disabled={!editing || invalid} onClick={() => check(false)}>Validate</button>
         <button className="action" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</button>
+        <button className="action" disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}
+          onClick={() => setRun(true)}>Run…</button>
       </> : <>
         <button className="link" disabled={busy} onClick={() => show('import')}>Import YAML</button>
         <button className="action" disabled={busy} onClick={() => edit({ id: '', versionId: '',
