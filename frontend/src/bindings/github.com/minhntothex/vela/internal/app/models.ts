@@ -11,6 +11,18 @@ import * as storage$0 from "../storage/models.js";
 import * as workflow$0 from "../workflow/models.js";
 
 /**
+ * ApprovalDecisionRequest submits an explicit workflow decision bound to a gate ID and evidence digest.
+ */
+export interface ApprovalDecisionRequest {
+    "runId": string;
+    "stepId": string;
+    "approvalId": string;
+    "evidenceVersion": string;
+    "decision": string;
+    "feedback": string;
+}
+
+/**
  * ArtifactPreview is a verified, redacted, bounded preview of one artifact.
  */
 export interface ArtifactPreview {
@@ -47,6 +59,30 @@ export interface CleanupPreview {
     "bytes": number;
 }
 
+/**
+ * ControlPreview explains the exact step impact before applying an execution control.
+ */
+export interface ControlPreview {
+    "action": string;
+    "allowed": boolean;
+    "reason"?: string;
+    "reusedSteps"?: string[] | null;
+    "stepsToRun"?: string[] | null;
+    "invalidatedSteps"?: string[] | null;
+    "summary": string;
+    "needsFeedback"?: boolean;
+    "sequence": number;
+}
+
+/**
+ * ControlPreviewRequest asks which steps an execution control would run or invalidate.
+ */
+export interface ControlPreviewRequest {
+    "runId": string;
+    "action": string;
+    "stepId": string;
+}
+
 export interface Detection {
     "path": string;
     "version": string;
@@ -67,6 +103,16 @@ export interface FileSaveResult {
     "lineCount"?: number;
     "bytes": number;
     "truncated"?: boolean;
+}
+
+/**
+ * LinkedRerunRequest starts a linked child run from StepID with optional literal agent feedback.
+ */
+export interface LinkedRerunRequest {
+    "parentRunId": string;
+    "stepId": string;
+    "sequence": number;
+    "feedback": string;
 }
 
 /**
@@ -113,6 +159,29 @@ export interface LogReadRequest {
 }
 
 /**
+ * PermissionInteraction describes a pending runtime tool permission and whether the active adapter accepts replies.
+ */
+export interface PermissionInteraction {
+    "id": string;
+    "stepId": string;
+    "attemptId": string;
+    "provider": string;
+    "requestId": string;
+    "expiresMs": number;
+    "interactive": boolean;
+    "reason"?: string;
+}
+
+/**
+ * PermissionResponseRequest answers one live, adapter-supported runtime permission request.
+ */
+export interface PermissionResponseRequest {
+    "runId": string;
+    "permissionId": string;
+    "allow": boolean;
+}
+
+/**
  * ReplayPage holds a bounded, strictly ordered slice of durable run events.
  */
 export interface ReplayPage {
@@ -135,6 +204,7 @@ export interface ResolvedStepInputs {
     "prompt"?: string;
     "pending"?: string[] | null;
     "feedback"?: string;
+    "truncated"?: boolean;
 }
 
 /**
@@ -173,6 +243,15 @@ export interface RunResult {
     "status": string;
     "step": string;
     "cleanupUncertain": boolean;
+}
+
+/**
+ * StepControlRequest binds a retry or skip request to a specific checkpoint sequence.
+ */
+export interface StepControlRequest {
+    "runId": string;
+    "stepId": string;
+    "sequence": number;
 }
 
 export interface StepPreview {

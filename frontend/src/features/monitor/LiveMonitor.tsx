@@ -13,6 +13,8 @@ import { Divider } from '../../components/Divider'
 import { Icon, type IconName } from '../../components/Icon'
 import { moveSelection } from '../../components/navigation'
 import { ArtifactPreviewPanel } from './ArtifactPreviewPanel'
+import { DecisionPanel } from './DecisionPanel'
+import { ExecutionControls } from './ExecutionControls'
 import { LiveLog } from './LiveLog'
 import {
   applyRunEvents,
@@ -55,12 +57,21 @@ function stepMetaText(step: StepDetail, nowMs: number): string {
   return `${attempts.length} ${attempts.length === 1 ? 'attempt' : 'attempts'} · ${elapsed}`
 }
 
-export function LiveMonitor({ runId, onBack }: { runId: string; onBack: () => void }) {
+export function LiveMonitor({
+  runId,
+  onBack,
+  onOpenRun,
+}: {
+  runId: string
+  onBack: () => void
+  onOpenRun?: (runId: string) => void
+}) {
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [width, setWidth] = useState(32)
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const [rerunTrigger, setRerunTrigger] = useState<{ stepId: string; feedback: string; version: number } | null>(null)
   const [selectionState, setSelectionState] = useState(() => ({
     runId,
     value: loadSavedSelection(runId),
@@ -81,6 +92,7 @@ export function LiveMonitor({ runId, onBack }: { runId: string; onBack: () => vo
   const pendingBatchesRef = useRef<ExecutionBatch[]>([])
   const replayInFlightRef = useRef<Promise<boolean> | null>(null)
   const refreshInFlightRef = useRef<Promise<void> | null>(null)
+  const refreshTriggerRef = useRef<() => Promise<void>>(() => Promise.resolve())
 
   const logRequestIdRef = useRef(0)
   const logLoadingRef = useRef(false)
@@ -216,6 +228,7 @@ export function LiveMonitor({ runId, onBack }: { runId: string; onBack: () => vo
       refreshInFlightRef.current = promise
       return promise
     }
+    refreshTriggerRef.current = refreshSnapshot
 
     let replayDirty = false
     const replayFromCursor = async (): Promise<boolean> => {
@@ -364,6 +377,7 @@ export function LiveMonitor({ runId, onBack }: { runId: string; onBack: () => vo
 
     return () => {
       cancelled = true
+      refreshTriggerRef.current = () => Promise.resolve()
       unsubscribe()
     }
   }, [runId, catchUpLogs])
@@ -509,6 +523,30 @@ export function LiveMonitor({ runId, onBack }: { runId: string; onBack: () => vo
     })
   }
 
+  const handleOpenRun = useCallback((nextId: string) => {
+    if (onOpenRun) {
+      onOpenRun(nextId)
+      return
+    }
+    if (typeof window !== 'undefined') {
+      window.location.hash = '#/runs/' + encodeURIComponent(nextId)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    }
+  }, [onOpenRun])
+
+  const handleRunChanged = useCallback(() => {
+    void refreshTriggerRef.current()
+  }, [])
+
+  const handleInspectEvidence = useCallback((stepId: string, key: string) => {
+    updateSelection({ stepId, tab: 'artifacts', artifactKey: key })
+  }, [updateSelection])
+
+  const handleRequestRerunWithFeedback = useCallback((stepId: string, feedback: string) => {
+    updateSelection({ stepId })
+    setRerunTrigger(prev => ({ stepId, feedback, version: (prev?.version ?? 0) + 1 }))
+  }, [updateSelection])
+
   if (loading && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
       <div className="em-header">
@@ -556,6 +594,11 @@ export function LiveMonitor({ runId, onBack }: { runId: string; onBack: () => vo
           <span className="run-id">{detail.runId}</span>
           <h2>{detail.workflowName}</h2>
           {detail.projectName && <small>{detail.projectName}</small>}
+          {detail.parentRunId && (
+            <button type="button" className="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
+              Parent run #{detail.parentRunId.slice(0, 8)}
+            </button>
+          )}
         </div>
         <span className={'state ' + statusClass(detail.status)}>{statusLabel(detail.status)}</span>
       </div>
@@ -572,7 +615,21 @@ export function LiveMonitor({ runId, onBack }: { runId: string; onBack: () => vo
           {formatElapsed(detail.startedAt, finishedAt, nowMs)}
         </small>
       </div>
+      <ExecutionControls
+        detail={detail}
+        selectedStep={activeStep}
+        rerunTrigger={rerunTrigger}
+        onRunChanged={handleRunChanged}
+        onOpenRun={handleOpenRun}
+      />
     </div>
+
+    <DecisionPanel
+      detail={detail}
+      onRunChanged={handleRunChanged}
+      onInspectEvidence={handleInspectEvidence}
+      onRequestRerunWithFeedback={handleRequestRerunWithFeedback}
+    />
 
     {progress.failedIndex >= 0 && progress.failedIndex !== activeStepIndex && (
       <div className="em-banner" role="status">

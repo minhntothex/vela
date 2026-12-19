@@ -20,15 +20,16 @@ import (
 
 // Runs accepts only a single-use reference to the preview shown in this desktop.
 type Runs struct {
-	m       *Management
-	store   *artifacts.Store
-	confirm func(context.Context, Review, RunPreview, bool) bool
-	mu      sync.Mutex
-	hub     *events.Hub
-	pending *ticket
-	active  map[string]*worker
-	closing bool
-	wg      sync.WaitGroup
+	m               *Management
+	store           *artifacts.Store
+	confirm         func(context.Context, Review, RunPreview, bool) bool
+	mu              sync.Mutex
+	hub             *events.Hub
+	pending         *ticket
+	active          map[string]*worker
+	livePermissions map[string]*livePermissionEntry
+	closing         bool
+	wg              sync.WaitGroup
 }
 
 type ticket struct {
@@ -53,7 +54,13 @@ type RunResult struct {
 var errStart = errors.New("run unavailable, cancelled or changed; review a fresh preview")
 
 func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context, Review, RunPreview, bool) bool) *Runs {
-	return &Runs{m: m, store: store, confirm: confirm, active: make(map[string]*worker)}
+	return &Runs{
+		m:               m,
+		store:           store,
+		confirm:         confirm,
+		active:          make(map[string]*worker),
+		livePermissions: make(map[string]*livePermissionEntry),
+	}
 }
 
 func (r *Runs) PreviewRun(ctx context.Context, req RunRequest) (RunPreview, error) {
@@ -185,6 +192,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	if e = r.m.db.SaveReviewedSnapshot(ctx, l.key, id, l.frozen); e != nil {
 		return result, errStart
 	}
+	scheduler.Revalidate = engine.Decisions{Store: r.m.db, Artifacts: r.store}.Revalidate
 	scheduler.RevalidateWorkspace = func(_ context.Context, runID, path string) error {
 		if runID != id || path != lease.Path() {
 			return workspace.ErrUnverified
@@ -193,22 +201,15 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	}
 	scheduler.ReviewedExecutable = l.reviewedExecutable
 	scheduler.Adapter = func(agent, profile string) executor.Adapter { return l.adapters[adapterKey{agent, profile}] }
+	scheduler.AllowSkip = func(_, stepID string) bool { return canSkipDefinitionStep(l.review.Workflow.Definition, l.frozen, stepID) }
 	active, e := r.m.ActiveProject(ctx)
 	if e != nil || active != t.request.ProjectID || lease.Check() != nil || ctx.Err() != nil {
 		return result, errStart
 	}
 	out, runErr := scheduler.Run(ctx, id)
-	result.ID = id
-	result.Status = string(out.Status)
-	result.CleanupUncertain = errors.Is(runErr, executor.ErrCleanup)
-	if runErr != nil && out.Status != engine.Failed && out.Status != engine.Cancelled {
-		result.Status = "unresolved"
-	}
-	for _, step := range out.Steps {
-		if step.Status == engine.AwaitingApproval || step.Status == engine.Failed || step.Status == engine.Cancelled {
-			result.Step = step.StepID
-			break
-		}
+	result = runResultFromExecution(id, out, runErr)
+	if gateErr := r.openPendingGate(ctx, id, out); gateErr != nil {
+		return result, gateErr
 	}
 	return result, nil
 }

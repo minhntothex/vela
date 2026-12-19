@@ -116,6 +116,9 @@ func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status)
 	s.mu.Unlock()
 	defer done()
 	out.Status = Running
+	if s.OnStarted != nil {
+		s.OnStarted(id)
+	}
 	return s.dispatch(ctx, snap, out, c.NextStep, &prepared)
 }
 

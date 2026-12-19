@@ -69,6 +69,10 @@ export function ResolvedInputsPanel({ detail, step, refreshKey }: ResolvedInputs
     {error && <div className="em-inline-error" role="alert">{error}</div>}
 
     {!loading && resolved && <>
+      {resolved.truncated && <div className="em-inline-note" role="status">
+        Resolved input preview was truncated to the preview size limit.
+      </div>}
+
       {pending.length > 0 && <div className="em-inline-note" role="status">
         Pending upstream outputs: {pending.join(', ')}
       </div>}
