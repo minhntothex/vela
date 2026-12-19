@@ -2,12 +2,6 @@
 
 Use English for repository content. Read the [V1 plan](docs/plan.md) and the [step list](docs/steps.md) before implementation.
 
-| Role | Branch | Worktree |
-|---|---|---|
-| velaX0 · PM and integration | `main` | `vela` |
-| velaX1 · implementer | `velax1` | `vela-x1` |
-| velaX2 · implementer | `velax2` | `vela-x2` |
-
 ## One step at a time
 
 1. Work only on the step assigned to you by velaX0. A listed owner indicates who is expected to do the work. It does not start the step.
