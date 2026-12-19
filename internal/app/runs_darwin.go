@@ -363,7 +363,9 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	}
 	scheduler.ReviewedExecutable = l.reviewedExecutable
 	scheduler.Adapter = func(agent, profile string) executor.Adapter { return l.adapters[adapterKey{agent, profile}] }
-	scheduler.AllowSkip = func(_, stepID string) bool { return canSkipDefinitionStep(l.review.Workflow.Definition, l.frozen, stepID) }
+	scheduler.AllowSkip = func(_, stepID string) bool {
+		return canSkipDefinitionStep(l.review.Workflow.Definition, l.frozen, stepID)
+	}
 	active, e := r.m.ActiveProject(preCtx)
 	if e != nil || active != t.request.ProjectID || lease.Check() != nil || preCtx.Err() != nil {
 		return result, errStart

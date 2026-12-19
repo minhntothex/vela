@@ -631,7 +631,9 @@ func (r *Runs) runReviewed(
 		Artifacts:  r.store,
 		LogSecrets: r.m.secrets,
 		Revalidate: engine.Decisions{Store: r.m.db, Artifacts: r.store}.Revalidate,
-		AllowSkip:  func(_, stepID string) bool { return canSkipDefinitionStep(snap.Version.Definition, snap.Frozen, stepID) },
+		AllowSkip: func(_, stepID string) bool {
+			return canSkipDefinitionStep(snap.Version.Definition, snap.Frozen, stepID)
+		},
 	}
 	if r.hub != nil {
 		hub := r.hub
