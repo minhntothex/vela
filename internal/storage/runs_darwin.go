@@ -56,17 +56,19 @@ func (s *Store) PrepareStart(ctx context.Context, id string) (func() (RunSnapsho
 				return RunSnapshot{}, ErrStale
 			}
 		}
-		if err = s.insertRun(ctx, tx, snap, fp, Running); err != nil {
+		var emitted []RunEvent
+		if err = s.insertRun(ctx, tx, &emitted, snap, fp, Running); err != nil {
 			return RunSnapshot{}, err
 		}
 		if err := tx.Commit(); err != nil {
 			return RunSnapshot{}, err
 		}
+		s.emitEvents(emitted)
 		return snap, nil
 	}, nil
 }
 
-func (s *Store) insertRun(ctx context.Context, tx *sql.Tx, snap RunSnapshot, fp workspace.Fingerprint, state Status) error {
+func (s *Store) insertRun(ctx context.Context, tx *sql.Tx, emitted *[]RunEvent, snap RunSnapshot, fp workspace.Fingerprint, state Status) error {
 	id := snap.RunID
 	var err error
 	if _, err = tx.ExecContext(ctx, "INSERT INTO workflow_runs(run_id,status,workspace_hash,session) VALUES(?,?,?,?)", id, state, fp[:], s.session); err != nil {
@@ -82,7 +84,7 @@ func (s *Store) insertRun(ctx context.Context, tx *sql.Tx, snap RunSnapshot, fp 
 			return err
 		}
 	}
-	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: id}, state); err != nil {
+	if err = recordEvent(ctx, tx, emitted, executor.AttemptKey{RunID: id}, state); err != nil {
 		return err
 	}
 
@@ -91,13 +93,31 @@ func (s *Store) insertRun(ctx context.Context, tx *sql.Tx, snap RunSnapshot, fp 
 
 // Events are lifecycle transitions only. Never persist raw provider text.
 func appendEvent(ctx context.Context, tx *sql.Tx, key executor.AttemptKey, status Status) error {
+	return recordEvent(ctx, tx, nil, key, status)
+}
+
+func recordEvent(ctx context.Context, tx *sql.Tx, emitted *[]RunEvent, key executor.AttemptKey, status Status) error {
 	_, err := tx.ExecContext(ctx, "UPDATE workflow_runs SET last_sequence=last_sequence+1 WHERE run_id=?", key.RunID)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO run_events(run_id,sequence,step_id,attempt_id,status)
- SELECT run_id,last_sequence,NULLIF(?,''),NULLIF(?,''),? FROM workflow_runs WHERE run_id=?`, key.StepID, key.AttemptID, status, key.RunID)
-	return err
+	var seq int64
+	var recordedAt string
+	err = tx.QueryRowContext(ctx, `INSERT INTO run_events(run_id,sequence,step_id,attempt_id,status)
+ SELECT run_id,last_sequence,NULLIF(?,''),NULLIF(?,''),? FROM workflow_runs WHERE run_id=?
+ RETURNING sequence,recorded_at`, key.StepID, key.AttemptID, status, key.RunID).Scan(&seq, &recordedAt)
+	if err != nil {
+		return err
+	}
+	if emitted != nil {
+		*emitted = append(*emitted, RunEvent{
+			Sequence:   seq,
+			Key:        key,
+			Status:     status,
+			RecordedAt: recordedAt,
+		})
+	}
+	return nil
 }
 
 func (s *Store) BeginAttempt(ctx context.Context, key executor.AttemptKey) error {
@@ -222,25 +242,28 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 	if err != nil {
 		return "", err
 	}
+	var emitted []RunEvent
 	if current == Pending && !finishing {
 		switch request {
 		case PauseRequested:
 			if status != Cancelled {
-				if err = setRunStatus(ctx, tx, k.RunID, Paused); err != nil {
+				if err = setRunStatus(ctx, tx, &emitted, k.RunID, Paused); err != nil {
 					return "", err
 				}
 				if err = tx.Commit(); err != nil {
 					return "", err
 				}
+				s.emitEvents(emitted)
 				return Paused, ErrPaused
 			}
 		case CancelRequested:
-			if err = cancelPending(ctx, tx, k.RunID, k.StepID); err != nil {
+			if err = cancelPending(ctx, tx, &emitted, k.RunID, k.StepID); err != nil {
 				return "", err
 			}
 			if err = tx.Commit(); err != nil {
 				return "", err
 			}
+			s.emitEvents(emitted)
 			return Cancelled, context.Canceled
 		}
 	}
@@ -269,10 +292,14 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		_, err = tx.ExecContext(ctx, `INSERT INTO step_attempts(run_id,step_id,attempt_id,status)
     VALUES(?,?,?,?)`, k.RunID, k.StepID, k.AttemptID, Running)
 	case status == Paused:
-		if err = setRunStatus(ctx, tx, k.RunID, Paused); err != nil {
+		if err = setRunStatus(ctx, tx, &emitted, k.RunID, Paused); err != nil {
 			return "", err
 		}
-		return Paused, tx.Commit()
+		if err = tx.Commit(); err != nil {
+			return "", err
+		}
+		s.emitEvents(emitted)
+		return Paused, nil
 	case status == Skipped:
 		if !disabled || kind == workflow.Approval {
 			return "", ErrStale
@@ -295,15 +322,19 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 	if _, err = tx.ExecContext(ctx, "UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?", status, k.RunID, k.StepID); err != nil {
 		return "", err
 	}
-	if err = appendEvent(ctx, tx, k, status); err != nil {
+	if err = recordEvent(ctx, tx, &emitted, k, status); err != nil {
 		return "", err
 	}
 
 	if finishing && status == Failed && reason == "failed" && opt.AutoRetry && !opt.Uncertain && request == Running {
-		if err = resetFailed(ctx, tx, k.RunID, k.StepID); err != nil {
+		if err = resetFailed(ctx, tx, &emitted, k.RunID, k.StepID); err != nil {
 			return "", err
 		}
-		return Running, tx.Commit()
+		if err = tx.Commit(); err != nil {
+			return "", err
+		}
+		s.emitEvents(emitted)
+		return Running, nil
 	}
 	runStatus := status
 	advance := status == Completed || status == Skipped
@@ -319,11 +350,15 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		return "", err
 	}
 	if runStatus != Running {
-		if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: k.RunID}, runStatus); err != nil {
+		if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: k.RunID}, runStatus); err != nil {
 			return "", err
 		}
 	}
-	return runStatus, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	s.emitEvents(emitted)
+	return runStatus, nil
 }
 
 func insertArtifacts(ctx context.Context, tx *sql.Tx, k executor.AttemptKey, data []byte, outputs []artifacts.Metadata) error {

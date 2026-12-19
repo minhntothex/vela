@@ -34,13 +34,15 @@ type frame struct {
 }
 
 type turn struct {
-	ctx          context.Context
-	send         func(executor.Event)
-	session      string
-	result       *executor.Result
-	invalid      bool
-	blocked      bool
-	acknowledged bool
+	ctx              context.Context
+	send             func(executor.Event)
+	session          string
+	result           *executor.Result
+	invalid          bool
+	blocked          bool
+	acknowledged     bool
+	streamed         string
+	streamedOverflow bool
 }
 
 func (t *turn) reject() bool {
@@ -99,9 +101,27 @@ func (t *turn) consume(line []byte) bool {
 			return t.reject()
 		}
 		for _, block := range content {
-			if block.Type == "text" && block.Text != "" {
-				t.send(executor.Event{Kind: executor.PartialText, Text: block.Text})
+			if block.Type != "text" || block.Text == "" {
+				continue
 			}
+			// Skip or trim text already streamed via content_block_delta.
+			if !t.streamedOverflow && t.streamed != "" {
+				if strings.HasPrefix(t.streamed, block.Text) {
+					t.streamed = t.streamed[len(block.Text):]
+					continue
+				}
+				if strings.HasPrefix(block.Text, t.streamed) {
+					rem := block.Text[len(t.streamed):]
+					t.streamed = ""
+					if rem != "" {
+						t.send(executor.Event{Kind: executor.PartialText, Text: rem})
+					}
+					continue
+				}
+				t.streamed = ""
+			}
+			t.streamedOverflow = false
+			t.send(executor.Event{Kind: executor.PartialText, Text: block.Text})
 		}
 	case "stream_event":
 		if f.SessionID == "" {
@@ -109,6 +129,14 @@ func (t *turn) consume(line []byte) bool {
 		}
 		d := f.Event.Delta
 		if f.Event.Type == "content_block_delta" && d.Type == "text_delta" && d.Text != "" {
+			if !t.streamedOverflow {
+				if len(t.streamed)+len(d.Text) <= MaxLineBytes {
+					t.streamed += d.Text
+				} else {
+					t.streamed = ""
+					t.streamedOverflow = true
+				}
+			}
 			t.send(executor.Event{Kind: executor.PartialText, Text: d.Text})
 		}
 	case "result":

@@ -39,8 +39,12 @@ type Scheduler struct {
 	Repeatable func(runID, stepID string) bool
 	// ScanTimeout bounds each outcome or retry scan. Zero defaults to ten seconds.
 	ScanTimeout time.Duration
-	mu          sync.Mutex
-	active      map[string]context.CancelFunc
+	// OnLog receives redacted log entries as attempts stream output.
+	OnLog func(key executor.AttemptKey, entry artifacts.LogEntry)
+	// LogSecrets are redacted from persisted attempt logs and live log chunks.
+	LogSecrets []string
+	mu         sync.Mutex
+	active     map[string]context.CancelFunc
 }
 
 // Execution is an in-memory checkpoint. Evidence follows declaration order
@@ -336,6 +340,46 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			err = errors.Join(err, executor.ErrCleanup, closeErr)
 		}
 	}()
+	var onEntry func(artifacts.LogEntry)
+	if s.OnLog != nil {
+		key := attempt.Key
+		cb := s.OnLog
+		onEntry = func(entry artifacts.LogEntry) { cb(key, entry) }
+	}
+	logWriter, err := s.Artifacts.OpenLogWriter(attempt.Key, artifacts.LogWriterOptions{
+		Secrets: s.LogSecrets,
+		OnEntry: onEntry,
+	})
+	if err != nil {
+		return nil, Failed, err
+	}
+	var logMu sync.Mutex
+	var logErr error
+	recordLogErr := func(e error) {
+		if e == nil {
+			return
+		}
+		logMu.Lock()
+		if logErr == nil {
+			logErr = e
+		}
+		logMu.Unlock()
+	}
+	getLogErr := func() error {
+		logMu.Lock()
+		defer logMu.Unlock()
+		return logErr
+	}
+	defer func() {
+		recordLogErr(logWriter.Close())
+		if lerr := getLogErr(); lerr != nil {
+			err = errors.Join(err, fmt.Errorf("persist attempt log: %w", lerr))
+			if status == Completed {
+				status = Failed
+				outputs = nil
+			}
+		}
+	}()
 	if step.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, step.Timeout)
@@ -352,7 +396,16 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		err = executor.RunAdapter(ctx, s.Adapter(step.Agent, step.Profile), attempt, func(e executor.Event) {
 			if e.Kind == executor.Terminal {
 				result = e.Result
+				return
 			}
+			if e.Text == "" {
+				return
+			}
+			if e.Kind == executor.PartialText {
+				recordLogErr(logWriter.WriteChunk(string(e.Kind), []byte(e.Text)))
+				return
+			}
+			recordLogErr(logWriter.WriteEntry(string(e.Kind), e.Text))
 		})
 		if err != nil {
 			return nil, errorStatus(err), err
@@ -360,7 +413,13 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		input.FinalResponse.Value = result.FinalResponse
 	case workflow.Command:
 		cmd := executor.RunCommand(ctx, attempt, executor.Command{
-			Executable: step.Executable, Args: args, AcceptedExitCodes: step.AcceptedExitCodes,
+			Executable:        step.Executable,
+			Args:              args,
+			AcceptedExitCodes: step.AcceptedExitCodes,
+			Secrets:           s.LogSecrets,
+			OnOutput: func(stream string, chunk []byte) {
+				recordLogErr(logWriter.WriteChunk(stream, chunk))
+			},
 		})
 		result = cmd.Terminal.Result
 		known = cmd.ExitCode != nil
@@ -371,6 +430,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 	default:
 		return nil, Failed, errors.New("unsupported execution step")
 	}
+	recordLogErr(logWriter.Close())
 	if err := ctx.Err(); err != nil {
 		return nil, errorStatus(err), err
 	}
@@ -380,6 +440,9 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			err = fmt.Errorf("%w: %s", errDefiniteFailure, result.Reason)
 		}
 		return nil, Status(result.Status), err
+	}
+	if getLogErr() != nil {
+		return nil, Failed, nil
 	}
 	outputs, err = capture.Publish(input)
 	if err != nil {

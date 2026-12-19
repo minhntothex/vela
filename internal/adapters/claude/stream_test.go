@@ -52,6 +52,25 @@ func TestOnlyMatchingFinalSuppliesOutput(t *testing.T) {
 	}
 }
 
+func TestStreamDeltasFollowedByFullAssistantBlockDeduplicates(t *testing.T) {
+	d1 := `{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello "}}}`
+	d2 := `{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"world\nsecond"}}}`
+	full := `{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"hello world\nsecond"}]}}`
+	events, err := record(t, t.Context(), play(new(int), nil, initLine, d1, d2, full, final))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, e := range events {
+		if e.Kind == executor.PartialText {
+			text = append(text, e.Text)
+		}
+	}
+	if !slices.Equal(text, []string{"hello ", "world\nsecond"}) {
+		t.Fatalf("partial events = %q, want deltas only without duplicate full block", text)
+	}
+}
+
 func TestPermissionAfterResult(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
