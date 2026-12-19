@@ -72,8 +72,8 @@ func (s *Store) RemoveWorkflow(ctx context.Context, id, version string) error {
 }
 
 type ReviewKey struct {
-	ProjectID, VersionID, Digest string
-	Generation                   int64
+	ProjectID, WorkflowID, VersionID, Digest string
+	Generation                               int64
 }
 
 func (s *Store) Generation(ctx context.Context) (int64, error) {
@@ -102,12 +102,26 @@ func (s *Store) Reviewed(ctx context.Context, k ReviewKey) (bool, error) {
 }
 
 // SaveReviewedSnapshot consumes the exact frozen prompts hashed by the
-// application. The INSERT rechecks review and configuration atomically.
+// application. Fresh UI starts also require the same selection and catalog head.
 func (s *Store) SaveReviewedSnapshot(ctx context.Context, k ReviewKey, runID string, f workflow.Frozen) error {
+	if f.UIStart && !f.Managed || f.DefaultTimeout < 0 {
+		return ErrStale
+	}
 	data, err := json.Marshal(f)
 	if err != nil {
 		return err
 	}
 	return oneRequest(s.db.ExecContext(ctx, `INSERT INTO run_snapshots(run_id,workflow_version_id,frozen_json,project_id,review_digest)
- SELECT ?,r.version_id,?,r.project_id,r.digest`+reviewed, runID, data, k.ProjectID, k.VersionID, k.Digest, k.Generation))
+ SELECT ?,r.version_id,?,r.project_id,r.digest`+reviewed+`
+ AND (NOT ? OR (s.active_project=r.project_id
+ AND EXISTS (SELECT 1 FROM workflow_catalog c WHERE c.id=? AND c.version_id=r.version_id)))`,
+		runID, data, k.ProjectID, k.VersionID, k.Digest, k.Generation, f.UIStart, k.WorkflowID))
+}
+
+// Legacy fixtures can still supply live context paths. A pre-upgrade
+// managed snapshot without fingerprints must never use that fallback.
+func (s *Store) AllowsLiveContext(ctx context.Context, versionID string) bool {
+	var managed bool
+	err := s.db.QueryRowContext(ctx, "SELECT managed FROM workflow_versions WHERE id=?", versionID).Scan(&managed)
+	return err == nil && !managed
 }
