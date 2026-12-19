@@ -133,6 +133,13 @@ func TestProcessAdapters(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build fixture: %v\n%s", err, out)
 	}
+	// Run the newly built binary once under buildCtx so macOS first-launch
+	// verification does not consume process.Probe's 5s timeout under load.
+	warm := exec.CommandContext(buildCtx, binary, "--version")
+	warm.WaitDelay = time.Second
+	if out, err := warm.CombinedOutput(); err != nil {
+		t.Fatalf("warm fixture: %v\n%s", err, out)
+	}
 	for _, name := range []string{"claude", "codex"} {
 		for _, tc := range []struct {
 			mode   string
