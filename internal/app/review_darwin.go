@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"syscall"
+	"time"
+	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
@@ -28,13 +31,13 @@ type Review struct {
 	Trusted   bool            `json:"trusted"`
 }
 
-func contextHashes(dir string, files map[string]string) (map[string][32]byte, error) {
+func (m *Management) reviewContext(dir string, files map[string]string) (map[string]workflow.ContextReference, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, errPath
 	}
 	defer root.Close()
-	hashes := map[string][32]byte{}
+	refs := make(map[string]workflow.ContextReference, len(files))
 	for key, path := range files {
 		f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
@@ -50,9 +53,16 @@ func contextHashes(dir string, files map[string]string) (map[string][32]byte, er
 		if err != nil || len(data) > workflow.MaxInlineBytes {
 			return nil, errPath
 		}
-		hashes[key] = sha256.Sum256(data)
+		if !utf8.Valid(data) || !m.public(string(data)) {
+			return nil, errInvalid
+		}
+		refs[key] = workflow.ContextReference{Path: path, SHA256: sha256.Sum256(data)}
 	}
-	return hashes, nil
+	return refs, nil
+}
+
+func validTimeout(seconds int) bool {
+	return seconds >= 0 && int64(seconds) <= math.MaxInt64/int64(time.Second)
 }
 
 type prepared struct {
@@ -98,7 +108,13 @@ func (m *Management) prepare(ctx context.Context, projectID, id string, inputs w
 			return prepared{}, errInvalid
 		}
 	}
-	hashes, err := contextHashes(dir, project.ContextFiles)
+	settings, err := m.Settings(ctx)
+	if err != nil || !validTimeout(settings.TimeoutSeconds) {
+		return prepared{}, errInvalid
+	}
+	f.Managed = true
+	f.DefaultTimeout = time.Duration(settings.TimeoutSeconds) * time.Second
+	f.Context, err = m.reviewContext(dir, project.ContextFiles)
 	if err != nil {
 		return prepared{}, err
 	}
@@ -107,12 +123,12 @@ func (m *Management) prepare(ctx context.Context, projectID, id string, inputs w
 		return prepared{}, errPath
 	}
 	stat := info.Sys().(*syscall.Stat_t)
-	data, err := json.Marshal([]any{generation, project, w, dir, stat.Dev, stat.Ino, f.Prompts, hashes})
+	data, err := json.Marshal([]any{generation, project, w, dir, stat.Dev, stat.Ino, f.Prompts, f.Context, f.DefaultTimeout})
 	if err != nil {
 		return prepared{}, errInvalid
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
-	k := storage.ReviewKey{ProjectID: projectID, VersionID: w.VersionID, Digest: digest, Generation: generation}
+	k := storage.ReviewKey{WorkflowID: w.ID, ProjectID: projectID, VersionID: w.VersionID, Digest: digest, Generation: generation}
 	ok, err := m.db.Reviewed(ctx, k)
 	if err != nil {
 		return prepared{}, errStore
@@ -140,7 +156,7 @@ func (m *Management) RevokeWorkflow(ctx context.Context, projectID, versionID st
 	return stored(m.db.RevokeReview(ctx, projectID, versionID))
 }
 
-// PrepareSnapshot is a backend-only handoff for the future run service.
+// PrepareSnapshot is a backend-only handoff independent of UI selection.
 // The caller must hold the project lease. Persist exactly the bytes checked.
 func PrepareSnapshot(ctx context.Context, m *Management, runID, projectID, id string, inputs workflow.NonsecretInputs) (storage.RunSnapshot, error) {
 	if strings.TrimSpace(runID) == "" || !m.public(runID) {

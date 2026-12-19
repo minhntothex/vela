@@ -214,7 +214,7 @@ func (m *Management) Settings(ctx context.Context) (storage.Preferences, error) 
 
 func (m *Management) SaveSettings(ctx context.Context, p storage.Preferences) error {
 	if !m.public(p) || !slices.Contains([]string{"system", "light", "dark"}, p.Theme) ||
-		p.MaxConcurrentRuns < 1 || p.MaxAttempts < 1 || p.TimeoutSeconds < 0 || p.RetentionDays < 0 ||
+		p.MaxConcurrentRuns < 1 || p.MaxAttempts < 1 || !validTimeout(p.TimeoutSeconds) || p.RetentionDays < 0 ||
 		(p.Shell != "" && !filepath.IsAbs(p.Shell)) {
 		return errInvalid
 	}

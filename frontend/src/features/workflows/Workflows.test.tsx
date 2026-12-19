@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => ({}))
 
 const plan = { ...newStep(StepType.Agent), ID: 'plan', Prompt: 'Write a plan',
   Outputs: { spec: { Source: OutputSource.FinalResponse, Filename: 'plan.md', Path: '', Required: true } } }
