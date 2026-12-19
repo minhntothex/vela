@@ -27,11 +27,11 @@ func lastRunEvent(ctx context.Context, tx *sql.Tx, id string) (Status, error) {
 	return status, err
 }
 
-func setRunStatus(ctx context.Context, tx *sql.Tx, id string, status Status) error {
+func setRunStatus(ctx context.Context, tx *sql.Tx, emitted *[]RunEvent, id string, status Status) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE workflow_runs SET status=? WHERE run_id=?", status, id); err != nil {
 		return err
 	}
-	return appendEvent(ctx, tx, executor.AttemptKey{RunID: id}, status)
+	return recordEvent(ctx, tx, emitted, executor.AttemptKey{RunID: id}, status)
 }
 
 // The decision service leaves a running cursor with no worker between a
@@ -82,6 +82,7 @@ func (s *Store) RequestControl(ctx context.Context, id string, request Status, a
 	if err != nil {
 		return err
 	}
+	var emitted []RunEvent
 	switch {
 	case status == Running && active:
 		prior, err := lastRunEvent(ctx, tx, id)
@@ -91,27 +92,31 @@ func (s *Store) RequestControl(ctx context.Context, id string, request Status, a
 		if prior == CancelRequested || prior == request {
 			return ErrStale
 		}
-		if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: id}, request); err != nil {
+		if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: id}, request); err != nil {
 			return err
 		}
 	case request == CancelRequested && (status == Paused || status == AwaitingApproval || approved):
-		if err = cancelPending(ctx, tx, id, step); err != nil {
+		if err = cancelPending(ctx, tx, &emitted, id, step); err != nil {
 			return err
 		}
 	default:
 		return ErrStale
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
 }
 
-func cancelPending(ctx context.Context, tx *sql.Tx, id, step string) error {
+func cancelPending(ctx context.Context, tx *sql.Tx, emitted *[]RunEvent, id, step string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?`, Cancelled, id, step); err != nil {
 		return err
 	}
-	if err := appendEvent(ctx, tx, executor.AttemptKey{RunID: id, StepID: step}, Cancelled); err != nil {
+	if err := recordEvent(ctx, tx, emitted, executor.AttemptKey{RunID: id, StepID: step}, Cancelled); err != nil {
 		return err
 	}
-	return setRunStatus(ctx, tx, id, Cancelled)
+	return setRunStatus(ctx, tx, emitted, id, Cancelled)
 }
 
 // ResumeRun claims the exact paused checkpoint validated by the scheduler.
@@ -129,10 +134,15 @@ func (s *Store) ResumeRun(ctx context.Context, id string, sequence int64) error 
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
 		return ErrStale
 	}
-	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: id}, Running); err != nil {
+	var emitted []RunEvent
+	if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: id}, Running); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
 }
 
 // SkipStep requires explicit authorization from the caller and can only
@@ -167,10 +177,11 @@ func (s *Store) SkipStep(ctx context.Context, id, stepID string, sequence int64,
 	if !canSkip(snap, index, stepID) {
 		return ErrStale
 	}
+	var emitted []RunEvent
 	if _, err = tx.ExecContext(ctx, `UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?`, Skipped, id, stepID); err != nil {
 		return err
 	}
-	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: id, StepID: stepID}, Skipped); err != nil {
+	if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: id, StepID: stepID}, Skipped); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET next_step=next_step+1 WHERE run_id=?", id); err != nil {
@@ -180,10 +191,14 @@ func (s *Store) SkipStep(ctx context.Context, id, stepID string, sequence int64,
 	if index+1 == len(snap.Version.Definition.Steps) {
 		next = Completed
 	}
-	if err = setRunStatus(ctx, tx, id, next); err != nil {
+	if err = setRunStatus(ctx, tx, &emitted, id, next); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
 }
 
 // Validate a private copy with the candidate disabled. This reuses the V1

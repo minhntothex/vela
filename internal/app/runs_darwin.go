@@ -13,6 +13,7 @@ import (
 
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/engine"
+	"github.com/minhntothex/vela/internal/events"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/workspace"
 )
@@ -23,6 +24,7 @@ type Runs struct {
 	store   *artifacts.Store
 	confirm func(context.Context, Review, RunPreview, bool) bool
 	mu      sync.Mutex
+	hub     *events.Hub
 	pending *ticket
 	active  map[string]*worker
 	closing bool
@@ -125,7 +127,28 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	}
 	r.pending = nil
 	ctx, cancel := context.WithCancel(ctx)
-	scheduler := &engine.Scheduler{Snapshots: r.m.db, Artifacts: r.store}
+	scheduler := &engine.Scheduler{
+		Snapshots:  r.m.db,
+		Artifacts:  r.store,
+		LogSecrets: r.m.secrets,
+	}
+	if r.hub != nil {
+		hub := r.hub
+		scheduler.OnLog = func(key executor.AttemptKey, entry artifacts.LogEntry) {
+			hub.PublishLog(events.LogChunk{
+				RunID:     key.RunID,
+				StepID:    key.StepID,
+				AttemptID: key.AttemptID,
+				Seq:       entry.Seq,
+				Timestamp: entry.Timestamp,
+				Stream:    entry.Stream,
+				Text:      entry.Text,
+				Offset:    entry.Offset,
+				EndOffset: entry.EndOffset,
+				Truncated: entry.Truncated,
+			})
+		}
+	}
 	id := rand.Text()
 	r.active[token] = &worker{id, scheduler, cancel}
 	r.wg.Add(1)

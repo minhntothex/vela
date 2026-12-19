@@ -1,0 +1,748 @@
+package storage
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/minhntothex/vela/internal/artifacts"
+	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/workflow"
+)
+
+const (
+	defaultHistoryLimit = 50
+	maxHistoryLimit     = 200
+	defaultReplayLimit  = 200
+	maxReplayLimit      = 1000
+	historyCursorPrefix = "v1:"
+)
+
+var (
+	ErrInvalidCursor = errors.New("invalid history cursor")
+	ErrInvalidFilter = errors.New("invalid history filter")
+)
+
+// HistoryFilter selects a consistent paginated slice of runs.
+type HistoryFilter struct {
+	ProjectID           string   `json:"projectId"`
+	WorkflowID          string   `json:"workflowId"`
+	Statuses            []Status `json:"statuses"`
+	Query               string   `json:"query"`
+	After               string   `json:"after"`
+	Before              string   `json:"before"`
+	PendingDecisionOnly bool     `json:"pendingDecisionOnly"`
+	Limit               int      `json:"limit"`
+	Cursor              string   `json:"cursor"`
+}
+
+// RunSummary is a compact persisted overview entry for history and overview lists.
+type RunSummary struct {
+	RunID                  string `json:"runId"`
+	ParentRunID            string `json:"parentRunId,omitempty"`
+	ProjectID              string `json:"projectId,omitempty"`
+	ProjectName            string `json:"projectName,omitempty"`
+	WorkflowID             string `json:"workflowId"`
+	WorkflowVersionID      string `json:"workflowVersionId"`
+	WorkflowName           string `json:"workflowName"`
+	Status                 Status `json:"status"`
+	CurrentStepID          string `json:"currentStepId,omitempty"`
+	CompletedSteps         int    `json:"completedSteps"`
+	TotalSteps             int    `json:"totalSteps"`
+	LastSequence           int64  `json:"lastSequence"`
+	StartedAt              string `json:"startedAt"`
+	UpdatedAt              string `json:"updatedAt"`
+	FailureReason          string `json:"failureReason,omitempty"`
+	PendingApprovalID      string `json:"pendingApprovalId,omitempty"`
+	PendingPermissionCount int    `json:"pendingPermissionCount,omitempty"`
+	Uncertain              bool   `json:"uncertain,omitempty"`
+}
+
+// HistoryPage is one keyset-paginated result set ordered newest-first.
+type HistoryPage struct {
+	Items      []RunSummary `json:"items"`
+	NextCursor string       `json:"nextCursor,omitempty"`
+	HasMore    bool         `json:"hasMore"`
+}
+
+// RunDetail is a consistent transactional snapshot of one run at LastSequence.
+type RunDetail struct {
+	RunID              string              `json:"runId"`
+	ParentRunID        string              `json:"parentRunId,omitempty"`
+	ProjectID          string              `json:"projectId,omitempty"`
+	ProjectName        string              `json:"projectName,omitempty"`
+	WorkflowID         string              `json:"workflowId"`
+	WorkflowVersionID  string              `json:"workflowVersionId"`
+	WorkflowName       string              `json:"workflowName"`
+	Status             Status              `json:"status"`
+	NextStep           int                 `json:"nextStep"`
+	LastSequence       int64               `json:"lastSequence"`
+	StartedAt          string              `json:"startedAt"`
+	UpdatedAt          string              `json:"updatedAt"`
+	FromStep           string              `json:"fromStep,omitempty"`
+	Feedback           string              `json:"feedback,omitempty"`
+	Uncertain          bool                `json:"uncertain,omitempty"`
+	Inputs             map[string]string   `json:"inputs"`
+	Steps              []StepDetail        `json:"steps"`
+	PendingApproval    *ApprovalSummary    `json:"pendingApproval,omitempty"`
+	Approvals          []ApprovalSummary   `json:"approvals"`
+	PendingPermissions []PermissionSummary `json:"pendingPermissions"`
+}
+
+type StepDetail struct {
+	StepID     string             `json:"stepId"`
+	Position   int                `json:"position"`
+	Kind       string             `json:"kind"`
+	Disabled   bool               `json:"disabled"`
+	Status     Status             `json:"status"`
+	Agent      string             `json:"agent,omitempty"`
+	Profile    string             `json:"profile,omitempty"`
+	Action     string             `json:"action,omitempty"`
+	Target     string             `json:"target,omitempty"`
+	ReusedFrom *ReusedAttemptRef  `json:"reusedFrom,omitempty"`
+	Attempts   []AttemptDetail    `json:"attempts"`
+	Artifacts  []ArtifactSummary  `json:"artifacts,omitempty"`
+}
+
+type ReusedAttemptRef struct {
+	RunID     string `json:"runId"`
+	StepID    string `json:"stepId"`
+	AttemptID string `json:"attemptId"`
+}
+
+type AttemptDetail struct {
+	ID         string            `json:"id"`
+	Number     int               `json:"number"`
+	Status     Status            `json:"status"`
+	Reason     string            `json:"reason,omitempty"`
+	Uncertain  bool              `json:"uncertain,omitempty"`
+	StartedAt  string            `json:"startedAt,omitempty"`
+	FinishedAt string            `json:"finishedAt,omitempty"`
+	Artifacts  []ArtifactSummary `json:"artifacts"`
+}
+
+type ArtifactSummary struct {
+	RunID     string `json:"runId"`
+	StepID    string `json:"stepId"`
+	AttemptID string `json:"attemptId"`
+	Name      string `json:"name"`
+	Source    string `json:"source"`
+	Filename  string `json:"filename"`
+	Size      int64  `json:"size"`
+	SHA256    string `json:"sha256"`
+}
+
+type ApprovalSummary struct {
+	ID              string            `json:"id"`
+	StepID          string            `json:"stepId"`
+	Target          string            `json:"target"`
+	Action          string            `json:"action,omitempty"`
+	Decision        string            `json:"decision"`
+	Feedback        string            `json:"feedback,omitempty"`
+	EvidenceVersion string            `json:"evidenceVersion"`
+	ExpiresMS       int64             `json:"expiresMs"`
+	CreatedMS       int64             `json:"createdMs"`
+	DecidedMS       int64             `json:"decidedMs,omitempty"`
+	Evidence        []ArtifactSummary `json:"evidence,omitempty"`
+}
+
+type PermissionSummary struct {
+	ID        string `json:"id"`
+	StepID    string `json:"stepId"`
+	AttemptID string `json:"attemptId"`
+	Provider  string `json:"provider"`
+	RequestID string `json:"requestId"`
+	ExpiresMS int64  `json:"expiresMs"`
+	CreatedMS int64  `json:"createdMs"`
+}
+
+func parseHistoryCursor(cursor string) (int64, error) {
+	if cursor == "" {
+		return 0, nil
+	}
+	raw, ok := strings.CutPrefix(cursor, historyCursorPrefix)
+	if !ok || raw == "" {
+		return 0, ErrInvalidCursor
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, ErrInvalidCursor
+	}
+	return id, nil
+}
+
+func formatHistoryCursor(rowID int64) string {
+	return historyCursorPrefix + strconv.FormatInt(rowID, 10)
+}
+
+func normalizeFilterTime(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return "", nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(value))
+	if err != nil {
+		return "", ErrInvalidFilter
+	}
+	return t.UTC().Format("2006-01-02T15:04:05.000Z"), nil
+}
+
+func validRunStatusFilter(s Status) bool {
+	switch s {
+	case Pending, Running, AwaitingApproval, Paused, Completed, Failed, Cancelled, Interrupted:
+		return true
+	default:
+		return false
+	}
+}
+
+// EventsAfterLimit returns a bounded page of durable events strictly after
+// the given sequence, along with the run's current last_sequence from the same
+// SQLite transaction.
+func (s *Store) EventsAfterLimit(ctx context.Context, runID string, after int64, limit int) ([]RunEvent, bool, int64, error) {
+	if strings.TrimSpace(runID) == "" || after < 0 {
+		return nil, false, 0, ErrInvalidFilter
+	}
+	if limit <= 0 {
+		limit = defaultReplayLimit
+	}
+	if limit > maxReplayLimit {
+		limit = maxReplayLimit
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	defer tx.Rollback()
+
+	var lastSeq int64
+	if err := tx.QueryRowContext(ctx, "SELECT last_sequence FROM workflow_runs WHERE run_id=?", runID).Scan(&lastSeq); err != nil {
+		return nil, false, 0, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT sequence,coalesce(step_id,''),coalesce(attempt_id,''),status,recorded_at
+ FROM run_events WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?`, runID, after, limit+1)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	defer rows.Close()
+
+	events := []RunEvent{}
+	for rows.Next() {
+		var e RunEvent
+		e.Key.RunID = runID
+		if err := rows.Scan(&e.Sequence, &e.Key.StepID, &e.Key.AttemptID, &e.Status, &e.RecordedAt); err != nil {
+			return nil, false, 0, err
+		}
+		events = append(events, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, 0, err
+	}
+	hasMore := false
+	if len(events) > limit {
+		hasMore = true
+		events = events[:limit]
+	}
+	return events, hasMore, lastSeq, nil
+}
+
+// AttemptExists reports whether the persisted attempt exists in SQLite.
+func (s *Store) AttemptExists(ctx context.Context, key executor.AttemptKey) (bool, error) {
+	if strings.TrimSpace(key.RunID) == "" || strings.TrimSpace(key.StepID) == "" || strings.TrimSpace(key.AttemptID) == "" {
+		return false, nil
+	}
+	var exists bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM step_attempts WHERE run_id=? AND step_id=? AND attempt_id=?)`,
+		key.RunID, key.StepID, key.AttemptID).Scan(&exists)
+	return exists, err
+}
+
+// ListRuns returns a consistent, keyset-paginated slice of runs ordered newest-first.
+func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage, error) {
+	beforeRowID, err := parseHistoryCursor(filter.Cursor)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	afterTS, err := normalizeFilterTime(filter.After)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	beforeTS, err := normalizeFilterTime(filter.Before)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	if afterTS != "" && beforeTS != "" && afterTS > beforeTS {
+		return HistoryPage{}, ErrInvalidFilter
+	}
+	for _, st := range filter.Statuses {
+		if !validRunStatusFilter(st) {
+			return HistoryPage{}, ErrInvalidFilter
+		}
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = defaultHistoryLimit
+	}
+	if limit > maxHistoryLimit {
+		limit = maxHistoryLimit
+	}
+	queryLower := strings.ToLower(strings.TrimSpace(filter.Query))
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	defer tx.Rollback()
+
+	var where []string
+	var args []any
+	if beforeRowID > 0 {
+		where = append(where, "r.rowid < ?")
+		args = append(args, beforeRowID)
+	}
+	if filter.ProjectID != "" {
+		where = append(where, "coalesce(s.project_id,'') = ?")
+		args = append(args, filter.ProjectID)
+	}
+	if filter.WorkflowID != "" {
+		where = append(where, "v.workflow_id = ?")
+		args = append(args, filter.WorkflowID)
+	}
+	if len(filter.Statuses) > 0 {
+		placeholders := make([]string, len(filter.Statuses))
+		for i, st := range filter.Statuses {
+			placeholders[i] = "?"
+			args = append(args, st)
+		}
+		where = append(where, "r.status IN ("+strings.Join(placeholders, ",")+")")
+	}
+	if afterTS != "" {
+		where = append(where, "coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=1),'') >= ?")
+		args = append(args, afterTS)
+	}
+	if beforeTS != "" {
+		where = append(where, "coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=1),'') <= ?")
+		args = append(args, beforeTS)
+	}
+	if filter.PendingDecisionOnly {
+		where = append(where, `(
+ EXISTS(SELECT 1 FROM approvals a JOIN active_gates g ON g.run_id=a.run_id AND g.step_id=a.step_id AND g.target=a.target AND g.last_sequence=a.sequence
+  WHERE a.run_id=r.run_id AND a.decision='pending' AND a.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER))
+ OR EXISTS(SELECT 1 FROM permission_requests pr JOIN decision_runs dr ON dr.run_id=pr.run_id
+  JOIN step_runs sr ON sr.run_id=dr.run_id AND sr.position=dr.next_step
+  JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=pr.attempt_id
+  WHERE pr.run_id=r.run_id AND pr.decision='pending' AND pr.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
+  AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running')
+)`)
+	}
+
+	sqlQuery := `SELECT r.rowid, r.run_id, coalesce(r.parent_id,''), coalesce(s.project_id,''), coalesce(p.config,''),
+ v.workflow_id, v.id, r.status, r.last_sequence,
+ coalesce((SELECT sr.step_id FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.position=r.next_step),
+  coalesce((SELECT sr.step_id FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.status IN ('failed','cancelled','interrupted','awaiting_approval') ORDER BY sr.position DESC LIMIT 1),'')),
+ (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.status IN ('completed','skipped')),
+ (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id),
+ coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=1),''),
+ coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=r.last_sequence),''),
+ coalesce((SELECT sa.reason FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.reason<>'' ORDER BY sa.rowid DESC LIMIT 1),''),
+ coalesce((SELECT a.id FROM approvals a JOIN active_gates g ON g.run_id=a.run_id AND g.step_id=a.step_id AND g.target=a.target AND g.last_sequence=a.sequence
+  WHERE a.run_id=r.run_id AND a.decision='pending' AND a.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER) ORDER BY a.rowid DESC LIMIT 1),''),
+ (SELECT count(*) FROM permission_requests pr JOIN decision_runs dr ON dr.run_id=pr.run_id
+  JOIN step_runs sr ON sr.run_id=dr.run_id AND sr.position=dr.next_step
+  JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=pr.attempt_id
+  WHERE pr.run_id=r.run_id AND pr.decision='pending' AND pr.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
+  AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running'),
+ EXISTS(SELECT 1 FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.uncertain)
+FROM workflow_runs r
+JOIN run_snapshots s USING(run_id)
+JOIN workflow_versions v ON v.id=s.workflow_version_id
+LEFT JOIN projects p ON p.id=s.project_id`
+
+	if len(where) > 0 {
+		sqlQuery += " WHERE " + strings.Join(where, " AND ")
+	}
+	sqlQuery += " ORDER BY r.rowid DESC"
+	if queryLower == "" {
+		sqlQuery += " LIMIT ?"
+		args = append(args, limit+1)
+	}
+
+	rows, err := tx.QueryContext(ctx, sqlQuery, args...)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	defer rows.Close()
+
+	workflowNames := make(map[string]string)
+	projectNames := make(map[string]string)
+
+	type rowItem struct {
+		rowID   int64
+		summary RunSummary
+	}
+	collected := make([]rowItem, 0, limit+1)
+	for rows.Next() {
+		var rowID int64
+		var projectConfig string
+		var item RunSummary
+		if err := rows.Scan(
+			&rowID, &item.RunID, &item.ParentRunID, &item.ProjectID, &projectConfig,
+			&item.WorkflowID, &item.WorkflowVersionID, &item.Status, &item.LastSequence,
+			&item.CurrentStepID, &item.CompletedSteps, &item.TotalSteps,
+			&item.StartedAt, &item.UpdatedAt, &item.FailureReason,
+			&item.PendingApprovalID, &item.PendingPermissionCount, &item.Uncertain,
+		); err != nil {
+			return HistoryPage{}, err
+		}
+		if item.ProjectID != "" {
+			if name, ok := projectNames[item.ProjectID]; ok {
+				item.ProjectName = name
+			} else {
+				var p Project
+				if projectConfig != "" && json.Unmarshal([]byte(projectConfig), &p) == nil {
+					item.ProjectName = p.Name
+				}
+				projectNames[item.ProjectID] = item.ProjectName
+			}
+		}
+		if name, ok := workflowNames[item.WorkflowVersionID]; ok {
+			item.WorkflowName = name
+		} else {
+			name, err := loadWorkflowName(ctx, tx, item.WorkflowVersionID)
+			if err != nil {
+				return HistoryPage{}, err
+			}
+			workflowNames[item.WorkflowVersionID] = name
+			item.WorkflowName = name
+		}
+
+		if queryLower != "" && !matchesRunQuery(item, queryLower) {
+			continue
+		}
+		collected = append(collected, rowItem{rowID: rowID, summary: item})
+		if len(collected) > limit {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return HistoryPage{}, err
+	}
+
+	hasMore := false
+	if len(collected) > limit {
+		hasMore = true
+		collected = collected[:limit]
+	}
+	items := make([]RunSummary, len(collected))
+	for i, c := range collected {
+		items[i] = c.summary
+	}
+	nextCursor := ""
+	if hasMore && len(collected) > 0 {
+		nextCursor = formatHistoryCursor(collected[len(collected)-1].rowID)
+	}
+	return HistoryPage{
+		Items:      items,
+		NextCursor: nextCursor,
+		HasMore:    hasMore,
+	}, nil
+}
+
+func loadWorkflowName(ctx context.Context, tx *sql.Tx, versionID string) (string, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, "SELECT definition_yaml FROM workflow_versions WHERE id=?", versionID).Scan(&raw); err != nil {
+		return "", err
+	}
+	def, err := workflow.Parse(bytes.NewReader(raw))
+	if err != nil {
+		return "", err
+	}
+	return def.Name, nil
+}
+
+func matchesRunQuery(item RunSummary, queryLower string) bool {
+	return strings.Contains(strings.ToLower(item.RunID), queryLower) ||
+		strings.Contains(strings.ToLower(item.WorkflowID), queryLower) ||
+		strings.Contains(strings.ToLower(item.WorkflowName), queryLower) ||
+		strings.Contains(strings.ToLower(item.ProjectName), queryLower) ||
+		strings.Contains(strings.ToLower(item.CurrentStepID), queryLower) ||
+		strings.Contains(strings.ToLower(item.FailureReason), queryLower)
+}
+
+// LoadRunDetail reads a consistent snapshot of one run, including its exact
+// LastSequence cursor, steps, attempts, artifacts, approvals, and live permissions.
+func (s *Store) LoadRunDetail(ctx context.Context, runID string) (RunDetail, error) {
+	if strings.TrimSpace(runID) == "" {
+		return RunDetail{}, ErrInvalidFilter
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	defer tx.Rollback()
+
+	var detail RunDetail
+	var projectConfig string
+	var definitionYAML, frozenJSON []byte
+	err = tx.QueryRowContext(ctx, `SELECT r.run_id, coalesce(r.parent_id,''), coalesce(s.project_id,''), coalesce(p.config,''),
+ v.workflow_id, v.id, v.definition_yaml, s.frozen_json, s.from_step, s.feedback,
+ r.status, r.next_step, r.last_sequence,
+ coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=1),''),
+ coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=r.last_sequence),''),
+ EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)
+FROM workflow_runs r
+JOIN run_snapshots s USING(run_id)
+JOIN workflow_versions v ON v.id=s.workflow_version_id
+LEFT JOIN projects p ON p.id=s.project_id
+WHERE r.run_id=?`, runID).Scan(
+		&detail.RunID, &detail.ParentRunID, &detail.ProjectID, &projectConfig,
+		&detail.WorkflowID, &detail.WorkflowVersionID, &definitionYAML, &frozenJSON,
+		&detail.FromStep, &detail.Feedback,
+		&detail.Status, &detail.NextStep, &detail.LastSequence,
+		&detail.StartedAt, &detail.UpdatedAt, &detail.Uncertain,
+	)
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	if projectConfig != "" {
+		var proj Project
+		if json.Unmarshal([]byte(projectConfig), &proj) == nil {
+			detail.ProjectName = proj.Name
+		}
+	}
+	def, err := workflow.Parse(bytes.NewReader(definitionYAML))
+	if err != nil {
+		return RunDetail{}, err
+	}
+	detail.WorkflowName = def.Name
+
+	var frozen workflow.Frozen
+	if err := json.Unmarshal(frozenJSON, &frozen); err != nil {
+		return RunDetail{}, err
+	}
+	detail.Inputs = frozen.Inputs
+	if detail.Inputs == nil {
+		detail.Inputs = map[string]string{}
+	}
+
+	stepDefByID := make(map[string]workflow.Step, len(def.Steps))
+	for _, st := range def.Steps {
+		stepDefByID[st.ID] = st
+	}
+
+	reused, err := loadSources(ctx, tx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	allArtifacts, err := readArtifacts(ctx, tx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	artifactsByAttempt := make(map[executor.AttemptKey][]ArtifactSummary)
+	for _, m := range allArtifacts {
+		artifactsByAttempt[m.Key] = append(artifactsByAttempt[m.Key], artifactSummaryFromMeta(m))
+	}
+
+	type attemptTimes struct {
+		startedAt  string
+		finishedAt string
+	}
+	timeByAttempt := make(map[executor.AttemptKey]attemptTimes)
+	eventRows, err := tx.QueryContext(ctx, `SELECT step_id, attempt_id, status, recorded_at
+ FROM run_events WHERE run_id=? AND step_id IS NOT NULL AND attempt_id IS NOT NULL ORDER BY sequence`, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	for eventRows.Next() {
+		var stepID, attemptID, recordedAt string
+		var status Status
+		if err := eventRows.Scan(&stepID, &attemptID, &status, &recordedAt); err != nil {
+			eventRows.Close()
+			return RunDetail{}, err
+		}
+		k := executor.AttemptKey{RunID: runID, StepID: stepID, AttemptID: attemptID}
+		t := timeByAttempt[k]
+		if t.startedAt == "" {
+			t.startedAt = recordedAt
+		}
+		if status != Running {
+			t.finishedAt = recordedAt
+		}
+		timeByAttempt[k] = t
+	}
+	if err := eventRows.Err(); err != nil {
+		eventRows.Close()
+		return RunDetail{}, err
+	}
+	eventRows.Close()
+
+	stepRows, err := tx.QueryContext(ctx, `SELECT s.step_id, s.position, s.kind, s.disabled, s.status,
+ coalesce(a.attempt_id,''), coalesce(a.status,''), coalesce(a.reason,''), coalesce(a.uncertain,0)
+FROM step_runs s LEFT JOIN step_attempts a USING(run_id,step_id)
+WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	defer stepRows.Close()
+
+	detail.Steps = []StepDetail{}
+	for stepRows.Next() {
+		var stepID, kind string
+		var pos int
+		var disabled bool
+		var stepStatus Status
+		var attemptID, reason string
+		var attemptStatus Status
+		var uncertain bool
+		if err := stepRows.Scan(&stepID, &pos, &kind, &disabled, &stepStatus, &attemptID, &attemptStatus, &reason, &uncertain); err != nil {
+			return RunDetail{}, err
+		}
+		if len(detail.Steps) == 0 || detail.Steps[len(detail.Steps)-1].StepID != stepID {
+			sd := StepDetail{
+				StepID:   stepID,
+				Position: pos,
+				Kind:     kind,
+				Disabled: disabled,
+				Status:   stepStatus,
+				Attempts: []AttemptDetail{},
+			}
+			if defStep, ok := stepDefByID[stepID]; ok {
+				sd.Agent = defStep.Agent
+				sd.Profile = defStep.Profile
+				sd.Action = defStep.Action
+				sd.Target = defStep.Target
+			}
+			if src, ok := reused[stepID]; ok {
+				sd.ReusedFrom = &ReusedAttemptRef{
+					RunID:     src.RunID,
+					StepID:    src.StepID,
+					AttemptID: src.AttemptID,
+				}
+				if reusedArts := artifactsByAttempt[src]; len(reusedArts) > 0 {
+					sd.Artifacts = reusedArts
+				}
+			}
+			detail.Steps = append(detail.Steps, sd)
+		}
+		if attemptID != "" {
+			cur := &detail.Steps[len(detail.Steps)-1]
+			k := executor.AttemptKey{RunID: runID, StepID: stepID, AttemptID: attemptID}
+			times := timeByAttempt[k]
+			arts := artifactsByAttempt[k]
+			if arts == nil {
+				arts = []ArtifactSummary{}
+			}
+			cur.Attempts = append(cur.Attempts, AttemptDetail{
+				ID:         attemptID,
+				Number:     len(cur.Attempts) + 1,
+				Status:     attemptStatus,
+				Reason:     reason,
+				Uncertain:  uncertain,
+				StartedAt:  times.startedAt,
+				FinishedAt: times.finishedAt,
+				Artifacts:  arts,
+			})
+		}
+	}
+	if err := stepRows.Err(); err != nil {
+		return RunDetail{}, err
+	}
+
+	detail.Approvals, detail.PendingApproval, err = loadRunApprovals(ctx, tx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	detail.PendingPermissions, err = loadRunPendingPermissions(ctx, tx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	return detail, nil
+}
+
+func artifactSummaryFromMeta(m artifacts.Metadata) ArtifactSummary {
+	return ArtifactSummary{
+		RunID:     m.Key.RunID,
+		StepID:    m.Key.StepID,
+		AttemptID: m.Key.AttemptID,
+		Name:      m.Name,
+		Source:    string(m.Source),
+		Filename:  m.Filename,
+		Size:      m.Size,
+		SHA256:    hex.EncodeToString(m.SHA256[:]),
+	}
+}
+
+func loadRunApprovals(ctx context.Context, tx *sql.Tx, runID string) ([]ApprovalSummary, *ApprovalSummary, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT a.id, a.step_id, a.target, a.scope, a.expires_ms, a.decision, a.feedback, a.created_ms, coalesce(a.decided_ms,0),
+ a.decision='pending' AND a.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER) AND EXISTS (
+  SELECT 1 FROM active_gates g WHERE g.run_id=a.run_id AND g.step_id=a.step_id AND g.target=a.target AND g.last_sequence=a.sequence)
+FROM approvals a WHERE a.run_id=? ORDER BY a.rowid`, runID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+
+	all := []ApprovalSummary{}
+	var pending *ApprovalSummary
+	for rows.Next() {
+		var a ApprovalSummary
+		var scopeRaw []byte
+		var livePending bool
+		if err := rows.Scan(&a.ID, &a.StepID, &a.Target, &scopeRaw, &a.ExpiresMS, &a.Decision, &a.Feedback, &a.CreatedMS, &a.DecidedMS, &livePending); err != nil {
+			return nil, nil, err
+		}
+		digest := sha256.Sum256(scopeRaw)
+		a.EvidenceVersion = hex.EncodeToString(digest[:])
+		var scope GateScope
+		if json.Unmarshal(scopeRaw, &scope) == nil {
+			a.Action = scope.Action
+			if len(scope.Evidence) > 0 {
+				a.Evidence = make([]ArtifactSummary, 0, len(scope.Evidence))
+				for _, m := range scope.Evidence {
+					a.Evidence = append(a.Evidence, artifactSummaryFromMeta(m))
+				}
+			}
+		}
+		all = append(all, a)
+		if livePending {
+			copyApproval := a
+			pending = &copyApproval
+		}
+	}
+	return all, pending, rows.Err()
+}
+
+func loadRunPendingPermissions(ctx context.Context, tx *sql.Tx, runID string) ([]PermissionSummary, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT pr.id, pr.step_id, pr.attempt_id, pr.provider, pr.request_id, pr.expires_ms, pr.created_ms
+FROM permission_requests pr
+JOIN decision_runs dr ON dr.run_id=pr.run_id
+JOIN step_runs sr ON sr.run_id=dr.run_id AND sr.position=dr.next_step AND sr.step_id=pr.step_id
+JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=pr.attempt_id
+WHERE pr.run_id=? AND pr.decision='pending' AND pr.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
+ AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running'
+ AND sa.rowid=(SELECT max(rowid) FROM step_attempts WHERE run_id=dr.run_id AND step_id=sr.step_id)
+ORDER BY pr.created_ms, pr.id`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := []PermissionSummary{}
+	for rows.Next() {
+		var p PermissionSummary
+		if err := rows.Scan(&p.ID, &p.StepID, &p.AttemptID, &p.Provider, &p.RequestID, &p.ExpiresMS, &p.CreatedMS); err != nil {
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	return list, rows.Err()
+}

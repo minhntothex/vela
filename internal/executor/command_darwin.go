@@ -22,6 +22,7 @@ type Command struct {
 	AcceptedExitCodes []int
 	Timeout           time.Duration // Zero uses the caller's deadline.
 	Secrets           []string
+	OnOutput          func(stream string, chunk []byte)
 }
 
 type Output struct {
@@ -58,7 +59,8 @@ func RunCommand(ctx context.Context, attempt Attempt, command Command) CommandRe
 
 	cmd := exec.Command(command.Executable, command.Args...)
 	cmd.Dir = attempt.Workspace
-	var stdout, stderr capture
+	stdout := capture{stream: "stdout", onOutput: command.OnOutput}
+	stderr := capture{stream: "stderr", onOutput: command.OnOutput}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := process.Run(ctx, cmd)
 	out.Stdout = stdout.output(command.Secrets)
@@ -100,14 +102,20 @@ type capture struct {
 	mu        sync.Mutex // A failed cleanup can leave the copier active.
 	buf       bytes.Buffer
 	truncated bool
+	stream    string
+	onOutput  func(stream string, chunk []byte)
 }
 
 func (c *capture) Write(p []byte) (int, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	n := min(len(p), captureLimit-c.buf.Len())
 	c.buf.Write(p[:n])
 	c.truncated = c.truncated || n < len(p)
+	cb, stream := c.onOutput, c.stream
+	c.mu.Unlock()
+	if cb != nil && len(p) > 0 {
+		cb(stream, p)
+	}
 	return len(p), nil
 }
 

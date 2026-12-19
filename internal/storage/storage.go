@@ -10,13 +10,16 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 
 	_ "modernc.org/sqlite"
 )
 
 type Store struct {
-	db      *sql.DB
-	session string
+	db       *sql.DB
+	session  string
+	hookMu   sync.RWMutex
+	onEvents func([]RunEvent)
 }
 
 // Open creates the database if needed and applies pending migrations.
@@ -57,6 +60,26 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+// SetEventHook registers a callback invoked strictly after SQLite commits
+// durable run events. Pass nil to detach.
+func (s *Store) SetEventHook(fn func([]RunEvent)) {
+	s.hookMu.Lock()
+	s.onEvents = fn
+	s.hookMu.Unlock()
+}
+
+func (s *Store) emitEvents(events []RunEvent) {
+	if len(events) == 0 {
+		return
+	}
+	s.hookMu.RLock()
+	fn := s.onEvents
+	s.hookMu.RUnlock()
+	if fn != nil {
+		fn(events)
+	}
 }
 
 // Append only. The number of applied migrations is SQLite's user_version.
