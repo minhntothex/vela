@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/minhntothex/vela/frontend"
 	"github.com/minhntothex/vela/internal/app"
+	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/desktop"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -56,6 +59,45 @@ func confirmProbe(ctx context.Context, agent, path string) bool {
 	}
 }
 
+func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, start bool) bool {
+	title, action := "Show reviewed files?", "Show preview"
+	lines := []string{review.Workflow.Definition.Name, review.Workspace}
+	if start {
+		title, action = "Start this workflow?", "Start"
+		lines = append(lines, "Commands can change files. Agents may send prompts to their provider.")
+		for _, step := range preview.Steps {
+			argv, _ := json.Marshal(append([]string{step.Executable}, step.Args...))
+			lines = append(lines, step.ID+" · "+step.Policy+" "+string(argv))
+		}
+	} else {
+		for _, path := range review.Project.ContextFiles {
+			lines = append(lines, "Context · "+path)
+		}
+		for _, step := range review.Workflow.Definition.Steps {
+			if !step.Disabled && step.PromptFile != "" {
+				lines = append(lines, "Prompt · "+step.PromptFile)
+			}
+		}
+	}
+	message := strings.Join(lines, "\n")
+	if len(message) > 8192 {
+		return false
+	}
+	response := make(chan bool, 1)
+	dialog := application.Get().Dialog.Question().SetTitle(title).SetMessage(message)
+	dialog.AddButton(action).OnClick(func() { response <- true })
+	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault().OnClick(func() { response <- false })
+	dialog.Show()
+	select {
+	case ok := <-response:
+		return ok
+	case <-ctx.Done():
+		return false
+	case <-time.After(2 * time.Minute):
+		return false
+	}
+}
+
 func main() {
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -67,7 +109,14 @@ func main() {
 	}
 	defer db.Close()
 	management := app.New(db)
-	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)))
+	store, err := artifacts.Open(filepath.Join(base, "Vela"), 1<<20)
+	if err != nil {
+		log.Fatal("cannot open artifact store")
+	}
+	defer store.Close()
+	runs := app.NewRuns(management, store, confirmRun)
+	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs))
+	host.OnShutdown(func() { app.ShutdownRuns(runs) })
 	host.Window.NewWithOptions(windowOptions())
 	if err := host.Run(); err != nil {
 		log.Fatal(err)

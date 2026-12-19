@@ -43,6 +43,19 @@ func (s *Store) PrepareStart(ctx context.Context, id string) (func() (RunSnapsho
 			return RunSnapshot{}, err
 		}
 		defer tx.Rollback()
+		// Only fresh UI claims depend on selection. This read and the insert
+		// share one transaction after the potentially slow workspace scan.
+		if snap.Frozen.UIStart {
+			var selected bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM run_snapshots r JOIN settings s ON s.id=1 AND s.active_project=r.project_id
+ WHERE r.run_id=?)`, id).Scan(&selected); err != nil {
+				return RunSnapshot{}, err
+			}
+			if !selected {
+				return RunSnapshot{}, ErrStale
+			}
+		}
 		if err = s.insertRun(ctx, tx, snap, fp, Running); err != nil {
 			return RunSnapshot{}, err
 		}

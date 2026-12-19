@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -27,8 +28,11 @@ type Scheduler struct {
 	AllowSkip    func(runID, stepID string) bool
 	// Revalidate must verify every enabled approval protecting targetID.
 	Revalidate func(ctx context.Context, runID, targetID string) error
-	// RevalidateWorkspace checks caller-owned workspace leases and project policy on resume.
+	// RevalidateWorkspace checks leases on resume and before each UI-launched attempt.
 	RevalidateWorkspace func(ctx context.Context, runID, workspace string) error
+	// ReviewedExecutable verifies the previewed binary for a UI launch.
+	// Agent transports already hold this path. Commands must use it directly.
+	ReviewedExecutable func(stepID string) (string, error)
 	// CheckSurvivors must establish that no previous worker or owned process remains after reopen.
 	CheckSurvivors func(context.Context, string, string) error
 	// Repeatable is independent of the workflow max_attempts budget.
@@ -118,6 +122,10 @@ func (s *Scheduler) scanContext(ctx context.Context) (context.Context, context.C
 func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out Execution, start int, prepared *workflow.ResolvedStep) (Execution, error) {
 	d := snap.Version.Definition
 	resolver := s.resolver(out)
+	if snap.Frozen.Managed || len(resolver.ContextFiles) > 0 && !s.Snapshots.AllowsLiveContext(ctx, snap.Version.ID) {
+		resolver.ContextFiles = nil
+		prepared = nil
+	}
 	for i := start; i < len(d.Steps); i++ {
 		step := d.Steps[i]
 		record := &out.Steps[i]
@@ -186,6 +194,27 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		}
 		if err := ctx.Err(); err != nil {
 			return out.finishPending(ctx, s.Snapshots, record, errorStatus(err), err)
+		}
+		if snap.Frozen.UIStart {
+			if s.RevalidateWorkspace == nil {
+				return out.finishPending(ctx, s.Snapshots, record, Failed, workspace.ErrUnverified)
+			}
+			if err := s.RevalidateWorkspace(ctx, out.ID, snap.Frozen.Workspace); err != nil {
+				return out.finishPending(ctx, s.Snapshots, record, errorStatus(err), err)
+			}
+			if s.ReviewedExecutable == nil {
+				return out.finishPending(ctx, s.Snapshots, record, Failed, errors.New("missing executable review"))
+			}
+			path, err := s.ReviewedExecutable(step.ID)
+			if err != nil || !filepath.IsAbs(path) {
+				return out.finishPending(ctx, s.Snapshots, record, Failed, errors.New("reviewed executable unavailable or changed"))
+			}
+			if step.Type == workflow.Command {
+				step.Executable = path
+			}
+		}
+		if step.Timeout == 0 {
+			step.Timeout = snap.Frozen.DefaultTimeout
 		}
 		beginCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		err = s.Snapshots.BeginAttempt(beginCtx, key)

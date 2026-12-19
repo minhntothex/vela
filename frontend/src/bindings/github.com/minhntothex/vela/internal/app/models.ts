@@ -36,6 +36,41 @@ export interface Review {
     "trusted": boolean;
 }
 
+export interface RunPreview {
+    "token": string;
+    "workspace": string;
+    "steps": StepPreview[] | null;
+}
+
+/**
+ * RunRequest refers only to a reviewed catalog version. It cannot supply
+ * executable paths, arguments, file selectors or a workspace.
+ */
+export interface RunRequest {
+    "projectId": string;
+    "workflowId": string;
+    "versionId": string;
+    "digest": string;
+    "inputs": { [_ in string]?: string } | null;
+}
+
+export interface RunResult {
+    "id": string;
+    "status": string;
+    "step": string;
+    "cleanupUncertain": boolean;
+}
+
+export interface StepPreview {
+    "id": string;
+    "executable": string;
+    "profile": string;
+    "policy": string;
+    "prompt": string;
+    "args": string[] | null;
+    "pending": string[] | null;
+}
+
 export interface Workflow {
     "id": string;
     "versionId": string;
