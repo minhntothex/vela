@@ -725,7 +725,7 @@ export function LiveMonitor({
           <p>{activeAttempt.reason}</p>
         </div>}
 
-        {activeAttempt?.uncertain && <div className="em-inline-note" role="status">
+        {activeAttempt?.uncertain && activeAttempt.status !== Status.Running && <div className="em-inline-note" role="status">
           Outcome uncertainty was flagged for this attempt. Review persisted state before repeating external actions.
         </div>}
 

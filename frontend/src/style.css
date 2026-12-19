@@ -3,6 +3,8 @@
   color-scheme: light;
 }
 * { box-sizing: border-box }
+html, body, #root { height: 100%; overflow: hidden }
+body { overscroll-behavior: none }
 body, h1, h2, h3, ol, ul, pre, dl, dd { margin: 0 }
 [hidden] { display: none !important }
 main {
@@ -20,7 +22,8 @@ main {
   --positive: light-dark(#11705a, #68d5b6);
   --warning: light-dark(#92580b, #edbd6a);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
-  height: 100vh;
+  height: 100%;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 204px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
@@ -53,7 +56,7 @@ small, .number { font-size: 12px; font-weight: 400; color: var(--muted) }
 strong, h2, h3 { font-weight: 600 }
 h2 { font-size: 18px; letter-spacing: -.35px }
 h3 { font-size: 15px }
-.scroll { overflow: auto; min-height: 0; scrollbar-width: thin }
+.scroll { overflow: auto; min-height: 0; scrollbar-width: thin; overscroll-behavior: contain }
 .icon { width: 32px; height: 32px }
 aside {
   background: var(--rail);
@@ -62,6 +65,7 @@ aside {
   flex-direction: column;
   padding: 0 12px 14px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .brand, header, footer, .label-line, .row, .rows li, .agent-name, .step-heading, .list-heading, .output-meta, .filters, .filters label {
   display: flex;
@@ -110,6 +114,7 @@ footer {
 [role=status]::before, .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
 .connected::before { background: var(--positive) }
 .workspace, .inspector, .step-list, .output { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.workspace { overflow: hidden }
 header { padding: 0 24px; border-bottom: 1px solid var(--border); color: var(--muted) }
 header h2 { margin-right: auto; color: var(--ink) }
 .crumb, .link { padding: 6px 4px; font-size: 13px }

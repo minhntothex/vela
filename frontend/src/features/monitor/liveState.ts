@@ -114,11 +114,11 @@ export function formatElapsed(startedAt?: string, finishedAt?: string, nowMs = D
 
 export function formatTimestamp(timestamp: string): string {
   if (!timestamp) return ''
-  const t = timestamp.indexOf('T')
-  if (t >= 0) {
-    const rest = timestamp.slice(t + 1)
-    const match = rest.match(/^(\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?/)
-    if (match) return match[2] ? `${match[1]}.${match[2].padEnd(3, '0')}` : match[1]
+  const parsed = new Date(timestamp)
+  if (!Number.isNaN(parsed.getTime())) {
+    const pad2 = (n: number) => String(n).padStart(2, '0')
+    const pad3 = (n: number) => String(n).padStart(3, '0')
+    return `${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}:${pad2(parsed.getSeconds())}.${pad3(parsed.getMilliseconds())}`
   }
   return timestamp.slice(0, 12)
 }

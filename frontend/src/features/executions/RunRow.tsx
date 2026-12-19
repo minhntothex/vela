@@ -1,4 +1,5 @@
-import type { RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { useEffect, useState } from 'react'
+import { Status, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
 import { decisionLabel, formatDuration, formatWhen, shortRunId, statusClass, statusLabel } from './runFormat'
 import './executions.css'
@@ -14,10 +15,20 @@ export function RunList({
   label?: string
   onOpenRun: (runId: string) => void
 }) {
+  const hasRunning = items.some(run => run.status === Status.Running)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!hasRunning) return
+    setNowMs(Date.now())
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [hasRunning])
+
   return <ul className="rows run-list" aria-label={label}>
     {items.map(run => {
       const decision = decisionLabel(run)
-      const duration = formatDuration(run.startedAt, run.updatedAt)
+      const duration = formatDuration(run.startedAt, run.updatedAt, run.status, nowMs)
       const when = formatWhen(run.startedAt)
       const subtitle = [
         run.projectName || 'Workspace',

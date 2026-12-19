@@ -65,11 +65,18 @@ export function formatWhen(iso: string): string {
   return new Date(parsed).toLocaleDateString()
 }
 
-export function formatDuration(startedAt: string, updatedAt: string): string {
+export function formatDuration(
+  startedAt: string,
+  updatedAt: string,
+  status?: Status | string,
+  nowMs = Date.now(),
+): string {
   const start = Date.parse(startedAt)
-  const end = Date.parse(updatedAt)
-  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return ''
-  const sec = Math.floor((end - start) / 1000)
+  if (Number.isNaN(start)) return ''
+  const running = status === Status.Running
+  const end = running ? nowMs : Date.parse(updatedAt)
+  if (Number.isNaN(end) || (!running && end < start)) return ''
+  const sec = Math.max(0, Math.floor((end - start) / 1000))
   if (sec < 60) return `${sec}s`
   const min = Math.floor(sec / 60)
   const rem = sec % 60
