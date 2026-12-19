@@ -1,0 +1,237 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
+import { Icon } from '../../components/Icon'
+import { formatBytes, formatTimestamp } from './liveState'
+
+const rowHeight = 24
+const overscan = 6
+
+export interface LiveLogProps {
+  entries: LogEntry[]
+  loading: boolean
+  loadingOlder: boolean
+  hasOlder: boolean
+  truncated?: boolean
+  error?: string
+  query: string
+  stream: string
+  onQueryChange: (value: string) => void
+  onStreamChange: (value: string) => void
+  onLoadOlder: () => void
+  onExport: (format: 'text' | 'jsonl') => Promise<FileSaveResult | null>
+  prependedCount: number
+  prependedVersion: number
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Fall through.
+  }
+  return false
+}
+
+export function LiveLog({
+  entries,
+  loading,
+  loadingOlder,
+  hasOlder,
+  truncated,
+  error,
+  query,
+  stream,
+  onQueryChange,
+  onStreamChange,
+  onLoadOlder,
+  onExport,
+  prependedCount,
+  prependedVersion,
+}: LiveLogProps) {
+  const viewport = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(288)
+  const [top, setTop] = useState(0)
+  const [follow, setFollow] = useState(true)
+  const [copied, setCopied] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [savedExport, setSavedExport] = useState<FileSaveResult | null>(null)
+  const [exportError, setExportError] = useState('')
+  const lastPrependedVersion = useRef(prependedVersion)
+
+  useEffect(() => {
+    setSavedExport(null)
+    setExportError('')
+  }, [query, stream])
+
+  const count = entries.length
+  const bottom = Math.max(0, count * rowHeight - height)
+  const offset = follow ? bottom : Math.min(top, bottom)
+  const first = Math.floor(offset / rowHeight)
+  const last = Math.min(count, Math.ceil((offset + height) / rowHeight))
+  const start = Math.max(0, first - overscan)
+  const end = Math.min(count, last + overscan)
+
+  useLayoutEffect(() => {
+    const el = viewport.current
+    if (!el) return
+    function measure() {
+      if (el && el.clientHeight) setHeight(el.clientHeight)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Preserve viewport position when older lines are prepended above the current scroll offset.
+  useLayoutEffect(() => {
+    if (prependedVersion === lastPrependedVersion.current) return
+    lastPrependedVersion.current = prependedVersion
+    if (prependedCount <= 0 || follow) return
+    const shifted = Math.min(bottom, top + prependedCount * rowHeight)
+    if (viewport.current) viewport.current.scrollTop = shifted
+    setTop(shifted)
+  }, [bottom, follow, prependedCount, prependedVersion, top])
+
+  useLayoutEffect(() => {
+    const el = viewport.current
+    if (!el) return
+    if (follow || el.scrollTop > bottom) el.scrollTop = offset
+  }, [bottom, follow, offset])
+
+  function move(value: number) {
+    const next = Math.max(0, Math.min(bottom, value))
+    if (viewport.current) viewport.current.scrollTop = next
+    setTop(next)
+    setFollow(next >= bottom - 1)
+  }
+
+  async function handleCopy() {
+    const text = entries.map(item => `${formatTimestamp(item.timestamp)} [${item.stream}] ${item.text}`).join('\n')
+    const ok = await copyText(text)
+    if (ok) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    }
+  }
+
+  async function handleExport(format: 'text' | 'jsonl') {
+    setExporting(true)
+    setExportError('')
+    setSavedExport(null)
+    try {
+      const result = await onExport(format)
+      if (!result) return
+      if (result.cancelled) {
+        setSavedExport(result)
+      } else if (result.saved) {
+        setSavedExport(result)
+      }
+    } catch {
+      setExportError('Unable to save exported logs.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  return <div className="em-log">
+    <div className="em-toolbar em-log-controls">
+      <label className="em-search">
+        <Icon name="search" size={14} />
+        <input
+          type="search"
+          aria-label="Search logs"
+          placeholder="Search log lines"
+          value={query}
+          onChange={e => onQueryChange(e.target.value)}
+        />
+      </label>
+      <select
+        aria-label="Filter stream"
+        value={stream}
+        onChange={e => onStreamChange(e.target.value)}
+      >
+        <option value="">All streams</option>
+        <option value="stdout">stdout</option>
+        <option value="stderr">stderr</option>
+        <option value="system">system</option>
+      </select>
+      <small>
+        {count
+          ? `${(first + 1).toLocaleString('en-US')}–${last.toLocaleString('en-US')} of ${count.toLocaleString('en-US')}`
+          : loading ? 'Loading…' : '0 of 0'}
+      </small>
+      {hasOlder && <button type="button" disabled={loadingOlder} onClick={onLoadOlder}>
+        {loadingOlder ? 'Loading older…' : 'Load older'}
+      </button>}
+      <button type="button" disabled={!count} onClick={handleCopy}>
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+      <button type="button" disabled={exporting} onClick={() => handleExport('text')}>
+        {exporting ? 'Exporting…' : 'Export'}
+      </button>
+      <button type="button" aria-pressed={follow} onClick={() => {
+        if (follow) {
+          setTop(offset)
+          setFollow(false)
+        } else move(bottom)
+      }}><Icon name="down" size={14} />Follow tail</button>
+    </div>
+
+    {error && <div className="em-inline-error" role="alert">{error}</div>}
+    {exportError && <div className="em-inline-error" role="alert">{exportError}</div>}
+    {truncated && <div className="em-inline-note" role="status">
+      Scan limit reached for this page. Use Load older to search earlier log records.
+    </div>}
+
+    {savedExport && <div className="em-export-bar" role="status">
+      <span>
+        {savedExport.cancelled
+          ? 'Log export cancelled.'
+          : `Saved ${savedExport.filename} (${(savedExport.lineCount ?? 0).toLocaleString('en-US')} lines · ${formatBytes(savedExport.bytes)}${savedExport.truncated ? ' · truncated to size limit' : ''})`}
+      </span>
+      {savedExport.saved && savedExport.path && <small>{savedExport.path}</small>}
+      <button type="button" onClick={() => setSavedExport(null)}>Dismiss</button>
+    </div>}
+
+    <div className="em-viewport" role="region" ref={viewport} tabIndex={0}
+      aria-label="Attempt logs" onScroll={event => {
+        const value = Math.max(0, Math.min(bottom, event.currentTarget.scrollTop))
+        if (value === offset) return
+        setTop(value)
+        setFollow(value >= bottom - 1)
+      }} onKeyDown={event => {
+        const keys = new Map([
+          ['Home', 0], ['End', bottom], ['PageUp', offset - height], ['PageDown', offset + height],
+          ['ArrowUp', offset - rowHeight], ['ArrowDown', offset + rowHeight],
+        ])
+        const next = keys.get(event.key)
+        if (next === undefined || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return
+        event.preventDefault()
+        move(next)
+      }}>
+      {count ? <div role="list" aria-label="Log lines" style={{ height: count * rowHeight }}>
+        <div className="em-slice" style={{ transform: 'translateY(' + start * rowHeight + 'px)' }}>
+          {Array.from({ length: end - start }, (_, i) => {
+            const index = start + i
+            const row = entries[index]
+            return <div key={row.offset} className="em-line" role="listitem" style={{ height: rowHeight }}
+              aria-posinset={index + 1} aria-setsize={count} data-stream={row.stream}>
+              <span>{row.seq || index + 1}</span>
+              <time>{formatTimestamp(row.timestamp)}</time>
+              <b>{row.stream}</b>
+              {row.text}
+            </div>
+          })}
+        </div>
+      </div> : <p className="em-log-empty">
+        {loading ? 'Loading attempt logs…' : (query.trim() || stream ? 'No matching log lines.' : 'No log lines yet.')}
+      </p>}
+    </div>
+  </div>
+}

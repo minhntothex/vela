@@ -22,6 +22,20 @@ import * as storage$0 from "../storage/models.js";
 import * as $models from "./models.js";
 
 /**
+ * ExportAttemptLogs returns a bounded, redacted log export for a persisted attempt.
+ */
+export function ExportAttemptLogs(req: $models.LogExportRequest): $CancellablePromise<$models.LogExport> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.ExportAttemptLogs", req);
+}
+
+/**
+ * GetResolvedStepInputs returns redacted frozen run inputs and resolved step templates.
+ */
+export function GetResolvedStepInputs(runID: string, stepID: string): $CancellablePromise<$models.ResolvedStepInputs> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.GetResolvedStepInputs", runID, stepID);
+}
+
+/**
  * GetRunSnapshot returns a consistent transactional snapshot of one run at LastSequence.
  */
 export function GetRunSnapshot(runID: string): $CancellablePromise<storage$0.RunDetail> {
@@ -36,6 +50,13 @@ export function ListRuns(filter: storage$0.HistoryFilter): $CancellablePromise<s
 }
 
 /**
+ * PreviewArtifact loads, verifies, redacts, and bounds one persisted artifact for display.
+ */
+export function PreviewArtifact(req: $models.ArtifactPreviewRequest): $CancellablePromise<$models.ArtifactPreview> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.PreviewArtifact", req);
+}
+
+/**
  * ReadAttemptLogs returns a bounded page of redacted log entries for a persisted attempt.
  */
 export function ReadAttemptLogs(req: $models.LogReadRequest): $CancellablePromise<artifacts$0.LogPage> {
@@ -47,4 +68,18 @@ export function ReadAttemptLogs(req: $models.LogReadRequest): $CancellablePromis
  */
 export function ReplayRunEvents(runID: string, afterSequence: number, limit: number): $CancellablePromise<$models.ReplayPage> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.ReplayRunEvents", runID, afterSequence, limit);
+}
+
+/**
+ * SaveArtifact verifies, redacts, and writes one UTF-8 artifact through the native save dialog.
+ */
+export function SaveArtifact(req: $models.ArtifactPreviewRequest): $CancellablePromise<$models.FileSaveResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.SaveArtifact", req);
+}
+
+/**
+ * SaveAttemptLogs exports redacted attempt logs through the native save dialog.
+ */
+export function SaveAttemptLogs(req: $models.LogExportRequest): $CancellablePromise<$models.FileSaveResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.SaveAttemptLogs", req);
 }

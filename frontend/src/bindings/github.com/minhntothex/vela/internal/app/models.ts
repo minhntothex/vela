@@ -10,6 +10,36 @@ import * as storage$0 from "../storage/models.js";
 // @ts-ignore: Unused imports
 import * as workflow$0 from "../workflow/models.js";
 
+/**
+ * ArtifactPreview is a verified, redacted, bounded preview of one artifact.
+ */
+export interface ArtifactPreview {
+    "runId": string;
+    "stepId": string;
+    "attemptId": string;
+    "name": string;
+    "source": string;
+    "filename": string;
+    "format": string;
+    "size": number;
+    "sha256": string;
+    "content": string;
+    "truncated"?: boolean;
+    "binary"?: boolean;
+    "path"?: string;
+}
+
+/**
+ * ArtifactPreviewRequest identifies a persisted artifact for safe preview.
+ */
+export interface ArtifactPreviewRequest {
+    "runId": string;
+    "stepId": string;
+    "attemptId": string;
+    "name": string;
+    "maxBytes": number;
+}
+
 export interface CleanupPreview {
     "token": string;
     "retentionDays": number;
@@ -24,6 +54,47 @@ export interface Detection {
     "interrupt": string;
     "permissions": string;
     "questions": string;
+}
+
+/**
+ * FileSaveResult reports the outcome of a native save-file export.
+ */
+export interface FileSaveResult {
+    "saved": boolean;
+    "cancelled"?: boolean;
+    "path"?: string;
+    "filename": string;
+    "lineCount"?: number;
+    "bytes": number;
+    "truncated"?: boolean;
+}
+
+/**
+ * LogExport holds the bounded, redacted text or JSONL export for one attempt.
+ */
+export interface LogExport {
+    "runId": string;
+    "stepId": string;
+    "attemptId": string;
+    "filename": string;
+    "format": string;
+    "content": string;
+    "lineCount": number;
+    "bytes": number;
+    "truncated"?: boolean;
+}
+
+/**
+ * LogExportRequest bounds a redacted attempt log export.
+ */
+export interface LogExportRequest {
+    "runId": string;
+    "stepId": string;
+    "attemptId": string;
+    "stream": string;
+    "query": string;
+    "format": string;
+    "maxBytes": number;
 }
 
 /**
@@ -49,6 +120,21 @@ export interface ReplayPage {
     "events": events$0.RunEvent[] | null;
     "lastSequence": number;
     "hasMore": boolean;
+}
+
+/**
+ * ResolvedStepInputs exposes redacted frozen inputs and step template resolution.
+ */
+export interface ResolvedStepInputs {
+    "runId": string;
+    "stepId": string;
+    "kind": string;
+    "inputs": { [_ in string]?: string } | null;
+    "executable"?: string;
+    "args"?: string[] | null;
+    "prompt"?: string;
+    "pending"?: string[] | null;
+    "feedback"?: string;
 }
 
 /**

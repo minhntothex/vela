@@ -79,6 +79,12 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     if (!id) return
     setSelectedRunId(id)
     setScreen('Executions')
+    if (typeof window !== 'undefined') {
+      const nextHash = '#/runs/' + encodeURIComponent(id)
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash)
+      }
+    }
   }, [])
 
   const closeRun = useCallback(() => {
