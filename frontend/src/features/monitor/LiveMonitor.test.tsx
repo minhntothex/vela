@@ -1044,3 +1044,24 @@ test('hides outcome uncertainty notice while an attempt is running and shows it 
   fireEvent.click(attemptButtons[0])
   screen.getByText(/Outcome uncertainty was flagged for this attempt/)
 })
+
+test('refreshes when the post-gate notification repeats an already applied sequence', async () => {
+  const gateless = makeRunDetail({ status: Status.AwaitingApproval, lastSequence: 8 })
+  api.GetRunSnapshot.mockResolvedValue(gateless)
+  api.ReplayRunEvents.mockResolvedValue({ runId: 'run-live', events: [], lastSequence: 8, hasMore: false } satisfies ReplayPage)
+  api.ReadAttemptLogs.mockResolvedValue({
+    entries: [], startOffset: 0, endOffset: 0, nextCursor: 0, totalBytes: 0, hasOlder: false, hasMore: false,
+  } satisfies LogPage)
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByRole('heading', { level: 3, name: 'implement' })
+  const before = api.GetRunSnapshot.mock.calls.length
+
+  await act(async () => {
+    emitBatch({ runId: 'run-live', lastSequence: 8, events: [
+      { runId: 'run-live', sequence: 8, status: Status.AwaitingApproval, recordedAt: '2026-01-01T10:01:30Z' },
+    ] })
+  })
+
+  await waitFor(() => expect(api.GetRunSnapshot.mock.calls.length).toBeGreaterThan(before))
+})

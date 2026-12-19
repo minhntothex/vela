@@ -282,6 +282,9 @@ export function LiveMonitor({
         if (res.shouldRefreshSnapshot) shouldRefresh = true
       }
 
+      // The backend publishes this after storing the gate; replay may already have applied its sequence.
+      if (incomingEvents.some(ev => ev.status === Status.AwaitingApproval)) shouldRefresh = true
+
       if (!needsReplay && (batch.lastSequence ?? 0) > detailRef.current.lastSequence) {
         needsReplay = true
       }
