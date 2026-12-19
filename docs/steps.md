@@ -72,14 +72,16 @@ M4 passed locally on macOS at `1fc9d20`. Run `GOPROXY=off go test -race -p 1 -co
 | M5.2 | X2 | — | Build the six-screen navigation shell and editor layout with test data. Verify keyboard navigation, theme changes, and panel resizing. | Accepted · macOS · `c69b9e9` |
 | M5.3 | X1 | M5.1, M5.2 | Wire project selection, agent profiles, capability display, settings, and storage cleanup. Reopen the app and verify persisted values and safe defaults. | Accepted · macOS · `70020e9` |
 | M5.4 | X2 | M5.1, M5.2 | Implement workflow CRUD, import, export, step editing, and drag and drop. Reordering a dependency must produce an actionable validation error. | Accepted · macOS · `7e425e2` |
-| M5.5 | X2 | M5.3, M5.4 | Connect prompt preview, context, required inputs, and run dialog. Build the sample in the UI, round-trip it, and start it against fake CLIs. | Active · macOS |
+| M5.5 | X2 | M5.3, M5.4 | Connect prompt preview, context, required inputs, and run dialog. Build the sample in the UI, round-trip it, and start it against fake CLIs. | Accepted · macOS · `c6de3f9` |
+
+The native macOS WebView test created the six-step sample, caught a dependency reorder, and matched the exported YAML before and after import. With fixture CLIs, the plan reached implementation unchanged and test evidence reached review. Execution stopped at approval without dispatching the summary. The test used an injected confirmation callback. Native confirmation dialogs and live providers remain unverified in this flow.
 
 ## M6 · Execution experience
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M6.1 | X1 | — | Expose snapshots, ordered replay, batched events, paginated history, and bounded log reads. Test a slow consumer and reconnect during a write. | Planned |
-| M6.2 | X2 | — | Build the execution monitor with fixtures. Verify step progress, attempt selection, errors, and virtualized scrolling across 100,000 log lines. | Planned |
+| M6.1 | X1 | — | Expose snapshots, ordered replay, batched events, paginated history, and bounded log reads. Test a slow consumer and reconnect during a write. | Active · macOS |
+| M6.2 | X2 | — | Build the execution monitor with fixtures. Verify step progress, attempt selection, errors, and virtualized scrolling across 100,000 log lines. | Active · macOS |
 | M6.3 | X1 | M6.1 | Connect overview, history filters, notifications, and links to specific runs. Verify paginated search and navigation to a pending decision. | Planned |
 | M6.4 | X2 | M6.1, M6.2 | Wire the live monitor, log search and export, resolved inputs, and safe artifact previews. Reload during execution without duplicate rows or lost selection. | Planned |
 | M6.5 | X2 | M6.3, M6.4 | Connect execution controls, approvals, and supported tool interactions. Exercise a failure, feedback, linked rerun, and approval through the desktop UI. | Planned |
