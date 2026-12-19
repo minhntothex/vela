@@ -85,6 +85,8 @@ The native macOS WebView test created the six-step sample, caught a dependency r
 | M6.3 | X1 | M6.1 | Connect overview, history filters, notifications, and links to specific runs. Verify paginated search and navigation to a pending decision. | Accepted · macOS · `0ee9821` |
 | M6.4 | X2 | M6.1, M6.2 | Wire the live monitor, log search and export, resolved inputs, and safe artifact previews. Reload during execution without duplicate rows or lost selection. | Accepted · macOS · `087fe12` |
 | M6.5 | X2 | M6.3, M6.4 | Connect execution controls, approvals, and supported tool interactions. Exercise a failure, feedback, linked rerun, and approval through the desktop UI. | Accepted · macOS · `7bbbbcd` |
+| M6.6 | X1 | M6.5 | Fix native-run defects in starting and control: a first run returns once dispatched and opens in the monitor instead of holding a modal dialog; refused starts and controls name the reason, including a changed workspace or a repository without commits. | Active |
+| M6.7 | X2 | M6.5 | Fix native-run defects in the monitor: the window never scrolls as a whole, panels keep their height beside the decision panel, times are local, running rows show elapsed time, and a running attempt carries no uncertainty warning. | Active |
 
 M6.4 and M6.5 were verified with Go and jsdom tests only. The M6 exit check has not run: reload, the save dialog, native confirmations, and the failure, linked rerun, and approval flow remain unverified in the native app.
 
