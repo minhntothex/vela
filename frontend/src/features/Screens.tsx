@@ -1,12 +1,16 @@
-import { useState } from 'react'
 import { Icon } from '../components/Icon'
-import { Projects, Profiles, Preferences, RecentProjects } from './Management'
-import { runs } from './sample'
+import { Projects, Profiles, Preferences } from './Management'
+import { Overview } from './overview/Overview'
+import { History } from './executions/History'
 
 export const screens = ['Overview', 'Projects', 'Workflows', 'Executions', 'Agents', 'Settings'] as const
 export type Screen = typeof screens[number]
 export const themes = ['Light', 'Dark', 'System'] as const
 export type Theme = typeof themes[number]
+
+export interface HistoryPreset {
+  pendingOnly?: boolean
+}
 
 export function Appearance({ theme, choose }: { theme: Theme; choose: (theme: Theme) => void }) {
   const icons = { Light: 'sun', Dark: 'moon', System: 'monitor' } as const
@@ -16,58 +20,28 @@ export function Appearance({ theme, choose }: { theme: Theme; choose: (theme: Th
   </div>
 }
 
-function RunList({ items }: { items: typeof runs }) {
-  return <ul className="rows" aria-label="Runs">
-    {items.map(run => <li key={run.id}>
-      <span className="run-id">#{run.id}</span>
-      <div><strong>{run.workflow}</strong><small>{run.project} · {run.when}</small></div>
-      <small>{run.duration}</small><span className={'state ' + run.status.split(' ')[0]}>{run.status}</span>
-    </li>)}
-    {!items.length && <li>No matching executions.</li>}
-  </ul>
-}
-
-function Executions() {
-  const [query, setQuery] = useState('')
-  const [status, setStatus] = useState('')
-  return <>
-    <div className="filters">
-      <label><Icon name="search" /><input aria-label="Search executions" type="search"
-        placeholder="Search project or workflow" value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <select aria-label="Filter by status" value={status} onChange={e => setStatus(e.target.value)}>
-        <option value="">All statuses</option>
-        {Array.from(new Set(runs.map(run => run.status))).map(name => <option key={name}>{name}</option>)}
-      </select>
-    </div>
-    <RunList items={runs.filter(run => (!status || run.status === status) &&
-      [run.project, run.workflow, '#' + run.id].some(field => field.toLowerCase().includes(query.trim().toLowerCase())))} />
-  </>
-}
-
 interface ScreensProps {
   screen: Screen
   navigate: (screen: Screen) => void
+  openRun: (runId: string) => void
+  openHistory: (preset?: HistoryPreset) => void
+  historyPreset?: HistoryPreset
   theme: Theme
   choose: (theme: Theme) => void
 }
 
-export function Screens({ screen, navigate, theme, choose }: ScreensProps) {
+export function Screens({ screen, navigate, openRun, openHistory, historyPreset, theme, choose }: ScreensProps) {
   switch (screen) {
     case 'Overview':
-      return <>
-        <div className="label-line"><h3>Active runs</h3><button className="link" onClick={() => navigate('Executions')}>All executions <Icon name="right" size={14}/></button></div>
-        <RunList items={runs.filter(run => ['Running', 'Awaiting approval'].includes(run.status))} />
-        <h3>Recent failures</h3><RunList items={runs.filter(run => run.status === 'Failed')} />
-        <h3>Recent projects</h3>
-        <RecentProjects open={() => navigate('Projects')} />
-      </>
+      return <Overview
+        openRun={openRun}
+        openExecutions={openHistory}
+        openProjects={() => navigate('Projects')}
+      />
     case 'Projects': return <Projects />
-    case 'Workflows':
-      return <><h3>Workflow library</h3>
-        <button className="row" onClick={() => navigate('Workflows')}><Icon name="Workflows" />
-          <strong>{runs[0].workflow}</strong><small>6 steps</small><Icon name="right" /></button>
-        <h3>Recent runs</h3><RunList items={runs.filter(run => run.workflow === runs[0].workflow)} /></>
-    case 'Executions': return <Executions />
+    case 'Workflows': return null
+    case 'Executions':
+      return <History openRun={openRun} initialPendingOnly={Boolean(historyPreset?.pendingOnly)} />
     case 'Agents': return <Profiles />
     case 'Settings':
       return <>

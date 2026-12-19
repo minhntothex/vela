@@ -1,0 +1,150 @@
+.run-list .run-item {
+  padding: 0;
+}
+
+.run-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 8px;
+  text-align: left;
+  color: var(--ink);
+  border-radius: 6px;
+}
+
+.run-main {
+  flex: 1;
+  min-width: 180px;
+}
+
+.run-main strong {
+  display: block;
+}
+
+.run-main small {
+  display: block;
+  margin-top: 2px;
+}
+
+.run-empty {
+  color: var(--muted);
+}
+
+.decision-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border));
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.run-duration {
+  font: 12px var(--mono);
+  min-width: 52px;
+  text-align: right;
+}
+
+.Paused { color: var(--warning) }
+.Cancelled, .Pending { color: var(--muted) }
+.Interrupted { color: light-dark(#b72f48, #ff8a9e) }
+
+.history-filters {
+  gap: 10px;
+}
+
+.history-filters .toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 4px 2px;
+  color: var(--ink);
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+
+.history-filters .toggle input {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid var(--border);
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pagination button {
+  border: 1px solid var(--border);
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.pagination button:disabled {
+  color: var(--muted);
+  opacity: .55;
+}
+
+.toast-stack {
+  position: fixed;
+  right: 18px;
+  bottom: 42px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 36px));
+}
+
+.toast {
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 22px #0f122224;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.toast.awaiting_approval { border-left-color: var(--warning) }
+.toast.failed { border-left-color: light-dark(#b72f48, #ff8a9e) }
+.toast.completed { border-left-color: var(--positive) }
+
+.toast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.toast-body {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
