@@ -115,8 +115,19 @@ func main() {
 	}
 	defer store.Close()
 	runs := app.NewRuns(management, store, confirmRun)
-	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs))
-	host.OnShutdown(func() { app.ShutdownRuns(runs) })
+	executions := app.NewExecutions(management, store, nil)
+	app.AttachExecutionHub(runs, executions)
+	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
+	eventsSub := app.SubscribeAllRuns(executions)
+	go func() {
+		for batch := range eventsSub.C() {
+			host.Event.Emit("vela:execution:batch", batch)
+		}
+	}()
+	host.OnShutdown(func() {
+		app.ShutdownRuns(runs)
+		app.ShutdownExecutions(executions)
+	})
 	host.Window.NewWithOptions(windowOptions())
 	if err := host.Run(); err != nil {
 		log.Fatal(err)
