@@ -2,6 +2,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as events$0 from "../events/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as storage$0 from "../storage/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -21,6 +24,31 @@ export interface Detection {
     "interrupt": string;
     "permissions": string;
     "questions": string;
+}
+
+/**
+ * LogReadRequest bounds one forward, backward, or filtered attempt log read.
+ */
+export interface LogReadRequest {
+    "runId": string;
+    "stepId": string;
+    "attemptId": string;
+    "cursor": number;
+    "limit": number;
+    "maxBytes": number;
+    "backward": boolean;
+    "stream": string;
+    "query": string;
+}
+
+/**
+ * ReplayPage holds a bounded, strictly ordered slice of durable run events.
+ */
+export interface ReplayPage {
+    "runId": string;
+    "events": events$0.RunEvent[] | null;
+    "lastSequence": number;
+    "hasMore": boolean;
 }
 
 /**
