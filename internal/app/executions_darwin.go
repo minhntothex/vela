@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/events"
@@ -15,9 +16,11 @@ import (
 // Executions exposes consistent run snapshots, ordered replay, paginated history,
 // and bounded attempt log reads without requiring a WebView.
 type Executions struct {
-	m     *Management
-	store *artifacts.Store
-	hub   *events.Hub
+	m        *Management
+	store    *artifacts.Store
+	hub      *events.Hub
+	mu       sync.RWMutex
+	saveFile SaveFileFunc
 }
 
 // ReplayPage holds a bounded, strictly ordered slice of durable run events.

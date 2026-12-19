@@ -99,6 +99,13 @@ func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, 
 	}
 }
 
+func saveFileDialog(_ context.Context, filename string) (string, error) {
+	return application.Get().Dialog.SaveFile().
+		SetFilename(filename).
+		CanCreateDirectories(true).
+		PromptForSingleSelection()
+}
+
 func main() {
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -118,6 +125,7 @@ func main() {
 	runs := app.NewRuns(management, store, confirmRun)
 	executions := app.NewExecutions(management, store, nil)
 	app.AttachExecutionHub(runs, executions)
+	app.AttachSaveDialog(executions, saveFileDialog)
 	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
 	window := host.Window.NewWithOptions(windowOptions())
 
