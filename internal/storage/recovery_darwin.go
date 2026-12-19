@@ -12,14 +12,14 @@ import (
 // processes from the previous session are gone just because SQLite reopened.
 func (s *Store) Reopened(c Checkpoint) bool { return c.session != s.session }
 
-func resetFailed(ctx context.Context, tx *sql.Tx, id, step string) error {
+func resetFailed(ctx context.Context, tx *sql.Tx, emitted *[]RunEvent, id, step string) error {
 	if err := oneRequest(tx.ExecContext(ctx, `UPDATE step_runs SET status='pending'
  WHERE run_id=? AND step_id=? AND status='failed' AND disabled=0 AND kind!='approval'
  AND EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=? AND a.step_id=? AND a.status='failed')
  AND NOT EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=? AND a.uncertain)`, id, step, id, step, id)); err != nil {
 		return err
 	}
-	return appendEvent(ctx, tx, executor.AttemptKey{RunID: id, StepID: step}, Pending)
+	return recordEvent(ctx, tx, emitted, executor.AttemptKey{RunID: id, StepID: step}, Pending)
 }
 
 // PrepareRetry consumes exactly one reviewed failed checkpoint. The attempt
@@ -40,13 +40,18 @@ func (s *Store) PrepareRetry(ctx context.Context, id, step string, sequence int6
 	if !ok {
 		return ErrStale
 	}
-	if err = resetFailed(ctx, tx, id, step); err != nil {
+	var emitted []RunEvent
+	if err = resetFailed(ctx, tx, &emitted, id, step); err != nil {
 		return err
 	}
-	if err = setRunStatus(ctx, tx, id, Paused); err != nil {
+	if err = setRunStatus(ctx, tx, &emitted, id, Paused); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
 }
 
 // InterruptAbandoned is called only after the caller has excluded surviving
@@ -69,6 +74,7 @@ func (s *Store) InterruptAbandoned(ctx context.Context, id string, sequence int6
 	if err != nil {
 		return err
 	}
+	var emitted []RunEvent
 	switch {
 	case current == Running && key.AttemptID != "":
 		if err = oneRequest(tx.ExecContext(ctx, `UPDATE step_attempts SET status='interrupted',reason='outcome unknown',uncertain=1
@@ -78,10 +84,10 @@ func (s *Store) InterruptAbandoned(ctx context.Context, id string, sequence int6
 		if _, err = tx.ExecContext(ctx, "UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?", Interrupted, id, key.StepID); err != nil {
 			return err
 		}
-		if err = appendEvent(ctx, tx, key, Interrupted); err != nil {
+		if err = recordEvent(ctx, tx, &emitted, key, Interrupted); err != nil {
 			return err
 		}
-		if err = setRunStatus(ctx, tx, id, Interrupted); err != nil {
+		if err = setRunStatus(ctx, tx, &emitted, id, Interrupted); err != nil {
 			return err
 		}
 	case current == Pending && key.AttemptID == "":
@@ -90,9 +96,9 @@ func (s *Store) InterruptAbandoned(ctx context.Context, id string, sequence int6
 			return err
 		}
 		if request == CancelRequested {
-			err = cancelPending(ctx, tx, id, key.StepID)
+			err = cancelPending(ctx, tx, &emitted, id, key.StepID)
 		} else {
-			err = setRunStatus(ctx, tx, id, Paused)
+			err = setRunStatus(ctx, tx, &emitted, id, Paused)
 		}
 		if err != nil {
 			return err
@@ -100,5 +106,9 @@ func (s *Store) InterruptAbandoned(ctx context.Context, id string, sequence int6
 	default:
 		return ErrStale
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
 }

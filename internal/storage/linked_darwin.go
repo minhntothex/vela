@@ -93,8 +93,9 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		req.RunID, req.StepID, req.Feedback, req.ParentID, req.Sequence)); err != nil {
 		return err
 	}
+	var emitted []RunEvent
 	snap.RunID = req.RunID
-	if err = s.insertRun(ctx, tx, snap, c.Workspace, Paused); err != nil {
+	if err = s.insertRun(ctx, tx, &emitted, snap, c.Workspace, Paused); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET parent_id=?,next_step=? WHERE run_id=?", req.ParentID, start, req.RunID); err != nil {
@@ -127,9 +128,13 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		if _, err = tx.ExecContext(ctx, "UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?", record.Status, req.RunID, step.ID); err != nil {
 			return err
 		}
-		if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: req.RunID, StepID: step.ID}, record.Status); err != nil {
+		if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: req.RunID, StepID: step.ID}, record.Status); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
 }

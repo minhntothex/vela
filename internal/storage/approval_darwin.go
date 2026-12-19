@@ -187,11 +187,16 @@ func (s *Store) RecordGateDecision(ctx context.Context, request Gate, sequence i
 	if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET status=?,next_step=next_step+? WHERE run_id=?", run, choice == Approved, scope.RunID); err != nil {
 		return err
 	}
-	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: scope.RunID, StepID: scope.StepID}, step); err != nil {
+	var emitted []RunEvent
+	if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: scope.RunID, StepID: scope.StepID}, step); err != nil {
 		return err
 	}
-	if err = appendEvent(ctx, tx, executor.AttemptKey{RunID: scope.RunID}, run); err != nil {
+	if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: scope.RunID}, run); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
 }
