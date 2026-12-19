@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Vela } from '../../Vela'
 import { Status, type HistoryFilter, type HistoryPage, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { RunList } from './RunRow'
+import { formatDuration } from './runFormat'
 
 const listRunsMock = vi.fn<(filter: HistoryFilter) => Promise<HistoryPage>>()
 const listProjectsMock = vi.fn()
@@ -329,4 +331,42 @@ test('ignores log-only batches, coalesces event bursts, and avoids loading flick
   })
   await new Promise(resolve => setTimeout(resolve, 200))
   expect(listRunsMock.mock.calls.length).toBe(overviewBaseCalls + 3)
+})
+
+test('shows live elapsed duration instead of 0s for running runs in history rows', () => {
+  vi.useFakeTimers()
+  try {
+    const baseMs = Date.parse('2026-06-15T12:00:00.000Z')
+    vi.setSystemTime(baseMs + 75_000)
+
+    const startedAt = new Date(baseMs).toISOString()
+    expect(formatDuration(startedAt, startedAt, Status.Running, baseMs + 75_000)).toBe('1m 15s')
+    expect(formatDuration(startedAt, startedAt, Status.Completed, baseMs + 75_000)).toBe('0s')
+
+    const runningRun: RunSummary = {
+      runId: 'run-live-elapsed',
+      projectId: 'proj-1',
+      projectName: 'atlas-api',
+      workflowId: 'wf-1',
+      workflowVersionId: 'ver-1',
+      workflowName: 'Feature delivery',
+      status: Status.Running,
+      currentStepId: 'implement',
+      completedSteps: 1,
+      totalSteps: 6,
+      lastSequence: 3,
+      startedAt,
+      updatedAt: startedAt,
+    }
+
+    render(<RunList items={[runningRun]} empty="None" onOpenRun={vi.fn()} />)
+    screen.getByText('1m 15s')
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    screen.getByText('1m 16s')
+  } finally {
+    vi.useRealTimers()
+  }
 })

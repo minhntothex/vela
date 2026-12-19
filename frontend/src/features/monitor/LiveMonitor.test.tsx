@@ -4,7 +4,7 @@ import type { ArtifactPreview, FileSaveResult, ReplayPage, ResolvedStepInputs } 
 import type { LogEntry, LogPage } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Status, type HistoryPage, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Vela } from '../../Vela'
-import type { ExecutionBatch } from './liveState'
+import { formatTimestamp, type ExecutionBatch } from './liveState'
 import { LiveMonitor } from './LiveMonitor'
 
 type BatchHandler = (ev: { name: string; data: unknown }) => void
@@ -962,4 +962,85 @@ test('runs dirty refreshSnapshot and replayFromCursor once more when events arri
 
   await screen.findByText('3 of 3 steps completed')
   screen.getByRole('tab', { name: 'Artifacts (1)' })
+})
+
+test('formats log timestamps in local time rather than raw UTC', async () => {
+  const pad2 = (n: number) => String(n).padStart(2, '0')
+  const pad3 = (n: number) => String(n).padStart(3, '0')
+  const expectedLocal = (iso: string) => {
+    const d = new Date(iso)
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${pad3(d.getMilliseconds())}`
+  }
+
+  for (const sample of [
+    '2026-01-01T10:00:05.042Z',
+    '2026-06-15T10:00:05.042-05:00',
+    '2026-06-15T10:00:05.042+05:00',
+  ]) {
+    expect(formatTimestamp(sample)).toBe(expectedLocal(sample))
+  }
+
+  // Rendered log row displays the local time string.
+  const iso = '2026-06-15T10:00:05.042-05:00'
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockResolvedValue({
+    entries: [{ seq: 1, timestamp: iso, stream: 'stdout', text: 'local time check', offset: 0, endOffset: 100 }],
+    startOffset: 0,
+    endOffset: 100,
+    nextCursor: 0,
+    totalBytes: 100,
+    hasOlder: false,
+    hasMore: false,
+  } satisfies LogPage)
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByText('local time check')
+  const row = within(screen.getByRole('list', { name: 'Log lines' })).getByRole('listitem')
+  expect(row.querySelector('time')?.textContent).toBe(expectedLocal(iso))
+})
+
+test('hides outcome uncertainty notice while an attempt is running and shows it once stopped', async () => {
+  const runningUncertain = makeRunDetail({
+    steps: [
+      makeRunDetail().steps![0],
+      {
+        ...makeRunDetail().steps![1],
+        attempts: [
+          {
+            ...makeRunDetail().steps![1].attempts![0],
+            status: Status.Interrupted,
+            uncertain: true,
+          },
+          {
+            ...makeRunDetail().steps![1].attempts![1],
+            status: Status.Running,
+            uncertain: true,
+          },
+        ],
+      },
+      makeRunDetail().steps![2],
+    ],
+  })
+
+  api.GetRunSnapshot.mockResolvedValue(runningUncertain)
+  api.ReadAttemptLogs.mockResolvedValue({
+    entries: [logEntry(1, 0, 'working')],
+    startOffset: 0,
+    endOffset: 100,
+    nextCursor: 0,
+    totalBytes: 100,
+    hasOlder: false,
+    hasMore: false,
+  } satisfies LogPage)
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByText('working')
+
+  // Default selected attempt is Attempt 2 (Running, uncertain=true): no uncertainty banner.
+  expect(screen.queryByText(/Outcome uncertainty was flagged for this attempt/)).toBeNull()
+
+  // Switching to Attempt 1 (Interrupted, uncertain=true): uncertainty banner appears.
+  const attemptButtons = within(screen.getByRole('group', { name: 'Attempts' })).getAllByRole('button')
+  fireEvent.click(attemptButtons[0])
+  screen.getByText(/Outcome uncertainty was flagged for this attempt/)
 })

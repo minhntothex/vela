@@ -5,16 +5,17 @@
   flex-direction: column;
   background: var(--paper);
   color: var(--ink);
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
 .em-header {
   flex: none;
-  padding: 16px 24px 14px;
+  padding: 12px 24px 10px;
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .em-header-top,
@@ -74,10 +75,12 @@
   flex: 1;
   min-height: 0;
   display: flex;
+  overflow: hidden;
 }
 
 .em-steps {
   min-width: 228px;
+  overflow: hidden;
 }
 
 .em-steps ol {
@@ -109,8 +112,12 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 20px 24px;
-  gap: 16px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 16px 24px;
+  gap: 12px;
 }
 
 .em-detail-head {
@@ -217,8 +224,8 @@
 }
 
 .em-log {
-  flex: 1;
-  min-height: 220px;
+  flex: 1 0 180px;
+  min-height: 180px;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
@@ -257,6 +264,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   font: 12px/24px var(--mono);
   scrollbar-width: thin;
 }
@@ -418,14 +426,21 @@
 }
 
 .em-inputs {
-  flex: 1;
-  min-height: 220px;
+  flex: 1 0 160px;
+  min-height: 160px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.em-inputs > * {
+  flex: none;
 }
 
 .em-inputs-section {
+  flex: none;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--paper);
@@ -463,11 +478,12 @@
 }
 
 .em-artifacts {
-  flex: 1;
-  min-height: 220px;
+  flex: 1 0 180px;
+  min-height: 180px;
   display: grid;
   grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
   gap: 12px;
+  overflow: hidden;
 }
 
 .em-artifact-list {
@@ -660,16 +676,21 @@
 
 .em-decisions {
   flex: none;
+  max-height: 32%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 24px;
+  padding: 10px 24px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
 .em-decision-card,
 .em-tool-card {
+  flex: none;
   padding: 12px 14px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--warning) 44%, var(--border));
