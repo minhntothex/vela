@@ -41,6 +41,8 @@ type Scheduler struct {
 	ScanTimeout time.Duration
 	// OnLog receives redacted log entries as attempts stream output.
 	OnLog func(key executor.AttemptKey, entry artifacts.LogEntry)
+	// OnStarted runs after the run checkpoint is claimed and active, before step dispatch begins.
+	OnStarted func(runID string)
 	// LogSecrets are redacted from persisted attempt logs and live log chunks.
 	LogSecrets []string
 	mu         sync.Mutex
@@ -75,6 +77,9 @@ func (s *Scheduler) Run(ctx context.Context, runID string) (Execution, error) {
 	ctx, done := s.register(ctx, runID)
 	s.mu.Unlock()
 	defer done()
+	if s.OnStarted != nil {
+		s.OnStarted(snap.RunID)
+	}
 	d := snap.Version.Definition
 	out := Execution{
 		Run:      Run{ID: snap.RunID, WorkflowVersionID: snap.Version.ID, Status: Running},

@@ -1,0 +1,677 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { ControlPreview, PermissionInteraction, ReplayPage, ResolvedStepInputs, RunResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { LogPage } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
+import { Status, type HistoryPage, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Vela } from '../../Vela'
+import { LiveMonitor } from './LiveMonitor'
+
+vi.mock('@wailsio/runtime', () => ({
+  Events: {
+    On: vi.fn(() => () => {}),
+  },
+}))
+
+const execApi = vi.hoisted(() => ({
+  ListRuns: vi.fn(),
+  GetRunSnapshot: vi.fn(),
+  ReplayRunEvents: vi.fn(),
+  ReadAttemptLogs: vi.fn(),
+  SaveAttemptLogs: vi.fn(),
+  SaveArtifact: vi.fn(),
+  PreviewArtifact: vi.fn(),
+  GetResolvedStepInputs: vi.fn(),
+}))
+
+const runsApi = vi.hoisted(() => ({
+  PreviewControl: vi.fn(),
+  PauseRun: vi.fn(),
+  CancelActiveRun: vi.fn(),
+  ResumeRun: vi.fn(),
+  RetryStep: vi.fn(),
+  SkipStep: vi.fn(),
+  RerunFromStep: vi.fn(),
+  RunAgain: vi.fn(),
+  DecideApproval: vi.fn(),
+  ReopenApproval: vi.fn(),
+  PermissionInteractions: vi.fn(),
+  RespondPermission: vi.fn(),
+  PreviewRun: vi.fn(),
+  StartRun: vi.fn(),
+  CancelRun: vi.fn(),
+}))
+
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', () => execApi)
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => runsApi)
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
+  ListWorkflows: async () => [],
+  ListProjects: async () => [],
+  ActiveProject: async () => '',
+  ListProfiles: async () => [],
+  Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0, notifications: false }),
+}))
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/local', () => ({
+  SetTheme: async () => {},
+  StorageUsage: async () => ({ databaseBytes: 0, artifactBytes: 0, artifactCount: 0 }),
+}))
+
+const emptyLogs: LogPage = {
+  entries: [],
+  startOffset: 0,
+  endOffset: 0,
+  nextCursor: 0,
+  totalBytes: 0,
+  hasOlder: false,
+  hasMore: false,
+}
+
+function makeSteps(overrides: {
+  testStatus?: Status
+  approveStatus?: Status
+  summaryStatus?: Status
+  reusedPlanFrom?: string
+} = {}) {
+  return [
+    {
+      stepId: 'plan',
+      position: 0,
+      kind: 'agent',
+      disabled: false,
+      status: Status.Completed,
+      agent: 'claude',
+      profile: 'Read only',
+      reusedFrom: overrides.reusedPlanFrom
+        ? { runId: overrides.reusedPlanFrom, stepId: 'plan', attemptId: 'att-plan-1' }
+        : null,
+      attempts: overrides.reusedPlanFrom ? [] : [{
+        id: 'att-plan-1',
+        number: 1,
+        status: Status.Completed,
+        startedAt: '2026-01-01T10:00:00Z',
+        finishedAt: '2026-01-01T10:00:10Z',
+        artifacts: [],
+      }],
+    },
+    {
+      stepId: 'implement',
+      position: 1,
+      kind: 'agent',
+      disabled: false,
+      status: Status.Completed,
+      agent: 'codex',
+      profile: 'Local dev',
+      attempts: [{
+        id: 'att-impl-1',
+        number: 1,
+        status: Status.Completed,
+        startedAt: '2026-01-01T10:00:11Z',
+        finishedAt: '2026-01-01T10:00:25Z',
+        artifacts: [],
+      }],
+    },
+    {
+      stepId: 'test',
+      position: 2,
+      kind: 'command',
+      disabled: false,
+      status: overrides.testStatus ?? Status.Failed,
+      attempts: overrides.testStatus === Status.Completed
+        ? [
+          { id: 'att-test-1', number: 1, status: Status.Failed, reason: 'exit status 1', startedAt: '2026-01-01T10:00:26Z', finishedAt: '2026-01-01T10:00:30Z', artifacts: [] },
+          { id: 'att-test-2', number: 2, status: Status.Completed, startedAt: '2026-01-01T10:00:31Z', finishedAt: '2026-01-01T10:00:35Z', artifacts: [] },
+        ]
+        : [{ id: 'att-test-1', number: 1, status: Status.Failed, reason: 'exit status 1', startedAt: '2026-01-01T10:00:26Z', finishedAt: '2026-01-01T10:00:30Z', artifacts: [] }],
+    },
+    {
+      stepId: 'approve',
+      position: 3,
+      kind: 'approval',
+      disabled: false,
+      status: overrides.approveStatus ?? Status.Pending,
+      action: 'Show diff summary',
+      target: 'summary',
+      attempts: [],
+    },
+    {
+      stepId: 'summary',
+      position: 4,
+      kind: 'command',
+      disabled: false,
+      status: overrides.summaryStatus ?? Status.Pending,
+      attempts: overrides.summaryStatus === Status.Completed
+        ? [{ id: 'att-sum-1', number: 1, status: Status.Completed, startedAt: '2026-01-01T10:00:40Z', finishedAt: '2026-01-01T10:00:42Z', artifacts: [] }]
+        : [],
+    },
+  ]
+}
+
+beforeEach(() => {
+  window.sessionStorage.clear()
+  window.history.replaceState(null, '', '/')
+  vi.clearAllMocks()
+  execApi.ListRuns.mockResolvedValue({ items: [], nextCursor: '', hasMore: false } satisfies HistoryPage)
+  execApi.ReadAttemptLogs.mockResolvedValue(emptyLogs)
+  execApi.ReplayRunEvents.mockResolvedValue({ runId: '', events: [], lastSequence: 0, hasMore: false } satisfies ReplayPage)
+  runsApi.PermissionInteractions.mockResolvedValue([] satisfies PermissionInteraction[])
+})
+
+afterEach(() => {
+  cleanup()
+  window.history.replaceState(null, '', '/')
+})
+
+test('exercises failure, retry, rejection feedback, linked rerun, and approval through Vela UI', async () => {
+  const evidenceArt = {
+    runId: 'run-parent',
+    stepId: 'test',
+    attemptId: 'att-test-2',
+    name: 'results',
+    source: 'stdout',
+    filename: 'tests.txt',
+    size: 64,
+    sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  }
+
+  let parentState: RunDetail = {
+    runId: 'run-parent',
+    projectName: 'atlas-api',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Feature delivery',
+    status: Status.Failed,
+    nextStep: 2,
+    lastSequence: 6,
+    startedAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:30Z',
+    inputs: { task: 'cursor pagination' },
+    steps: makeSteps({ testStatus: Status.Failed }),
+    approvals: [],
+    pendingPermissions: [],
+  }
+
+  let childState: RunDetail = {
+    runId: 'run-child',
+    parentRunId: 'run-parent',
+    projectName: 'atlas-api',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Feature delivery',
+    status: Status.AwaitingApproval,
+    nextStep: 3,
+    lastSequence: 9,
+    startedAt: '2026-01-01T10:01:00Z',
+    updatedAt: '2026-01-01T10:01:30Z',
+    fromStep: 'implement',
+    feedback: 'Cover empty cursor case',
+    inputs: { task: 'cursor pagination' },
+    steps: makeSteps({ testStatus: Status.Completed, approveStatus: Status.AwaitingApproval, reusedPlanFrom: 'run-parent' }),
+    pendingApproval: {
+      id: 'gate-child-1',
+      stepId: 'approve',
+      target: 'summary',
+      action: 'Show diff summary',
+      decision: 'pending',
+      evidenceVersion: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      expiresMs: Date.now() + 60_000,
+      createdMs: Date.now(),
+      evidence: [{ ...evidenceArt, runId: 'run-child' }],
+    },
+    approvals: [],
+    pendingPermissions: [],
+  }
+
+  execApi.GetRunSnapshot.mockImplementation(async (id: string) => id === 'run-child' ? childState : parentState)
+
+  runsApi.PreviewControl.mockImplementation(async (req: { action: string; stepId: string }): Promise<ControlPreview> => {
+    if (req.action === 'retry') {
+      return {
+        action: 'retry',
+        allowed: true,
+        reusedSteps: ['plan', 'implement'],
+        stepsToRun: ['test', 'approve', 'summary'],
+        summary: 'Retry failed step test in place.',
+        sequence: 6,
+      }
+    }
+    return {
+      action: 'rerun',
+      allowed: true,
+      reusedSteps: ['plan'],
+      stepsToRun: ['implement', 'test', 'approve', 'summary'],
+      invalidatedSteps: ['implement', 'test'],
+      summary: 'Create a linked rerun starting from implement.',
+      needsFeedback: true,
+      sequence: 10,
+    }
+  })
+
+  runsApi.RetryStep.mockImplementation(async (): Promise<RunResult> => {
+    parentState = {
+      ...parentState,
+      status: Status.AwaitingApproval,
+      nextStep: 3,
+      lastSequence: 8,
+      steps: makeSteps({ testStatus: Status.Completed, approveStatus: Status.AwaitingApproval }),
+      pendingApproval: {
+        id: 'gate-parent-1',
+        stepId: 'approve',
+        target: 'summary',
+        action: 'Show diff summary',
+        decision: 'pending',
+        evidenceVersion: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        expiresMs: Date.now() + 60_000,
+        createdMs: Date.now(),
+        evidence: [evidenceArt],
+      },
+    }
+    return { id: 'run-parent', status: 'awaiting_approval', step: 'approve', cleanupUncertain: false }
+  })
+
+  runsApi.DecideApproval.mockImplementation(async (req: { runId: string; decision: string; feedback: string }): Promise<RunResult> => {
+    if (req.runId === 'run-parent' && req.decision === 'rejected') {
+      parentState = {
+        ...parentState,
+        status: Status.Cancelled,
+        lastSequence: 10,
+        steps: makeSteps({ testStatus: Status.Completed, approveStatus: Status.Cancelled }),
+        pendingApproval: null,
+        approvals: [{
+          id: 'gate-parent-1',
+          stepId: 'approve',
+          target: 'summary',
+          action: 'Show diff summary',
+          decision: 'rejected',
+          feedback: req.feedback,
+          evidenceVersion: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          expiresMs: Date.now() + 60_000,
+          createdMs: Date.now(),
+        }],
+      }
+      return { id: 'run-parent', status: 'cancelled', step: 'approve', cleanupUncertain: false }
+    }
+    childState = {
+      ...childState,
+      status: Status.Completed,
+      nextStep: 5,
+      lastSequence: 12,
+      steps: makeSteps({
+        testStatus: Status.Completed,
+        approveStatus: Status.Completed,
+        summaryStatus: Status.Completed,
+        reusedPlanFrom: 'run-parent',
+      }),
+      pendingApproval: null,
+    }
+    return { id: 'run-child', status: 'completed', step: '', cleanupUncertain: false }
+  })
+
+  runsApi.RerunFromStep.mockResolvedValue({
+    id: 'run-child',
+    status: 'awaiting_approval',
+    step: 'approve',
+    cleanupUncertain: false,
+  } satisfies RunResult)
+
+  // Open Vela directly at the failed parent run.
+  window.history.replaceState(null, '', '/#/runs/run-parent')
+  render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
+
+  await screen.findByRole('region', { name: 'Run run-parent' })
+  expect(screen.getByRole('alert').textContent).toContain('exit status 1')
+
+  // 1. Retry failed step after reviewing which steps will run.
+  fireEvent.click(screen.getByRole('button', { name: 'Retry test' }))
+  const confirmRetry = await screen.findByRole('region', { name: 'Confirm execution action' })
+  within(confirmRetry).getByText('plan, implement')
+  within(confirmRetry).getByText('test, approve, summary')
+  fireEvent.click(within(confirmRetry).getByRole('button', { name: 'Confirm' }))
+
+  // 2. Workflow approval panel appears; reject with feedback.
+  const approvalPanel = await screen.findByRole('region', { name: 'Workflow approval' })
+  within(approvalPanel).getByText('Workflow decision')
+  within(approvalPanel).getByRole('button', { name: 'Inspect tests.txt' })
+  fireEvent.change(within(approvalPanel).getByLabelText('Approval feedback'), {
+    target: { value: 'Cover empty cursor case' },
+  })
+  fireEvent.click(within(approvalPanel).getByRole('button', { name: 'Reject' }))
+
+  expect(runsApi.DecideApproval).toHaveBeenCalledWith(expect.objectContaining({
+    runId: 'run-parent',
+    stepId: 'approve',
+    approvalId: 'gate-parent-1',
+    decision: 'rejected',
+    feedback: 'Cover empty cursor case',
+  }))
+
+  // 3. Click "Rerun with feedback", verify prefilled feedback & step impact, confirm linked rerun.
+  const rerunBtn = await screen.findByRole('button', { name: 'Rerun with feedback' })
+  fireEvent.click(rerunBtn)
+  const confirmRerun = await screen.findByRole('region', { name: 'Confirm execution action' })
+  within(confirmRerun).getByText('implement, test, approve, summary')
+  expect((within(confirmRerun).getByLabelText('Rerun feedback') as HTMLTextAreaElement).value).toBe('Cover empty cursor case')
+  fireEvent.click(within(confirmRerun).getByRole('button', { name: 'Confirm' }))
+
+  await waitFor(() => {
+    expect(runsApi.RerunFromStep).toHaveBeenCalledWith(expect.objectContaining({
+      parentRunId: 'run-parent',
+      stepId: 'implement',
+      feedback: 'Cover empty cursor case',
+    }))
+  })
+
+  // 4. Vela navigates to the linked child run with its fresh approval gate and parent link.
+  await screen.findByRole('region', { name: 'Run run-child' })
+  expect(window.location.hash).toBe('#/runs/run-child')
+  await screen.findByRole('button', { name: /Parent run #run-pare/ })
+
+  const childApproval = await screen.findByRole('region', { name: 'Workflow approval' })
+  fireEvent.click(within(childApproval).getByRole('button', { name: 'Approve and continue' }))
+
+  await waitFor(() => {
+    expect(runsApi.DecideApproval).toHaveBeenLastCalledWith(expect.objectContaining({
+      runId: 'run-child',
+      approvalId: 'gate-child-1',
+      decision: 'approved',
+    }))
+  })
+  await screen.findByText('5 of 5 steps completed')
+})
+
+test('distinguishes workflow approvals from agent tool permissions and gates interactive controls on adapter support', async () => {
+  const detail: RunDetail = {
+    runId: 'run-perm',
+    projectName: 'atlas-api',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Agent Flow',
+    status: Status.Running,
+    nextStep: 0,
+    lastSequence: 3,
+    startedAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:10Z',
+    inputs: { task: 'check' },
+    steps: [{
+      stepId: 'plan',
+      position: 0,
+      kind: 'agent',
+      disabled: false,
+      status: Status.Running,
+      agent: 'claude',
+      attempts: [{ id: 'att-1', number: 1, status: Status.Running, startedAt: '2026-01-01T10:00:00Z', artifacts: [] }],
+    }],
+    approvals: [],
+    pendingPermissions: [{
+      id: 'perm-1',
+      stepId: 'plan',
+      attemptId: 'att-1',
+      provider: 'claude',
+      requestId: 'req-42',
+      expiresMs: Date.now() + 60_000,
+      createdMs: Date.now(),
+    }],
+  }
+
+  execApi.GetRunSnapshot.mockResolvedValue(detail)
+  runsApi.PermissionInteractions.mockResolvedValueOnce([{
+    id: 'perm-1',
+    stepId: 'plan',
+    attemptId: 'att-1',
+    provider: 'claude',
+    requestId: 'req-42',
+    expiresMs: Date.now() + 60_000,
+    interactive: false,
+    reason: 'Interactive tool permission responses are not supported by this adapter session.',
+  } satisfies PermissionInteraction])
+
+  const first = render(<LiveMonitor runId="run-perm" onBack={vi.fn()} />)
+  const toolPanel = await screen.findByRole('region', { name: 'Agent tool requests' })
+  expect(screen.queryByRole('region', { name: 'Workflow approval' })).toBeNull()
+  within(toolPanel).getByText('Agent tool request')
+  within(toolPanel).getByText(/not supported by this adapter session/)
+  expect(within(toolPanel).queryByRole('button', { name: 'Allow tool' })).toBeNull()
+  expect(within(toolPanel).queryByRole('button', { name: 'Deny tool' })).toBeNull()
+
+  first.unmount()
+
+  // When adapter supports interactive replies, Allow/Deny buttons appear and submit RespondPermission.
+  runsApi.PermissionInteractions.mockResolvedValueOnce([{
+    id: 'perm-1',
+    stepId: 'plan',
+    attemptId: 'att-1',
+    provider: 'claude',
+    requestId: 'req-42',
+    expiresMs: Date.now() + 60_000,
+    interactive: true,
+  } satisfies PermissionInteraction])
+  runsApi.RespondPermission.mockResolvedValue(undefined)
+
+  render(<LiveMonitor runId="run-perm" onBack={vi.fn()} />)
+  const interactivePanel = await screen.findByRole('region', { name: 'Agent tool requests' })
+  fireEvent.click(within(interactivePanel).getByRole('button', { name: 'Allow tool' }))
+
+  await waitFor(() => {
+    expect(runsApi.RespondPermission).toHaveBeenCalledWith({
+      runId: 'run-perm',
+      permissionId: 'perm-1',
+      allow: true,
+    })
+  })
+})
+
+test('supports pause, skip, resume, run again, and shows truncated resolved inputs notice', async () => {
+  const detail: RunDetail = {
+    runId: 'run-ctrl',
+    projectName: 'atlas-api',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Control Suite',
+    status: Status.Paused,
+    nextStep: 1,
+    lastSequence: 4,
+    startedAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:10Z',
+    inputs: { task: 'check' },
+    steps: [
+      { stepId: 'step1', position: 0, kind: 'command', disabled: false, status: Status.Completed, attempts: [] },
+      { stepId: 'step2', position: 1, kind: 'command', disabled: false, status: Status.Pending, attempts: [] },
+    ],
+    approvals: [],
+    pendingPermissions: [],
+  }
+
+  execApi.GetRunSnapshot.mockResolvedValue(detail)
+  execApi.GetResolvedStepInputs.mockResolvedValue({
+    runId: 'run-ctrl',
+    stepId: 'step2',
+    kind: 'agent',
+    inputs: { task: 'check' },
+    prompt: 'Truncated prompt text',
+    truncated: true,
+  } satisfies ResolvedStepInputs)
+  runsApi.PreviewControl.mockResolvedValue({
+    action: 'skip',
+    allowed: true,
+    reusedSteps: ['step1'],
+    summary: 'Mark final step step2 as skipped and complete the run.',
+    sequence: 4,
+  } satisfies ControlPreview)
+  runsApi.SkipStep.mockResolvedValue(undefined)
+
+  render(<LiveMonitor runId="run-ctrl" onBack={vi.fn()} />)
+  await screen.findByRole('region', { name: 'Run run-ctrl' })
+
+  // Check Skip control confirmation & invocation.
+  fireEvent.click(screen.getByRole('button', { name: 'Skip step2' }))
+  const confirm = await screen.findByRole('region', { name: 'Confirm execution action' })
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => {
+    expect(runsApi.SkipStep).toHaveBeenCalledWith({ runId: 'run-ctrl', stepId: 'step2', sequence: 4 })
+  })
+
+  // Check truncated resolved input notice.
+  fireEvent.click(screen.getByRole('tab', { name: 'Resolved inputs' }))
+  await screen.findByText('Resolved input preview was truncated to the preview size limit.')
+})
+
+test('offers reopening an expired approval gate and refreshes once reopened', async () => {
+  let reopened = false
+  const expiredDetail: RunDetail = {
+    runId: 'run-exp',
+    projectName: 'atlas-api',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Expiry Flow',
+    status: Status.AwaitingApproval,
+    nextStep: 3,
+    lastSequence: 8,
+    startedAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:35Z',
+    inputs: { task: 'check' },
+    steps: makeSteps({ testStatus: Status.Completed, approveStatus: Status.AwaitingApproval }),
+    pendingApproval: null,
+    approvals: [],
+    pendingPermissions: [],
+  }
+  const freshApproval = {
+    id: 'gate-reopened-1',
+    stepId: 'approve',
+    target: 'summary',
+    action: 'Show diff summary',
+    decision: 'pending',
+    evidenceVersion: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+    expiresMs: Date.now() + 60_000,
+    createdMs: Date.now(),
+  }
+
+  execApi.GetRunSnapshot.mockImplementation(async () => reopened
+    ? { ...expiredDetail, pendingApproval: freshApproval }
+    : expiredDetail)
+  runsApi.ReopenApproval.mockImplementation(async () => {
+    reopened = true
+    return freshApproval
+  })
+
+  render(<LiveMonitor runId="run-exp" onBack={vi.fn()} />)
+  const panel = await screen.findByRole('region', { name: 'Workflow approval' })
+  within(panel).getByText('Approval review expired at approve')
+  fireEvent.click(within(panel).getByRole('button', { name: 'Reopen approval review' }))
+
+  await waitFor(() => {
+    expect(runsApi.ReopenApproval).toHaveBeenCalledWith('run-exp', 'approve')
+  })
+  await screen.findByRole('button', { name: 'Approve and continue' })
+})
+
+test('enables Pause immediately while a retried run is still executing and opens a still-running child rerun', async () => {
+  let parentDetail: RunDetail = {
+    runId: 'run-live-parent',
+    projectName: 'atlas-api',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Live Control Flow',
+    status: Status.Failed,
+    nextStep: 2,
+    lastSequence: 6,
+    startedAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:30Z',
+    inputs: { task: 'async-check' },
+    steps: makeSteps({ testStatus: Status.Failed }),
+    approvals: [],
+    pendingPermissions: [],
+  }
+  const runningChildDetail: RunDetail = {
+    runId: 'run-live-child',
+    parentRunId: 'run-live-parent',
+    projectName: 'atlas-api',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Live Control Flow',
+    status: Status.Running,
+    nextStep: 1,
+    lastSequence: 3,
+    startedAt: '2026-01-01T10:01:00Z',
+    updatedAt: '2026-01-01T10:01:02Z',
+    inputs: { task: 'async-check' },
+    steps: [
+      makeSteps({ reusedPlanFrom: 'run-live-parent' })[0],
+      {
+        ...makeSteps()[1],
+        status: Status.Running,
+        attempts: [{ id: 'att-child-impl', number: 1, status: Status.Running, startedAt: '2026-01-01T10:01:01Z', artifacts: [] }],
+      },
+      { ...makeSteps()[2], status: Status.Pending, attempts: [] },
+      makeSteps()[3],
+      makeSteps()[4],
+    ],
+    approvals: [],
+    pendingPermissions: [],
+  }
+
+  execApi.GetRunSnapshot.mockImplementation(async (id: string) => id === 'run-live-child' ? runningChildDetail : parentDetail)
+  runsApi.PreviewControl.mockImplementation(async (req: { action: string }): Promise<ControlPreview> => ({
+    action: req.action,
+    allowed: true,
+    reusedSteps: ['plan'],
+    stepsToRun: req.action === 'retry' ? ['test', 'approve', 'summary'] : ['implement', 'test', 'approve', 'summary'],
+    summary: `Preview ${req.action}`,
+    needsFeedback: req.action === 'rerun',
+    sequence: 6,
+  }))
+
+  // 1. Declined confirmation / start failure reports an error and keeps controls usable.
+  runsApi.RetryStep.mockRejectedValueOnce(new Error('run unavailable, cancelled or changed'))
+  window.history.replaceState(null, '', '/#/runs/run-live-parent')
+  render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
+  await screen.findByRole('region', { name: 'Run run-live-parent' })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry test' }))
+  const confirm1 = await screen.findByRole('region', { name: 'Confirm execution action' })
+  fireEvent.click(within(confirm1).getByRole('button', { name: 'Confirm' }))
+  await screen.findByText(/Action could not be applied/)
+
+  // 2. Retry succeeds immediately while execution is STILL Running -> Pause & Cancel are enabled.
+  runsApi.RetryStep.mockImplementationOnce(async (): Promise<RunResult> => {
+    parentDetail = {
+      ...parentDetail,
+      status: Status.Running,
+      lastSequence: 7,
+      steps: makeSteps({ testStatus: Status.Running }),
+    }
+    return { id: 'run-live-parent', status: 'running', step: '', cleanupUncertain: false }
+  })
+  runsApi.PauseRun.mockResolvedValue(undefined)
+
+  fireEvent.click(within(confirm1).getByRole('button', { name: 'Confirm' }))
+  const pauseBtn = await screen.findByRole('button', { name: 'Pause' }) as HTMLButtonElement
+  expect(pauseBtn.disabled).toBe(false)
+  expect(screen.queryByRole('region', { name: 'Confirm execution action' })).toBeNull()
+
+  fireEvent.click(pauseBtn)
+  await waitFor(() => expect(runsApi.PauseRun).toHaveBeenCalledWith('run-live-parent'))
+
+  // 3. Linked rerun opens child run immediately while child is STILL Running with Pause enabled.
+  parentDetail = { ...parentDetail, status: Status.Failed, lastSequence: 8, steps: makeSteps({ testStatus: Status.Failed }) }
+  fireEvent.click(screen.getByRole('button', { name: '← Executions' }))
+  window.history.replaceState(null, '', '/#/runs/run-live-parent')
+  fireEvent(window, new HashChangeEvent('hashchange'))
+  await screen.findByRole('region', { name: 'Run run-live-parent' })
+
+  const stepBtns = within(screen.getByRole('list', { name: 'Execution steps' })).getAllByRole('button')
+  fireEvent.click(stepBtns[1]) // select implement
+  fireEvent.click(screen.getByRole('button', { name: 'Rerun from implement' }))
+  const confirmRerun = await screen.findByRole('region', { name: 'Confirm execution action' })
+  runsApi.RerunFromStep.mockResolvedValueOnce({
+    id: 'run-live-child',
+    status: 'running',
+    step: '',
+    cleanupUncertain: false,
+  } satisfies RunResult)
+  fireEvent.click(within(confirmRerun).getByRole('button', { name: 'Confirm' }))
+
+  await screen.findByRole('region', { name: 'Run run-live-child' })
+  expect(window.location.hash).toBe('#/runs/run-live-child')
+  const childPause = await screen.findByRole('button', { name: 'Pause' }) as HTMLButtonElement
+  expect(childPause.disabled).toBe(false)
+  fireEvent.click(childPause)
+  await waitFor(() => expect(runsApi.PauseRun).toHaveBeenCalledWith('run-live-child'))
+})

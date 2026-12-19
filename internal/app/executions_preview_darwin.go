@@ -126,6 +126,7 @@ type ResolvedStepInputs struct {
 	Prompt     string            `json:"prompt,omitempty"`
 	Pending    []string          `json:"pending,omitempty"`
 	Feedback   string            `json:"feedback,omitempty"`
+	Truncated  bool              `json:"truncated,omitempty"`
 }
 
 type exportedLogLine struct {
@@ -478,6 +479,7 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 
 	accepted := acceptedArtifactsByStep(detail)
 	var pending []string
+	truncated := false
 	resolved, err := workflow.ResolveStep(snap.Version.Definition, snap.Frozen, stepID, workflow.ResolveOptions{
 		ReadOutput: func(ref workflow.OutputReference) (string, error) {
 			stepArts := accepted[ref.StepID]
@@ -500,7 +502,7 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 					pending = append(pending, label)
 					return "[Unavailable output " + label + "]", nil
 				}
-				return p, nil
+				return e.redact(p), nil
 			}
 			data, rErr := e.store.Read(meta)
 			if rErr != nil {
@@ -508,7 +510,15 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 				pending = append(pending, label)
 				return "[Unavailable output " + label + "]", nil
 			}
-			return string(data), nil
+			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+				return "[Binary output " + ref.StepID + "." + ref.Name + "]", nil
+			}
+			redacted := e.redact(string(data))
+			capped, wasTruncated := truncateUTF8(redacted, defaultArtifactPreviewMaxBytes)
+			if wasTruncated {
+				truncated = true
+			}
+			return capped, nil
 		},
 		AllowPath: func(string, string) bool { return true },
 	})
@@ -518,14 +528,27 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 
 	out.Pending = pending
 	if targetStep.Type == workflow.Agent {
-		out.Prompt = e.redact(resolved.Prompt)
+		redacted := e.redact(resolved.Prompt)
+		prompt, wasTruncated := truncateUTF8(redacted, defaultArtifactPreviewMaxBytes)
+		out.Prompt = prompt
+		if wasTruncated {
+			truncated = true
+		}
 	} else if targetStep.Type == workflow.Command {
 		out.Executable = e.redact(targetStep.Executable)
 		out.Args = make([]string, len(resolved.Args))
+		remaining := defaultArtifactPreviewMaxBytes
 		for i, arg := range resolved.Args {
-			out.Args[i] = e.redact(arg)
+			redacted := e.redact(arg)
+			capped, wasTruncated := truncateUTF8(redacted, remaining)
+			out.Args[i] = capped
+			if wasTruncated {
+				truncated = true
+			}
+			remaining = max(0, remaining-len(capped))
 		}
 	}
+	out.Truncated = truncated
 	return out, nil
 }
 

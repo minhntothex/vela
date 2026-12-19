@@ -1,0 +1,287 @@
+import { useEffect, useState } from 'react'
+import {
+  CancelActiveRun,
+  PauseRun,
+  PreviewControl,
+  RerunFromStep,
+  ResumeRun,
+  RetryStep,
+  RunAgain,
+  SkipStep,
+} from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
+import type { ControlPreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+
+export type ControlAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'skip' | 'run_again'
+
+export interface ExecutionControlsProps {
+  detail: RunDetail
+  selectedStep?: StepDetail
+  rerunTrigger?: { stepId: string; feedback: string; version: number } | null
+  onRunChanged: () => void
+  onOpenRun: (runId: string) => void
+}
+
+function currentStepId(detail: RunDetail): string {
+  const steps = detail.steps ?? []
+  if (detail.nextStep >= 0 && detail.nextStep < steps.length) {
+    return steps[detail.nextStep].stepId
+  }
+  return steps[0]?.stepId ?? ''
+}
+
+function actionHeading(action: string, stepId: string): string {
+  switch (action) {
+    case 'resume': return 'Resume execution'
+    case 'cancel': return 'Cancel execution'
+    case 'retry': return `Retry step ${stepId}`
+    case 'skip': return `Skip step ${stepId}`
+    case 'rerun': return `Rerun from ${stepId}`
+    case 'run_again': return 'Run again from step 1'
+    default: return 'Confirm action'
+  }
+}
+
+export function ExecutionControls({
+  detail,
+  selectedStep,
+  rerunTrigger,
+  onRunChanged,
+  onOpenRun,
+}: ExecutionControlsProps) {
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [pendingAction, setPendingAction] = useState<{ action: ControlAction; stepId: string; preview: ControlPreview } | null>(null)
+  const [feedback, setFeedback] = useState('')
+
+  const status = detail.status
+  const activeStepId = currentStepId(detail)
+  const rerunStepId = selectedStep?.stepId || activeStepId
+
+  // Reset confirmation panel when switching runs.
+  useEffect(() => {
+    setPendingAction(null)
+    setNotice('')
+    setError('')
+    setFeedback('')
+  }, [detail.runId])
+
+  async function requestPreview(action: ControlAction, stepId: string, initialFeedback = '') {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const preview = await PreviewControl({ runId: detail.runId, action, stepId })
+      setPendingAction({ action, stepId, preview })
+      setFeedback(initialFeedback)
+    } catch {
+      setError('Unable to check step impact for this action.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Allow DecisionPanel ("Rerun with feedback") to open a prefilled rerun preview.
+  useEffect(() => {
+    if (!rerunTrigger) return
+    void requestPreview('rerun', rerunTrigger.stepId, rerunTrigger.feedback)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rerunTrigger?.version])
+
+  async function handlePause() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await PauseRun(detail.runId)
+      setNotice('Pause requested — execution will pause at the next step boundary.')
+      onRunChanged()
+    } catch {
+      setError('Unable to pause execution. It may have already changed state.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleConfirm() {
+    if (!pendingAction || !pendingAction.preview.allowed) return
+    const { action, stepId, preview } = pendingAction
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      switch (action) {
+        case 'cancel':
+          await CancelActiveRun(detail.runId)
+          setPendingAction(null)
+          setNotice('Cancellation requested.')
+          onRunChanged()
+          break
+        case 'resume': {
+          await ResumeRun(detail.runId)
+          setPendingAction(null)
+          onRunChanged()
+          break
+        }
+        case 'retry': {
+          await RetryStep({ runId: detail.runId, stepId, sequence: preview.sequence })
+          setPendingAction(null)
+          onRunChanged()
+          break
+        }
+        case 'skip': {
+          await SkipStep({ runId: detail.runId, stepId, sequence: preview.sequence })
+          setPendingAction(null)
+          setNotice(`Skipped step ${stepId}. Resume when ready to continue.`)
+          onRunChanged()
+          break
+        }
+        case 'rerun': {
+          const result = await RerunFromStep({
+            parentRunId: detail.runId,
+            stepId,
+            sequence: preview.sequence,
+            feedback,
+          })
+          setPendingAction(null)
+          setFeedback('')
+          if (result.id && result.id !== detail.runId) {
+            onOpenRun(result.id)
+          } else {
+            onRunChanged()
+          }
+          break
+        }
+        case 'run_again': {
+          const result = await RunAgain(detail.runId)
+          setPendingAction(null)
+          if (result.id && result.id !== detail.runId) {
+            onOpenRun(result.id)
+          } else {
+            onRunChanged()
+          }
+          break
+        }
+      }
+    } catch {
+      setError('Action could not be applied. Refresh the run state and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const latestRejectedFeedback = [...(detail.approvals ?? [])]
+    .reverse()
+    .find(item => item.decision === 'rejected' && item.feedback)?.feedback ?? ''
+
+  const steps = detail.steps ?? []
+  const approvedBoundaryWaiting = status === Status.Running &&
+    detail.nextStep > 0 &&
+    detail.nextStep < steps.length &&
+    steps[detail.nextStep - 1]?.kind === 'approval' &&
+    steps[detail.nextStep - 1]?.status === Status.Completed &&
+    steps[detail.nextStep]?.status === Status.Pending &&
+    (steps[detail.nextStep]?.attempts?.length ?? 0) === 0
+
+  const canRerun = status === Status.Completed || status === Status.Failed || status === Status.Cancelled
+  const canRunAgain = canRerun || status === Status.Interrupted
+
+  return <div className="em-controls-wrap">
+    <div className="em-controls" role="toolbar" aria-label="Execution controls">
+      {status === Status.Running && <>
+        {approvedBoundaryWaiting && (
+          <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
+            Continue
+          </button>
+        )}
+        <button type="button" disabled={busy} onClick={handlePause}>Pause</button>
+        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+          Cancel
+        </button>
+      </>}
+      {status === Status.Paused && <>
+        <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
+          Resume
+        </button>
+        {activeStepId && <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
+          Skip {activeStepId}
+        </button>}
+        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+          Cancel
+        </button>
+      </>}
+      {status === Status.AwaitingApproval && (
+        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+          Cancel run
+        </button>
+      )}
+      {status === Status.Failed && activeStepId && <>
+        <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('retry', activeStepId)}>
+          Retry {activeStepId}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
+          Skip {activeStepId}
+        </button>
+      </>}
+      {canRerun && rerunStepId && (
+        <button type="button" disabled={busy} onClick={() => void requestPreview('rerun', rerunStepId, latestRejectedFeedback)}>
+          Rerun from {rerunStepId}
+        </button>
+      )}
+      {canRunAgain && (
+        <button type="button" disabled={busy} onClick={() => void requestPreview('run_again', '')}>
+          Run again
+        </button>
+      )}
+    </div>
+
+    {notice && <div className="em-inline-note" role="status">{notice}</div>}
+    {error && <div className="em-inline-error" role="alert">{error}</div>}
+
+    {pendingAction && <div className="em-confirm" role="region" aria-label="Confirm execution action">
+      <div className="em-confirm-head">
+        <strong>{actionHeading(pendingAction.action, pendingAction.stepId)}</strong>
+        <button type="button" onClick={() => setPendingAction(null)}>Dismiss</button>
+      </div>
+      <p>{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>
+
+      {pendingAction.preview.allowed && <dl className="em-confirm-plan">
+        {(pendingAction.preview.reusedSteps?.length ?? 0) > 0 && (
+          <div><dt>Reused steps</dt><dd>{pendingAction.preview.reusedSteps!.join(', ')}</dd></div>
+        )}
+        {(pendingAction.preview.stepsToRun?.length ?? 0) > 0 && (
+          <div><dt>Steps that will run</dt><dd>{pendingAction.preview.stepsToRun!.join(', ')}</dd></div>
+        )}
+        {(pendingAction.preview.invalidatedSteps?.length ?? 0) > 0 && (
+          <div><dt>Invalidated results</dt><dd>{pendingAction.preview.invalidatedSteps!.join(', ')}</dd></div>
+        )}
+      </dl>}
+
+      {pendingAction.preview.allowed && pendingAction.action === 'rerun' && pendingAction.preview.needsFeedback && (
+        <label className="em-feedback-field">
+          <span>Feedback for {pendingAction.stepId} (literal, non-secret)</span>
+          <textarea
+            aria-label="Rerun feedback"
+            rows={3}
+            placeholder="Describe what to change on this rerun"
+            value={feedback}
+            onChange={e => setFeedback(e.target.value)}
+          />
+        </label>
+      )}
+
+      <div className="em-confirm-actions">
+        <button
+          type="button"
+          className={pendingAction.action === 'cancel' ? 'em-danger-btn' : 'action'}
+          disabled={busy || !pendingAction.preview.allowed}
+          onClick={handleConfirm}
+        >
+          {busy ? 'Applying…' : 'Confirm'}
+        </button>
+        <button type="button" disabled={busy} onClick={() => setPendingAction(null)}>Cancel</button>
+      </div>
+    </div>}
+  </div>
+}

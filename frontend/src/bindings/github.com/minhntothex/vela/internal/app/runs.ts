@@ -11,14 +11,105 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as storage$0 from "../storage/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * CancelActiveRun cancels a running, paused, or approval-waiting execution by run ID.
+ */
+export function CancelActiveRun(runID: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.CancelActiveRun", runID);
+}
 
 export function CancelRun(token: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.CancelRun", token);
 }
 
+/**
+ * DecideApproval records an explicit approval or rejection bound to the shown evidence version.
+ * For approval, trust, confirmation, worker reservation, and workspace lease are all established
+ * BEFORE committing the approval decision so a pre-dispatch failure never leaves an orphaned Running run.
+ */
+export function DecideApproval(req: $models.ApprovalDecisionRequest): $CancellablePromise<$models.RunResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.DecideApproval", req);
+}
+
+/**
+ * PauseRun requests a clean pause at the next step boundary for an active run.
+ */
+export function PauseRun(runID: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PauseRun", runID);
+}
+
+/**
+ * PermissionInteractions reports pending runtime tool permission requests and whether interactive replies are supported.
+ */
+export function PermissionInteractions(runID: string): $CancellablePromise<$models.PermissionInteraction[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PermissionInteractions", runID);
+}
+
+/**
+ * PreviewControl explains which steps will be reused, invalidated, or executed before applying an action.
+ */
+export function PreviewControl(req: $models.ControlPreviewRequest): $CancellablePromise<$models.ControlPreview> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PreviewControl", req);
+}
+
 export function PreviewRun(req: $models.RunRequest): $CancellablePromise<$models.RunPreview> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PreviewRun", req);
+}
+
+/**
+ * ReopenApproval verifies current evidence and opens a fresh pending approval gate
+ * when an approval checkpoint has an expired or missing pending request.
+ */
+export function ReopenApproval(runID: string, stepID: string): $CancellablePromise<storage$0.ApprovalSummary> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.ReopenApproval", runID, stepID);
+}
+
+/**
+ * RerunFromStep creates and executes a linked child run starting at StepID after full trust confirmation.
+ */
+export function RerunFromStep(req: $models.LinkedRerunRequest): $CancellablePromise<$models.RunResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.RerunFromStep", req);
+}
+
+/**
+ * RespondPermission answers an active, adapter-supported runtime tool permission request.
+ */
+export function RespondPermission(req: $models.PermissionResponseRequest): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.RespondPermission", req);
+}
+
+/**
+ * ResumeRun continues a paused execution or an already-approved gate boundary after full trust confirmation.
+ */
+export function ResumeRun(runID: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.ResumeRun", runID);
+}
+
+/**
+ * RetryStep retries a failed, non-protected step in place after full trust confirmation.
+ */
+export function RetryStep(req: $models.StepControlRequest): $CancellablePromise<$models.RunResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.RetryStep", req);
+}
+
+/**
+ * RunAgain starts a fresh reviewed run from step 1 with a new snapshot and no inherited outputs or approvals.
+ */
+export function RunAgain(runID: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.RunAgain", runID);
+}
+
+/**
+ * SkipStep marks a permitted paused or failed current step as skipped without dispatching the next step.
+ */
+export function SkipStep(req: $models.StepControlRequest): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.SkipStep", req);
 }
 
 export function StartRun(token: string): $CancellablePromise<$models.RunResult> {

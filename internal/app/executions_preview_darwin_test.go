@@ -322,6 +322,96 @@ func TestGetResolvedStepInputsRedactsAndShowsPendingOrResolvedOutputs(t *testing
 	}
 }
 
+func TestGetResolvedStepInputsCapsOversizedAndBlocksBinaryArtifacts(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	workspace := t.TempDir()
+
+	db, err := storage.Open(ctx, filepath.Join(dir, "inputs-cap.db"))
+	check(t, err)
+	t.Cleanup(func() { db.Close() })
+
+	const secret = "VELA_CAP_SECRET_999"
+	m := New(db, secret)
+	store, err := artifacts.Open(dir, 1<<20)
+	check(t, err)
+	t.Cleanup(func() { store.Close() })
+	execs := NewExecutions(m, store, events.NewHub(events.HubConfig{}))
+	t.Cleanup(func() { ShutdownExecutions(execs) })
+
+	def := workflow.Definition{
+		Version: 1,
+		Name:    "CappedInputs",
+		Steps: []workflow.Step{
+			{
+				ID:         "produce",
+				Type:       workflow.Command,
+				Executable: "/usr/bin/true",
+				Outputs: map[string]workflow.Output{
+					"big": {Source: workflow.File, Path: "big.txt", Filename: "big.txt", Required: true},
+					"bin": {Source: workflow.File, Path: "blob.bin", Filename: "blob.bin", Required: true},
+				},
+			},
+			{
+				ID:     "consume_big",
+				Type:   workflow.Agent,
+				Agent:  "codex",
+				Prompt: "Data: {{ steps.produce.outputs.big.content }}",
+			},
+			{
+				ID:     "consume_bin",
+				Type:   workflow.Agent,
+				Agent:  "codex",
+				Prompt: "Binary: {{ steps.produce.outputs.bin.content }}",
+			},
+		},
+	}
+	ver := storage.WorkflowVersion{ID: "v-cap", WorkflowID: "wf-cap", Definition: def}
+	check(t, db.SaveWorkflowVersion(ctx, ver))
+
+	runID := "run-cap-1"
+	_, err = db.CreateRunSnapshot(ctx, runID, ver.ID, workspace, nil)
+	check(t, err)
+	_, err = db.StartRun(ctx, runID)
+	check(t, err)
+	key := executor.AttemptKey{RunID: runID, StepID: "produce", AttemptID: "a1"}
+	check(t, db.BeginAttempt(ctx, key))
+
+	cap, err := store.Begin(executor.Attempt{Key: key, Workspace: workspace}, def.Steps[0].Outputs)
+	check(t, err)
+	t.Cleanup(func() { cap.Close() })
+
+	// Place secret straddling the 256 KiB preview cap so redaction must run before truncation.
+	bigContent := strings.Repeat("a", defaultArtifactPreviewMaxBytes-8) + secret + strings.Repeat("b", 1024)
+	check(t, os.WriteFile(filepath.Join(workspace, "big.txt"), []byte(bigContent), 0600))
+	check(t, os.WriteFile(filepath.Join(workspace, "blob.bin"), []byte{0x89, 0x50, 0x00, 0xff}, 0600))
+
+	published, err := cap.Publish(artifacts.Input{})
+	check(t, err)
+	check(t, db.FinishAttempt(ctx, key, storage.Completed, nil, published))
+
+	bigRes, err := execs.GetResolvedStepInputs(ctx, runID, "consume_big")
+	check(t, err)
+	if !bigRes.Truncated {
+		t.Fatal("expected oversized resolved prompt to be marked truncated")
+	}
+	if len(bigRes.Prompt) > defaultArtifactPreviewMaxBytes {
+		t.Fatalf("expected prompt capped at %d bytes, got %d", defaultArtifactPreviewMaxBytes, len(bigRes.Prompt))
+	}
+	if strings.Contains(bigRes.Prompt, secret) || strings.Contains(bigRes.Prompt, "VELA_CAP") {
+		t.Fatalf("secret leaked across preview cap: %q", bigRes.Prompt[max(0, len(bigRes.Prompt)-64):])
+	}
+	if !utf8.ValidString(bigRes.Prompt) {
+		t.Fatal("truncated resolved prompt broke UTF-8")
+	}
+
+	binRes, err := execs.GetResolvedStepInputs(ctx, runID, "consume_bin")
+	check(t, err)
+	if !strings.Contains(binRes.Prompt, "[Binary output produce.bin]") {
+		t.Fatalf("expected binary output placeholder, got %q", binRes.Prompt)
+	}
+}
+
 func TestSaveAttemptLogsAndArtifactDialogCancelAndWriteErrors(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
