@@ -61,10 +61,9 @@ func confirmProbe(ctx context.Context, agent, path string) bool {
 }
 
 func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, start bool) bool {
-	title, action := "Show reviewed files?", "Show preview"
+	title, action := app.ConfirmDialogCopy(app.ConfirmActionFromContext(ctx), start)
 	lines := []string{review.Workflow.Definition.Name, review.Workspace}
 	if start {
-		title, action = "Start this workflow?", "Start"
 		lines = append(lines, "Commands can change files. Agents may send prompts to their provider.")
 		for _, step := range preview.Steps {
 			argv, _ := json.Marshal(append([]string{step.Executable}, step.Args...))

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,6 +33,35 @@ steps:
     executable: /usr/bin/touch
     args: ["{{ inputs.task }}"]
 `
+
+func waitCheckpointSettled(t *testing.T, ctx context.Context, r *Runs, runID string) storage.Checkpoint {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		r.mu.Lock()
+		active := false
+		for _, w := range r.active {
+			if w.id == runID {
+				active = true
+				break
+			}
+		}
+		r.mu.Unlock()
+		if !active {
+			cp, err := r.m.db.LoadCheckpoint(ctx, runID)
+			if err == nil && cp.Status != storage.Running {
+				return cp
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for run %s to settle: %v", runID, ctx.Err())
+		case <-time.After(15 * time.Millisecond):
+		}
+	}
+	t.Fatalf("timed out waiting for run %s to settle", runID)
+	return storage.Checkpoint{}
+}
 
 func runFixture(t *testing.T, source string, project storage.Project) (*Runs, RunRequest) {
 	t.Helper()
@@ -131,8 +161,12 @@ func TestRunInputsAndSnapshot(t *testing.T) {
 	q.Inputs["task"] = "replacement"
 	result, err := r.StartRun(ctx, p.Token)
 	check(t, err)
-	if result.Status != "completed" || result.CleanupUncertain {
+	if result.Status != "running" || result.CleanupUncertain {
 		t.Fatal(result)
+	}
+	cp := waitCheckpointSettled(t, ctx, r, result.ID)
+	if cp.Status != storage.Completed || cp.Uncertain {
+		t.Fatal(cp.Status, cp.Uncertain)
 	}
 	snap, err := r.m.db.LoadRunSnapshot(ctx, result.ID)
 	check(t, err)
@@ -194,18 +228,16 @@ func TestCancelActiveRun(t *testing.T) {
 	r, q := runFixture(t, source, storage.Project{})
 	p, err := r.PreviewRun(ctx, q)
 	check(t, err)
-	done := make(chan RunResult, 1)
-	go func() { result, _ := r.StartRun(ctx, p.Token); done <- result }()
+	result, err := r.StartRun(ctx, p.Token)
+	check(t, err)
+	if result.Status != "running" || result.CleanupUncertain {
+		t.Fatal(result)
+	}
 	for {
 		check(t, ctx.Err())
-		r.mu.Lock()
-		w := r.active[p.Token]
-		r.mu.Unlock()
-		if w != nil {
-			cp, err := r.m.db.LoadCheckpoint(ctx, w.id)
-			if err == nil && cp.Steps[1].Status == storage.Running {
-				break
-			}
+		cp, err := r.m.db.LoadCheckpoint(ctx, result.ID)
+		if err == nil && cp.Steps[1].Status == storage.Running {
+			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -217,13 +249,9 @@ func TestCancelActiveRun(t *testing.T) {
 		t.Fatal("stale cancellation")
 	}
 	check(t, r.CancelRun(ctx, p.Token))
-	select {
-	case result := <-done:
-		if result.Status != "cancelled" || result.CleanupUncertain {
-			t.Fatal(result)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	cp := waitCheckpointSettled(t, ctx, r, result.ID)
+	if cp.Status != storage.Cancelled {
+		t.Fatal(cp.Status, cp.Uncertain)
 	}
 	if _, err := os.Stat(filepath.Join(p.Workspace, "after")); !os.IsNotExist(err) {
 		t.Fatal("dispatched after cancellation")
@@ -254,8 +282,11 @@ func TestContextPreviewAndRevalidation(t *testing.T) {
 	check(t, err)
 	result, err := r.StartRun(ctx, p.Token)
 	check(t, err)
-	if result.Status != "completed" {
+	if result.Status != "running" {
 		t.Fatal(result.Status)
+	}
+	if cp := waitCheckpointSettled(t, ctx, r, result.ID); cp.Status != storage.Completed {
+		t.Fatal(cp.Status)
 	}
 	_, err = os.Stat(filepath.Join(root, "marker policy {{ inputs.task }}"))
 	check(t, err)
@@ -279,8 +310,7 @@ func TestContextAfterCommand(t *testing.T) {
 			check(t, err)
 			result, err := r.StartRun(ctx, p.Token)
 			check(t, err)
-			cp, err := r.m.db.LoadCheckpoint(ctx, result.ID)
-			check(t, err)
+			cp := waitCheckpointSettled(t, ctx, r, result.ID)
 			if cp.Steps[0].Status != storage.Completed {
 				t.Fatal("producer did not finish")
 			}
@@ -309,6 +339,7 @@ func TestFrozenContextReopen(t *testing.T) {
 	check(t, err)
 	result, err := r.StartRun(ctx, p.Token)
 	check(t, err)
+	_ = waitCheckpointSettled(t, ctx, r, result.ID)
 	check(t, r.m.db.Close())
 	dbFile := filepath.Join(dir, "test.db")
 	onDisk, err := os.ReadFile(dbFile)
@@ -505,8 +536,7 @@ func TestReviewedExecutableAtDispatch(t *testing.T) {
 			}
 			result, err := r.StartRun(ctx, p.Token)
 			check(t, err)
-			cp, err := r.m.db.LoadCheckpoint(ctx, result.ID)
-			check(t, err)
+			cp := waitCheckpointSettled(t, ctx, r, result.ID)
 			if cp.Steps[0].Status != storage.Completed {
 				t.Fatal("replacement step failed")
 			}
@@ -554,9 +584,8 @@ func TestFrozenTimeout(t *testing.T) {
 			check(t, err)
 			result, err := r.StartRun(ctx, p.Token)
 			check(t, err)
+			cp := waitCheckpointSettled(t, ctx, r, result.ID)
 			snap, err := r.m.db.LoadRunSnapshot(ctx, result.ID)
-			check(t, err)
-			cp, err := r.m.db.LoadCheckpoint(ctx, result.ID)
 			check(t, err)
 			if snap.Frozen.DefaultTimeout != time.Duration(tc.defaultSeconds)*time.Second || cp.Status != tc.want || len(cp.Steps[0].Attempts) != 1 {
 				t.Fatal("timeout mismatch", cp.Status)
@@ -609,5 +638,118 @@ func TestPendingAndFileScope(t *testing.T) {
 	check(t, os.WriteFile(filepath.Join(root, "prompt.md"), []byte("changed"), 0600))
 	if _, err = r.StartRun(ctx, p.Token); err == nil {
 		t.Fatal("changed prompt launched")
+	}
+}
+
+func TestStartRunAsyncDispatchSurvivesRequestCancel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	startedFile := filepath.Join(root, "started.txt")
+	t.Setenv("VELA_M66_STARTED", startedFile)
+	source := `version: 1
+name: AsyncStart
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: slow
+    type: command
+    executable: /bin/sh
+    args: ["-c", "echo started > \"$VELA_M66_STARTED\"; sleep 5"]
+`
+	r, q := runFixture(t, source, storage.Project{Root: root})
+	p, err := r.PreviewRun(ctx, q)
+	check(t, err)
+
+	reqCtx, cancelReq := context.WithCancel(ctx)
+	start := time.Now()
+	result, err := r.StartRun(reqCtx, p.Token)
+	cancelReq()
+	check(t, err)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("StartRun blocked waiting for slow command (%v)", elapsed)
+	}
+	if result.ID == "" || result.Status != "running" {
+		t.Fatalf("expected immediate running result, got %+v", result)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, statErr := os.Stat(startedFile); statErr == nil {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if _, statErr := os.Stat(startedFile); statErr != nil {
+		t.Fatalf("slow command did not stay running after request context cancel: %v", statErr)
+	}
+
+	check(t, r.CancelRun(ctx, p.Token))
+	cp := waitCheckpointSettled(t, ctx, r, result.ID)
+	if cp.Status != storage.Cancelled {
+		t.Fatalf("expected cancelled after CancelRun, got %s", cp.Status)
+	}
+}
+
+func TestStartRunUnbornGitRepoAndUnverifiedReason(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	cmd := exec.Command("git", "init")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init failed: %v: %s", err, out)
+	}
+
+	r, q := runFixture(t, markWorkflow, storage.Project{Root: root})
+	p, err := r.PreviewRun(ctx, q)
+	check(t, err)
+	result, err := r.StartRun(ctx, p.Token)
+	check(t, err)
+	if result.Status != "running" {
+		t.Fatalf("expected running result in unborn git repo, got %+v", result)
+	}
+	cp := waitCheckpointSettled(t, ctx, r, result.ID)
+	if cp.Status != storage.Completed {
+		t.Fatalf("expected completed run in unborn git repo, got %s", cp.Status)
+	}
+
+	// Corrupt .git/HEAD: StartRun must fail closed with a fixed safe reason and no path leakage.
+	check(t, os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("not-a-ref\n"), 0600))
+	p2, err := r.PreviewRun(ctx, q)
+	check(t, err)
+	_, err = r.StartRun(ctx, p2.Token)
+	if !errors.Is(err, workspace.ErrUnverified) {
+		t.Fatalf("expected ErrUnverified for corrupt git repo, got %v", err)
+	}
+	if err.Error() != "Workspace state could not be verified. Check the folder and Git repository." {
+		t.Fatalf("unexpected safe reason: %q", err.Error())
+	}
+	if strings.Contains(err.Error(), root) {
+		t.Fatalf("error leaked workspace path: %q", err.Error())
+	}
+}
+
+func TestConfirmDialogCopyPerAction(t *testing.T) {
+	cases := []struct {
+		action ConfirmAction
+		start  bool
+		title  string
+		button string
+	}{
+		{ConfirmAction{Kind: "start"}, false, "Show reviewed files?", "Show preview"},
+		{ConfirmAction{Kind: "start"}, true, "Start this workflow?", "Start"},
+		{ConfirmAction{Kind: "approve", StepID: "approve"}, true, "Approve and continue workflow?", "Approve and continue"},
+		{ConfirmAction{Kind: "rerun", StepID: "test"}, true, "Rerun from step test?", "Rerun"},
+		{ConfirmAction{Kind: "rerun"}, true, "Rerun this workflow?", "Rerun"},
+		{ConfirmAction{Kind: "retry", StepID: "build"}, true, "Retry step build?", "Retry"},
+		{ConfirmAction{Kind: "resume"}, true, "Resume this workflow?", "Resume"},
+		{ConfirmAction{Kind: "run_again"}, true, "Run this workflow again?", "Run again"},
+	}
+	for _, tc := range cases {
+		title, button := ConfirmDialogCopy(tc.action, tc.start)
+		if title != tc.title || button != tc.button {
+			t.Fatalf("ConfirmDialogCopy(%+v, %v) = (%q, %q), want (%q, %q)", tc.action, tc.start, title, button, tc.title, tc.button)
+		}
 	}
 }

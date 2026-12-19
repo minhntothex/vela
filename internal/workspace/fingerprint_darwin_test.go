@@ -91,6 +91,44 @@ func TestGitChanges(t *testing.T) {
 	changed("branch with same commit")
 }
 
+func TestGitUnbornHead(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+
+	last := snapshot(t, dir)
+	if err := Verify(t.Context(), dir, last); err != nil {
+		t.Fatalf("unborn repo verify: %v", err)
+	}
+	changed := func(reason string) {
+		t.Helper()
+		if err := Verify(t.Context(), dir, last); err != ErrChanged {
+			t.Fatalf("%s: got %v, want ErrChanged", reason, err)
+		}
+		last = snapshot(t, dir)
+	}
+
+	file := filepath.Join(dir, "readme.txt")
+	write(t, file, "hello")
+	changed("untracked file in unborn repo")
+
+	git(t, dir, "add", "readme.txt")
+	changed("staged file in unborn repo")
+
+	git(t, dir, "checkout", "-qb", "feature")
+	changed("unborn branch rename")
+
+	git(t, dir, "commit", "-qm", "initial")
+	changed("first commit from unborn head")
+
+	// Corrupt HEAD in an unborn repo must still fail closed with ErrUnverified.
+	corrupt := t.TempDir()
+	git(t, corrupt, "init", "-q")
+	write(t, filepath.Join(corrupt, ".git", "HEAD"), "not-a-valid-ref\n")
+	if got, err := Capture(t.Context(), corrupt); err != ErrUnverified || got != (Fingerprint{}) {
+		t.Fatalf("corrupt HEAD: got=%x err=%v, want ErrUnverified", got, err)
+	}
+}
+
 func TestGitMetadataLinks(t *testing.T) {
 	for _, tc := range []struct {
 		name, target, through string

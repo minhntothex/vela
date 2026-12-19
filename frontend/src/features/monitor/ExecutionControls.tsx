@@ -14,6 +14,42 @@ import { Status, type RunDetail, type StepDetail } from '../../bindings/github.c
 
 export type ControlAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'skip' | 'run_again'
 
+const SAFE_CONTROL_REASONS = new Set([
+  'Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run.',
+  'Workspace is busy with another active run.',
+  'Workspace state could not be verified. Check the folder and Git repository.',
+  'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
+  'Workflow review is required before continuing.',
+  'Approval review is required before continuing.',
+  'Confirmation was cancelled.',
+  'Maximum concurrent runs reached. Wait for an active run to finish.',
+  'Execution state changed; refresh before repeating this action.',
+])
+
+function safeBackendReason(err: unknown): string | null {
+  let raw = ''
+  if (err instanceof Error) raw = err.message
+  else if (typeof err === 'string') raw = err
+  else if (err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string') {
+    raw = (err as { message: string }).message
+  }
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (SAFE_CONTROL_REASONS.has(trimmed)) return trimmed
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { message?: unknown }
+      if (typeof parsed.message === 'string') {
+        const inner = parsed.message.trim()
+        if (SAFE_CONTROL_REASONS.has(inner)) return inner
+      }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
 export interface ExecutionControlsProps {
   detail: RunDetail
   selectedStep?: StepDetail
@@ -164,8 +200,11 @@ export function ExecutionControls({
           break
         }
       }
-    } catch {
-      setError('Action could not be applied. Refresh the run state and try again.')
+    } catch (err) {
+      const reason = safeBackendReason(err)
+      setError(reason
+        ? `Action could not be applied: ${reason}`
+        : 'Action could not be applied. Refresh the run state and try again.')
     } finally {
       setBusy(false)
     }
@@ -184,6 +223,10 @@ export function ExecutionControls({
     steps[detail.nextStep]?.status === Status.Pending &&
     (steps[detail.nextStep]?.attempts?.length ?? 0) === 0
 
+  const activeStepProtected = Boolean(activeStepId) && steps.some(step =>
+    step.kind === 'approval' && !step.disabled && step.target === activeStepId,
+  )
+  const canRetry = status === Status.Failed && Boolean(activeStepId) && !activeStepProtected && !detail.uncertain
   const canRerun = status === Status.Completed || status === Status.Failed || status === Status.Cancelled
   const canRunAgain = canRerun || status === Status.Interrupted
 
@@ -217,9 +260,11 @@ export function ExecutionControls({
         </button>
       )}
       {status === Status.Failed && activeStepId && <>
-        <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('retry', activeStepId)}>
-          Retry {activeStepId}
-        </button>
+        {canRetry && (
+          <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('retry', activeStepId)}>
+            Retry {activeStepId}
+          </button>
+        )}
         <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
           Skip {activeStepId}
         </button>

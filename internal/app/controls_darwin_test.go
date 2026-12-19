@@ -125,14 +125,16 @@ steps:
 	})
 	check(t, err)
 
-	// 1. Initial run fails at "test" because fail-test marker exists.
+	// 1. Initial run starts asynchronously and fails at "test" because fail-test marker exists.
 	res, err := r.StartRun(ctx, preview.Token)
 	check(t, err)
-	if res.Status != "failed" || res.Step != "test" {
-		t.Fatalf("expected initial failure at test, got %+v", res)
+	if res.Status != "running" {
+		t.Fatalf("expected running start result, got %+v", res)
 	}
-	failedSnap, err := execs.GetRunSnapshot(ctx, res.ID)
-	check(t, err)
+	failedSnap := waitRunSettled(t, ctx, r, execs, res.ID)
+	if failedSnap.Status != storage.Failed || failedSnap.NextStep != 2 {
+		t.Fatalf("expected initial failure at test, got %+v", failedSnap)
+	}
 
 	// Preview retry explains reused & remaining steps; skip is blocked because test has required output.
 	retryPrev, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: res.ID, Action: "retry", StepID: "test"})
@@ -280,37 +282,35 @@ steps:
 	preview, err := r.PreviewRun(ctx, req)
 	check(t, err)
 
-	// Start run in goroutine and request pause while step "first" is running.
-	doneCh := make(chan RunResult, 1)
-	go func() {
-		res, _ := r.StartRun(ctx, preview.Token)
-		doneCh <- res
-	}()
-
-	var runID string
+	// Start run asynchronously and request pause while step "first" is running.
+	res, err := r.StartRun(ctx, preview.Token)
+	check(t, err)
+	if res.Status != "running" || res.ID == "" {
+		t.Fatalf("expected running start result, got %+v", res)
+	}
+	runID := res.ID
+	paused := false
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		page, _ := execs.ListRuns(ctx, storage.HistoryFilter{Limit: 5})
-		if len(page.Items) > 0 {
-			runID = page.Items[0].RunID
+		snapNow, snapErr := execs.GetRunSnapshot(ctx, runID)
+		if snapErr == nil && len(snapNow.Steps) > 0 && snapNow.Steps[0].Status == storage.Running {
 			if err := r.PauseRun(ctx, runID); err == nil {
+				paused = true
 				break
 			}
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	if runID == "" {
+	if !paused {
 		t.Fatal("run never became active for pause")
 	}
 
-	pausedRes := <-doneCh
-	if pausedRes.Status != "paused" {
-		t.Fatalf("expected paused at boundary, got %+v", pausedRes)
+	snap := waitRunSettled(t, ctx, r, execs, runID)
+	if snap.Status != storage.Paused {
+		t.Fatalf("expected paused at boundary, got %+v", snap)
 	}
 
 	// Skip "optional" while paused, then resume to complete "final".
-	snap, err := execs.GetRunSnapshot(ctx, runID)
-	check(t, err)
 	skipPrev, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: runID, Action: "skip", StepID: "optional"})
 	check(t, err)
 	if !skipPrev.Allowed {
@@ -483,11 +483,13 @@ steps:
 	check(t, err)
 	res, err := r.StartRun(ctx, preview.Token)
 	check(t, err)
-	if res.Status != "awaiting_approval" {
-		t.Fatalf("expected awaiting_approval, got %+v", res)
+	if res.Status != "running" {
+		t.Fatalf("expected running start result, got %+v", res)
 	}
-	snap, err := execs.GetRunSnapshot(ctx, res.ID)
-	check(t, err)
+	snap := waitRunSettled(t, ctx, r, execs, res.ID)
+	if snap.Status != storage.AwaitingApproval {
+		t.Fatalf("expected awaiting_approval, got %+v", snap)
+	}
 	if snap.PendingApproval == nil {
 		t.Fatal("expected open pending approval")
 	}
@@ -630,12 +632,14 @@ steps:
 	check(t, err)
 	failed, err := r.StartRun(ctx, preview.Token)
 	check(t, err)
-	if failed.Status != "failed" {
-		t.Fatalf("expected failed run, got %+v", failed)
+	if failed.Status != "running" {
+		t.Fatalf("expected running start result, got %+v", failed)
+	}
+	snap := waitRunSettled(t, ctx, r, execs, failed.ID)
+	if snap.Status != storage.Failed {
+		t.Fatalf("expected failed run, got %+v", snap)
 	}
 	check(t, os.Remove(flagFile))
-	snap, err := execs.GetRunSnapshot(ctx, failed.ID)
-	check(t, err)
 
 	retryReq := StepControlRequest{RunID: failed.ID, StepID: "work", Sequence: snap.LastSequence}
 
@@ -743,12 +747,14 @@ steps:
 	check(t, err)
 	parent, err := r.StartRun(ctx, preview.Token)
 	check(t, err)
-	if parent.Status != "completed" {
-		t.Fatalf("expected fast completed parent, got %+v", parent)
+	if parent.Status != "running" {
+		t.Fatalf("expected running start result, got %+v", parent)
+	}
+	parentSnap := waitRunSettled(t, ctx, r, execs, parent.ID)
+	if parentSnap.Status != storage.Completed {
+		t.Fatalf("expected fast completed parent, got %+v", parentSnap)
 	}
 	check(t, os.Remove(fastFlag))
-	parentSnap, err := execs.GetRunSnapshot(ctx, parent.ID)
-	check(t, err)
 
 	// Start linked rerun with a short-lived request context and cancel it right after RerunFromStep returns.
 	reqCtx, cancelReq := context.WithCancel(ctx)
@@ -800,5 +806,290 @@ steps:
 	check(t, err)
 	if finalChild.Status != storage.Cancelled {
 		t.Fatalf("expected child run cancelled by ShutdownRuns, got %+v", finalChild)
+	}
+}
+
+func TestM66SafeRefusalReasonsAndActionSpecificConfirmations(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	source := `version: 1
+name: ConfirmAndWorkspaceGuard
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: produce
+    type: command
+    executable: /bin/sh
+    args: ["-c", "echo plan-data"]
+    outputs:
+      plan: {source: stdout, filename: plan.txt, required: true}
+  - id: approve
+    type: approval
+    action: apply
+    target: apply
+    reason: Approve applying plan
+    evidence: [steps.produce.outputs.plan]
+  - id: apply
+    type: command
+    executable: /bin/echo
+    args: ["applied"]
+`
+	r, execs, req := executionFixture(t, source, events.HubConfig{FlushInterval: 5 * time.Millisecond})
+	var mu sync.Mutex
+	var actions []ConfirmAction
+	r.confirm = func(c context.Context, _ Review, _ RunPreview, start bool) bool {
+		if start {
+			mu.Lock()
+			actions = append(actions, ConfirmActionFromContext(c))
+			mu.Unlock()
+		}
+		return true
+	}
+
+	preview, err := r.PreviewRun(ctx, req)
+	check(t, err)
+	started, err := r.StartRun(ctx, preview.Token)
+	check(t, err)
+	awaitSnap := waitRunSettled(t, ctx, r, execs, started.ID)
+	if awaitSnap.Status != storage.AwaitingApproval || awaitSnap.PendingApproval == nil {
+		t.Fatalf("expected awaiting approval with open gate, got %+v", awaitSnap)
+	}
+
+	// Approve -> should pass ConfirmAction{Kind: "approve", StepID: "approve"}.
+	_, err = r.DecideApproval(ctx, ApprovalDecisionRequest{
+		RunID:           started.ID,
+		StepID:          "approve",
+		ApprovalID:      awaitSnap.PendingApproval.ID,
+		EvidenceVersion: awaitSnap.PendingApproval.EvidenceVersion,
+		Decision:        "approved",
+	})
+	check(t, err)
+	doneSnap := waitRunSettled(t, ctx, r, execs, started.ID)
+	if doneSnap.Status != storage.Completed {
+		t.Fatalf("expected completed run after approval, got %+v", doneSnap)
+	}
+
+	// Modify a workspace file -> PreviewControl("rerun") and RerunFromStep must return fixed safe reason without leaking path.
+	ws := preview.Workspace
+	extraFile := filepath.Join(ws, "dirty-edit.txt")
+	check(t, os.WriteFile(extraFile, []byte("uncommitted edit"), 0600))
+
+	rerunPreview, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: started.ID, Action: "rerun", StepID: "produce"})
+	check(t, err)
+	const wantChanged = "Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run."
+	if rerunPreview.Allowed || rerunPreview.Reason != wantChanged {
+		t.Fatalf("expected changed workspace refusal in preview, got %+v", rerunPreview)
+	}
+	if strings.Contains(rerunPreview.Reason, ws) {
+		t.Fatalf("preview reason leaked workspace path: %q", rerunPreview.Reason)
+	}
+	_, err = r.RerunFromStep(ctx, LinkedRerunRequest{
+		ParentRunID: started.ID,
+		StepID:      "produce",
+		Sequence:    doneSnap.LastSequence,
+	})
+	if !errors.Is(err, workspace.ErrChanged) || err.Error() != wantChanged {
+		t.Fatalf("expected changed workspace safe error from RerunFromStep, got %v", err)
+	}
+
+	// Restore workspace and execute linked rerun + run_again to verify their confirmation actions.
+	check(t, os.Remove(extraFile))
+	rerunRes, err := r.RerunFromStep(ctx, LinkedRerunRequest{
+		ParentRunID: started.ID,
+		StepID:      "produce",
+		Sequence:    doneSnap.LastSequence,
+	})
+	check(t, err)
+	_ = waitRunSettled(t, ctx, r, execs, rerunRes.ID)
+
+	againRes, err := r.RunAgain(ctx, started.ID)
+	check(t, err)
+	_ = waitRunSettled(t, ctx, r, execs, againRes.ID)
+
+	mu.Lock()
+	got := append([]ConfirmAction(nil), actions...)
+	mu.Unlock()
+	if len(got) != 5 {
+		t.Fatalf("expected 5 confirmation actions, got %+v", got)
+	}
+	if got[0].Kind != "start" || got[1].Kind != "approve" || got[2].Kind != "rerun" || got[2].StepID != "produce" || got[3].Kind != "rerun" || got[4].Kind != "run_again" {
+		t.Fatalf("unexpected confirmation action sequence: %+v", got)
+	}
+	for _, act := range got[1:] {
+		title, _ := ConfirmDialogCopy(act, true)
+		if title == "Start this workflow?" {
+			t.Fatalf("action %+v unexpectedly used generic Start title", act)
+		}
+	}
+}
+
+func TestM66ApprovalGateAvailableImmediatelyOnNotificationAndErrorsNotIgnored(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	slowMarker := filepath.Join(t.TempDir(), "slow.txt")
+	t.Setenv("VELA_M66_PAUSE", slowMarker)
+	source := `version: 1
+name: ImmediateGate
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: produce
+    type: command
+    executable: /bin/sh
+    args: ["-c", "if [ -f \"$VELA_M66_PAUSE\" ]; then sleep 0.35; fi; echo plan-ready"]
+    outputs:
+      plan: {source: stdout, filename: plan.txt, required: true}
+  - id: approve
+    type: approval
+    action: apply
+    target: apply
+    reason: Review plan
+    evidence: [steps.produce.outputs.plan]
+  - id: apply
+    type: command
+    executable: /bin/echo
+    args: ["applied"]
+`
+	r, execs, req := executionFixture(t, source, events.HubConfig{FlushInterval: 5 * time.Millisecond})
+
+	// Helper: assert the VERY FIRST awaiting_approval event already has PendingApproval in GetRunSnapshot.
+	waitFirstApprovalBatchHasGate := func(sub *events.Subscription, runID string) storage.RunDetail {
+		t.Helper()
+		deadline := time.After(8 * time.Second)
+		for {
+			select {
+			case batch, ok := <-sub.C():
+				if !ok {
+					t.Fatalf("subscription closed before awaiting_approval for %s", runID)
+				}
+				for _, ev := range batch.Events {
+					if ev.RunID == runID && ev.Status == string(storage.AwaitingApproval) {
+						snap, err := execs.GetRunSnapshot(ctx, runID)
+						check(t, err)
+						if snap.PendingApproval == nil {
+							t.Fatalf("run %s notified awaiting_approval before PendingApproval was stored", runID)
+						}
+						if snap.PendingApproval.StepID != "approve" {
+							t.Fatalf("unexpected pending approval step: %+v", snap.PendingApproval)
+						}
+						return snap
+					}
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for awaiting_approval batch on %s", runID)
+			}
+		}
+	}
+
+	// 1. StartRun -> immediate gate on first awaiting_approval notification.
+	preview, err := r.PreviewRun(ctx, req)
+	check(t, err)
+	sub1 := SubscribeAllRuns(execs)
+	started, err := r.StartRun(ctx, preview.Token)
+	check(t, err)
+	_ = waitFirstApprovalBatchHasGate(sub1, started.ID)
+	sub1.Close()
+	snap1 := waitRunSettled(t, ctx, r, execs, started.ID)
+
+	// Reject to allow linked rerun.
+	_, err = r.DecideApproval(ctx, ApprovalDecisionRequest{
+		RunID:           started.ID,
+		StepID:          "approve",
+		ApprovalID:      snap1.PendingApproval.ID,
+		EvidenceVersion: snap1.PendingApproval.EvidenceVersion,
+		Decision:        "rejected",
+		Feedback:        "revise",
+	})
+	check(t, err)
+	rejectedSnap := waitRunSettled(t, ctx, r, execs, started.ID)
+
+	// 2. Linked rerun -> pause before approve, then ResumeRun -> subscribe BEFORE resuming and verify
+	// first awaiting_approval batch already has PendingApproval open!
+	check(t, os.WriteFile(slowMarker, []byte("1"), 0600))
+	child, err := r.RerunFromStep(ctx, LinkedRerunRequest{
+		ParentRunID: started.ID,
+		StepID:      "produce",
+		Sequence:    rejectedSnap.LastSequence,
+	})
+	check(t, err)
+	paused := false
+	pauseDeadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(pauseDeadline) {
+		snapNow, snapErr := execs.GetRunSnapshot(ctx, child.ID)
+		if snapErr == nil && len(snapNow.Steps) > 0 && snapNow.Steps[0].Status == storage.Running {
+			if err := r.PauseRun(ctx, child.ID); err == nil {
+				paused = true
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !paused {
+		t.Fatal("failed to pause child rerun before approval step")
+	}
+	pausedSnap := waitRunSettled(t, ctx, r, execs, child.ID)
+	if pausedSnap.Status != storage.Paused {
+		t.Fatalf("expected paused child before approve, got %+v", pausedSnap)
+	}
+
+	subResume := SubscribeRun(execs, child.ID)
+	defer subResume.Close()
+	_, err = r.ResumeRun(ctx, child.ID)
+	check(t, err)
+	_ = waitFirstApprovalBatchHasGate(subResume, child.ID)
+	_ = waitRunSettled(t, ctx, r, execs, child.ID)
+
+	// 3. Linked rerun straight to approval -> subscribe on global hub BEFORE RerunFromStep and verify
+	// the very first awaiting_approval event already has PendingApproval open.
+	check(t, os.Remove(slowMarker))
+	subAll := SubscribeAllRuns(execs)
+	defer subAll.Close()
+	child2, err := r.RerunFromStep(ctx, LinkedRerunRequest{
+		ParentRunID: started.ID,
+		StepID:      "produce",
+		Sequence:    rejectedSnap.LastSequence,
+	})
+	check(t, err)
+	_ = waitFirstApprovalBatchHasGate(subAll, child2.ID)
+	_ = waitRunSettled(t, ctx, r, execs, child2.ID)
+
+	// 4. Verify openPendingGate errors are NOT ignored during runReviewed:
+	// corrupt workspace git state right as awaiting_approval commits so openPendingGate fails,
+	// and verify LastGateError records it and a system log chunk is published.
+	subErr := SubscribeAllRuns(execs)
+	defer subErr.Close()
+	r.m.db.SetEventHook(func(committed []storage.RunEvent) {
+		if _, _, ok := awaitingApprovalStep(committed); ok {
+			gitDir := filepath.Join(preview.Workspace, ".git")
+			_ = os.MkdirAll(gitDir, 0700)
+			_ = os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("corrupt\n"), 0600)
+		}
+	})
+	child3, err := r.RerunFromStep(ctx, LinkedRerunRequest{
+		ParentRunID: started.ID,
+		StepID:      "produce",
+		Sequence:    rejectedSnap.LastSequence,
+	})
+	check(t, err)
+	_ = waitRunSettled(t, ctx, r, execs, child3.ID)
+	if !errors.Is(LastGateError(r, child3.ID), workspace.ErrUnverified) {
+		t.Fatalf("expected recorded ErrUnverified gate error for %s, got %v", child3.ID, LastGateError(r, child3.ID))
+	}
+	sawSystemLog := false
+	logDeadline := time.After(2 * time.Second)
+	for !sawSystemLog {
+		select {
+		case batch := <-subErr.C():
+			for _, chunk := range batch.Logs {
+				if chunk.RunID == child3.ID && chunk.Stream == "system" && strings.Contains(chunk.Text, "Approval gate could not be opened") {
+					sawSystemLog = true
+					break
+				}
+			}
+		case <-logDeadline:
+			t.Fatal("expected system log chunk when openPendingGate fails")
+		}
 	}
 }

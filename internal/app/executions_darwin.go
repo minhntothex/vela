@@ -45,18 +45,47 @@ type LogReadRequest struct {
 }
 
 // NewExecutions creates the execution read/stream service and connects post-commit
-// storage transitions to the event hub.
+// storage transitions to the event hub. When a run enters awaiting_approval, the
+// pending approval gate is persisted before notifying subscribers so snapshots
+// loaded in response to the event already include the open decision request.
 func NewExecutions(m *Management, store *artifacts.Store, hub *events.Hub) *Executions {
 	if hub == nil {
 		hub = events.NewHub(events.HubConfig{})
 	}
 	e := &Executions{m: m, store: store, hub: hub}
 	m.db.SetEventHook(func(committed []storage.RunEvent) {
+		if runID, stepID, ok := awaitingApprovalStep(committed); ok && store != nil {
+			if _, err := ensurePendingGate(context.Background(), m.db, store, runID, stepID); err != nil {
+				hub.PublishLog(events.LogChunk{
+					RunID:     runID,
+					StepID:    stepID,
+					AttemptID: "approval",
+					Stream:    "system",
+					Text:      "Approval gate could not be opened automatically; reopen approval review after verifying workspace state.",
+				})
+			}
+		}
 		for _, ev := range committed {
 			hub.PublishEvent(toHubEvent(ev))
 		}
 	})
 	return e
+}
+
+func awaitingApprovalStep(committed []storage.RunEvent) (runID, stepID string, ok bool) {
+	var runAwaiting bool
+	for _, ev := range committed {
+		if ev.Status != storage.AwaitingApproval {
+			continue
+		}
+		if ev.Key.StepID != "" {
+			runID = ev.Key.RunID
+			stepID = ev.Key.StepID
+		} else {
+			runAwaiting = true
+		}
+	}
+	return runID, stepID, runAwaiting && runID != "" && stepID != ""
 }
 
 func toHubEvent(ev storage.RunEvent) events.RunEvent {

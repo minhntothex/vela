@@ -39,12 +39,13 @@ steps:
 	check(t, err)
 	res, err := r.StartRun(ctx, preview.Token)
 	check(t, err)
-	if res.Status != "completed" {
-		t.Fatalf("expected completed run, got %+v", res)
+	if res.Status != "running" {
+		t.Fatalf("expected running start result, got %+v", res)
 	}
-
-	detail, err := execs.GetRunSnapshot(ctx, res.ID)
-	check(t, err)
+	detail := waitRunSettled(t, ctx, r, execs, res.ID)
+	if detail.Status != storage.Completed {
+		t.Fatalf("expected completed run, got %+v", detail)
+	}
 	attemptID := detail.Steps[0].Attempts[0].ID
 
 	textExport, err := execs.ExportAttemptLogs(ctx, LogExportRequest{
@@ -435,8 +436,7 @@ steps:
 	check(t, err)
 	res, err := r.StartRun(ctx, preview.Token)
 	check(t, err)
-	detail, err := execs.GetRunSnapshot(ctx, res.ID)
-	check(t, err)
+	detail := waitRunSettled(t, ctx, r, execs, res.ID)
 	attemptID := detail.Steps[0].Attempts[0].ID
 
 	// Without a save dialog attached, SaveAttemptLogs fails cleanly.

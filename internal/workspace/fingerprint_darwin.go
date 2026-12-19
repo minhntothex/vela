@@ -170,24 +170,59 @@ func hashFile(ctx context.Context, root *os.Root, path string, before fs.FileInf
 
 // Read only local Git plumbing. Never invoke worktree filters or refresh the
 // index. Hash staged entries instead of volatile index stat-cache bytes.
+// Supports an unborn HEAD (a valid repository with no commits yet) while
+// staying fail-closed for corrupt or incomplete .git directories.
 func gitState(ctx context.Context, dir string, h io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	for _, args := range [][]string{
-		{"rev-parse", "HEAD^{commit}", "--symbolic-full-name", "HEAD"},
-		{"ls-files", "--stage", "-z"},
-	} {
-		digest := sha256.New()
+
+	runGit := func(args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, "/usr/bin/git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = []string{"GIT_DIR=.git", "GIT_WORK_TREE=.", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 			"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0"}
-		cmd.Stdout = digest
 		cmd.WaitDelay = time.Second
-		if err := cmd.Run(); err != nil {
+		return cmd.Output()
+	}
+
+	headDigest := sha256.New()
+	if headOut, err := runGit("rev-parse", "HEAD^{commit}", "--symbolic-full-name", "HEAD"); err == nil {
+		headDigest.Write(headOut)
+	} else {
+		inside, insideErr := runGit("rev-parse", "--is-inside-work-tree")
+		if insideErr != nil || strings.TrimSpace(string(inside)) != "true" {
 			return ErrUnverified
 		}
-		h.Write(digest.Sum(nil))
+		symRef, symErr := runGit("symbolic-ref", "HEAD")
+		ref := strings.TrimSpace(string(symRef))
+		if symErr != nil || !strings.HasPrefix(ref, "refs/heads/") {
+			return ErrUnverified
+		}
+		// Confirm the symbolic ref is genuinely unborn (show-ref exits 1) rather
+		// than pointing to a corrupt or non-commit object.
+		if _, refErr := runGit("show-ref", "--verify", "--quiet", ref); refErr == nil {
+			return ErrUnverified
+		} else {
+			var exitErr *exec.ExitError
+			if !errors.As(refErr, &exitErr) || exitErr.ExitCode() != 1 {
+				return ErrUnverified
+			}
+		}
+		headDigest.Write([]byte("unborn:"))
+		headDigest.Write([]byte(ref))
 	}
+	h.Write(headDigest.Sum(nil))
+
+	stageDigest := sha256.New()
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "--stage", "-z")
+	cmd.Dir = dir
+	cmd.Env = []string{"GIT_DIR=.git", "GIT_WORK_TREE=.", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0"}
+	cmd.Stdout = stageDigest
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil {
+		return ErrUnverified
+	}
+	h.Write(stageDigest.Sum(nil))
 	return nil
 }

@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RunDialog } from './RunDialog'
+import { Workflows } from './Workflows'
 import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
   ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
+  ListWorkflows: vi.fn(), GetWorkflow: vi.fn(),
   PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
@@ -108,4 +110,57 @@ test('cancel waits for cleanup and hides backend diagnostics', async () => {
   finish({ status: 'failed', id: 'id', cleanupUncertain: true, reason: 'sensitive diagnostic' })
   await waitFor(() => screen.getByText('Cleanup unverified'))
   expect(screen.queryByText(/sensitive/)).toBeNull()
+})
+
+test('starting a run with onStarted closes the dialog and opens the run in monitor immediately', async () => {
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true })
+  api.StartRun.mockResolvedValue({ id: 'run-async-42', status: 'running', step: '', cleanupUncertain: false })
+  const close = vi.fn()
+  const onStarted = vi.fn()
+  render(<RunDialog workflow={workflow} close={close} onStarted={onStarted} />)
+  const input = await screen.findByLabelText('task')
+  fireEvent.change(input, { target: { value: 'Ship it' } })
+  click('Preview run')
+  await screen.findByText('Start run')
+  click('Start run')
+  await waitFor(() => {
+    expect(close).toHaveBeenCalledOnce()
+    expect(onStarted).toHaveBeenCalledWith('run-async-42')
+  })
+})
+
+test('shows fixed safe backend start refusal reasons while hiding arbitrary errors', async () => {
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true })
+  const safeMsg = 'Workspace state could not be verified. Check the folder and Git repository.'
+  api.StartRun.mockRejectedValueOnce(new Error(safeMsg))
+  await open()
+  click('Preview run')
+  await screen.findByText('Start run')
+  click('Start run')
+  await screen.findByText(safeMsg)
+
+  api.StartRun.mockRejectedValueOnce(new Error('/Users/alice/secret-path internal failure'))
+  click('Preview run')
+  await screen.findByText('Start run')
+  click('Start run')
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Start was cancelled or could not be confirmed.')
+  expect(alert.textContent).not.toContain('/Users/alice')
+  expect(alert.textContent).not.toContain('secret-path')
+})
+
+test('deactivating Workflows closes an open RunDialog so a hidden modal cannot trap clicks', async () => {
+  api.ListWorkflows.mockResolvedValue([{ id: workflow.id, versionId: workflow.versionId, name: workflow.definition.Name }])
+  api.GetWorkflow.mockResolvedValue(workflow)
+  const { rerender } = render(<Workflows active onOpenRun={vi.fn()} />)
+  await screen.findByText('Deliver')
+  click('Deliver')
+  await screen.findByRole('button', { name: 'Run…' })
+  fireEvent.click(screen.getByRole('button', { name: 'Run…' }))
+  await waitFor(() => expect(document.querySelector('dialog.wf-run')).not.toBeNull())
+
+  rerender(<Workflows active={false} onOpenRun={vi.fn()} />)
+  await waitFor(() => {
+    expect(document.querySelector('dialog.wf-run')).toBeNull()
+  })
 })

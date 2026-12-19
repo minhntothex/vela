@@ -141,6 +141,19 @@ func runResultFromExecution(id string, out engine.Execution, runErr error) RunRe
 	return result
 }
 
+func ensurePendingGate(ctx context.Context, db *storage.Store, store *artifacts.Store, runID, stepID string) (opened bool, err error) {
+	if existing, err := db.LatestGate(ctx, runID, stepID); err == nil && existing.Decision == "pending" {
+		return false, nil
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, storage.ErrStale) {
+		return false, errStore
+	}
+	decisions := engine.Decisions{Store: db, Artifacts: store}
+	if _, err := decisions.OpenGate(ctx, runID, stepID, time.Now().Add(defaultApprovalTTL)); err != nil {
+		return false, mapSafeError(err, errControlStale)
+	}
+	return true, nil
+}
+
 func (r *Runs) openPendingGate(ctx context.Context, runID string, out engine.Execution) error {
 	if out.Status != engine.AwaitingApproval {
 		return nil
@@ -149,14 +162,27 @@ func (r *Runs) openPendingGate(ctx context.Context, runID string, out engine.Exe
 		if step.Status != engine.AwaitingApproval {
 			continue
 		}
-		if existing, err := r.m.db.LatestGate(ctx, runID, step.StepID); err == nil && existing.Decision == "pending" {
-			return nil
-		} else if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, storage.ErrStale) {
-			return errStore
+		opened, err := ensurePendingGate(ctx, r.m.db, r.store, runID, step.StepID)
+		if err != nil {
+			if r.hub != nil {
+				r.hub.PublishLog(events.LogChunk{
+					RunID:     runID,
+					StepID:    step.StepID,
+					AttemptID: "approval",
+					Stream:    "system",
+					Text:      "Approval gate could not be opened automatically; reopen approval review after verifying workspace state.",
+				})
+			}
+			return err
 		}
-		decisions := engine.Decisions{Store: r.m.db, Artifacts: r.store}
-		if _, err := decisions.OpenGate(ctx, runID, step.StepID, time.Now().Add(defaultApprovalTTL)); err != nil {
-			return errControlStale
+		if opened && r.hub != nil {
+			if cp, cpErr := r.m.db.LoadCheckpoint(ctx, runID); cpErr == nil {
+				r.hub.PublishEvent(events.RunEvent{
+					RunID:    runID,
+					Sequence: cp.LastSequence,
+					Status:   string(storage.AwaitingApproval),
+				})
+			}
 		}
 		return nil
 	}
@@ -289,6 +315,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		if c.Status == storage.Paused {
+			if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
+				out.Reason = mapSafeError(err, errControlStale).Error()
+				return out, nil
+			}
 			out.Allowed = true
 			out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 			out.StepsToRun = enabledStepIDs(steps[c.NextStep:])
@@ -296,6 +326,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		if r.canContinueApproved(ctx, runID, c) {
+			if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
+				out.Reason = mapSafeError(err, errControlStale).Error()
+				return out, nil
+			}
 			out.Allowed = true
 			out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 			out.StepsToRun = enabledStepIDs(steps[c.NextStep:])
@@ -319,6 +353,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		if protectedStep(def, target) {
 			out.Reason = "Approval-protected steps require a linked rerun through the approval gate."
+			return out, nil
+		}
+		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
+			out.Reason = mapSafeError(err, errControlStale).Error()
 			return out, nil
 		}
 		out.Allowed = true
@@ -371,6 +409,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		start, startErr := storage.RerunStart(snap, probe)
 		if startErr != nil || start > c.NextStep {
 			out.Reason = "This step cannot be rerun from the current checkpoint (earlier completed steps or approval rules apply)."
+			return out, nil
+		}
+		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
+			out.Reason = mapSafeError(err, errControlStale).Error()
 			return out, nil
 		}
 		out.Allowed = true
@@ -546,6 +588,7 @@ func (r *Runs) planExisting(ctx context.Context, runID string) (*launchPlan, sto
 // open immediately), while reporting all admission and pre-dispatch errors synchronously.
 func (r *Runs) runReviewed(
 	ctx context.Context,
+	action ConfirmAction,
 	sourceRunID string,
 	execRunID string,
 	parentRunID string,
@@ -554,20 +597,31 @@ func (r *Runs) runReviewed(
 ) (RunResult, error) {
 	initialPlan, detail, snap, err := r.planExisting(ctx, sourceRunID)
 	if err != nil {
-		return RunResult{}, err
+		return RunResult{}, mapSafeError(err, errControlStale)
 	}
-	if r.confirm == nil || !r.confirm(ctx, initialPlan.review, initialPlan.preview, true) || ctx.Err() != nil {
+	confirmCtx := WithConfirmAction(ctx, action)
+	if r.confirm == nil || !r.confirm(confirmCtx, initialPlan.review, initialPlan.preview, true) {
+		if ctx.Err() != nil {
+			return RunResult{}, errStart
+		}
+		return RunResult{}, mapSafeError(errDeclined, errStart)
+	}
+	if ctx.Err() != nil {
 		return RunResult{}, errStart
 	}
 
 	r.mu.Lock()
 	if r.hasActiveRunLocked(execRunID) || (parentRunID != "" && r.hasActiveRunLocked(parentRunID)) {
 		r.mu.Unlock()
-		return RunResult{}, errControlStale
+		return RunResult{}, mapSafeError(errControlStale, errControlStale)
 	}
-	if r.closing || ctx.Err() != nil || len(r.active) >= initialPlan.settings.MaxConcurrentRuns {
+	if r.closing || ctx.Err() != nil {
 		r.mu.Unlock()
 		return RunResult{}, errStart
+	}
+	if len(r.active) >= initialPlan.settings.MaxConcurrentRuns {
+		r.mu.Unlock()
+		return RunResult{}, mapSafeError(errConcurrency, errStart)
 	}
 	// Background execution must outlive the Wails request context; CancelActiveRun
 	// and ShutdownRuns own cancellation and wait on r.wg.
@@ -620,7 +674,7 @@ func (r *Runs) runReviewed(
 	var leaseErr error
 	lease, leaseErr = workspace.Acquire(snap.Frozen.Workspace, execRunID, snap.Version.Definition.Steps, nil)
 	if leaseErr != nil {
-		return RunResult{}, workspace.ErrBusy
+		return RunResult{}, mapSafeError(leaseErr, errStart)
 	}
 
 	checked, _, _, err := r.planExisting(ctx, sourceRunID)
@@ -630,7 +684,10 @@ func (r *Runs) runReviewed(
 	r.mu.Lock()
 	full := len(r.active) > checked.settings.MaxConcurrentRuns || r.closing
 	r.mu.Unlock()
-	if full || ctx.Err() != nil {
+	if full {
+		return RunResult{}, mapSafeError(errConcurrency, errStart)
+	}
+	if ctx.Err() != nil {
 		return RunResult{}, errStart
 	}
 	active, activeErr := r.m.ActiveProject(ctx)
@@ -652,7 +709,7 @@ func (r *Runs) runReviewed(
 
 	if beforeDispatch != nil {
 		if err := beforeDispatch(ctx, checked); err != nil {
-			return RunResult{}, err
+			return RunResult{}, mapSafeError(err, errControlStale)
 		}
 	}
 
@@ -682,7 +739,10 @@ func (r *Runs) runReviewed(
 		out, runErr := execute(runCtx, scheduler, checked)
 		cleanupUncertain = errors.Is(runErr, executor.ErrCleanup)
 		if runErr == nil || out.ID != "" {
-			_ = r.openPendingGate(runCtx, execRunID, out)
+			if gateErr := r.openPendingGate(runCtx, execRunID, out); gateErr != nil {
+				r.recordGateError(execRunID, gateErr)
+				runErr = errors.Join(runErr, gateErr)
+			}
 		}
 		select {
 		case <-started:
@@ -699,7 +759,7 @@ func (r *Runs) runReviewed(
 	case <-started:
 		return RunResult{ID: execRunID, Status: string(storage.Running)}, nil
 	case err := <-earlyErr:
-		return RunResult{}, err
+		return RunResult{}, mapSafeError(err, errControlStale)
 	}
 }
 
@@ -717,7 +777,7 @@ func (r *Runs) ResumeRun(ctx context.Context, runID string) (RunResult, error) {
 	if c.Status != storage.Paused && !continueApproved {
 		return RunResult{}, errControlStale
 	}
-	return r.runReviewed(ctx, runID, runID, "", nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
+	return r.runReviewed(ctx, ConfirmAction{Kind: "resume"}, runID, runID, "", nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
 		if continueApproved {
 			return s.ContinueAfterGate(runCtx, runID)
 		}
@@ -739,7 +799,7 @@ func (r *Runs) RetryStep(ctx context.Context, req StepControlRequest) (RunResult
 	if c.Status != storage.Failed || c.LastSequence != req.Sequence || c.Uncertain || c.NextStep >= len(c.Steps) || c.Steps[c.NextStep].StepID != stepID {
 		return RunResult{}, errControlStale
 	}
-	return r.runReviewed(ctx, runID, runID, "", nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
+	return r.runReviewed(ctx, ConfirmAction{Kind: "retry", StepID: stepID}, runID, runID, "", nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
 		return s.Retry(runCtx, runID, stepID, req.Sequence)
 	})
 }
@@ -769,7 +829,7 @@ func (r *Runs) RerunFromStep(ctx context.Context, req LinkedRerunRequest) (RunRe
 		Sequence: req.Sequence,
 		Feedback: req.Feedback,
 	}
-	return r.runReviewed(ctx, parentID, newID, parentID, nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
+	return r.runReviewed(ctx, ConfirmAction{Kind: "rerun", StepID: stepID}, parentID, newID, parentID, nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
 		return s.Rerun(runCtx, rerunReq)
 	})
 }
@@ -781,7 +841,7 @@ func (r *Runs) RunAgain(ctx context.Context, runID string) (RunResult, error) {
 		return RunResult{}, errInvalid
 	}
 	newID := rand.Text()
-	return r.runReviewed(ctx, runID, newID, "",
+	return r.runReviewed(ctx, ConfirmAction{Kind: "run_again"}, runID, newID, "",
 		func(runCtx context.Context, checked *launchPlan) error {
 			if err := r.m.db.SaveReviewedSnapshot(runCtx, checked.key, newID, checked.frozen); err != nil {
 				return errStart
@@ -833,14 +893,14 @@ func (r *Runs) DecideApproval(ctx context.Context, req ApprovalDecisionRequest) 
 		}, nil
 	}
 
-	return r.runReviewed(ctx, runID, runID, "",
+	return r.runReviewed(ctx, ConfirmAction{Kind: "approve", StepID: stepID}, runID, runID, "",
 		func(runCtx context.Context, _ *launchPlan) error {
 			freshGate, gErr := r.m.db.LatestGate(runCtx, runID, stepID)
 			if gErr != nil || freshGate.ID != approvalID || hex.EncodeToString(freshGate.EvidenceVersion[:]) != evidenceVersion {
 				return errControlStale
 			}
 			if err := decisions.DecideGate(runCtx, freshGate, storage.Approved, req.Feedback); err != nil {
-				return errControlStale
+				return mapSafeError(err, errControlStale)
 			}
 			return nil
 		},

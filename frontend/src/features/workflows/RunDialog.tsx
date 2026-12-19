@@ -4,6 +4,42 @@ import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/r
 import type { Review, RunPreview, RunResult, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import './run.css'
 
+const SAFE_START_REASONS = new Set([
+  'Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run.',
+  'Workspace is busy with another active run.',
+  'Workspace state could not be verified. Check the folder and Git repository.',
+  'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
+  'Workflow review is required before continuing.',
+  'Approval review is required before continuing.',
+  'Confirmation was cancelled.',
+  'Maximum concurrent runs reached. Wait for an active run to finish.',
+  'Execution state changed; refresh before repeating this action.',
+])
+
+function safeBackendReason(err: unknown): string | null {
+  let raw = ''
+  if (err instanceof Error) raw = err.message
+  else if (typeof err === 'string') raw = err
+  else if (err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string') {
+    raw = (err as { message: string }).message
+  }
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (SAFE_START_REASONS.has(trimmed)) return trimmed
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { message?: unknown }
+      if (typeof parsed.message === 'string') {
+        const inner = parsed.message.trim()
+        if (SAFE_START_REASONS.has(inner)) return inner
+      }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
 function Scope({ review }: { review: Review }) {
   return <>
     <h3>Project context</h3>
@@ -38,9 +74,10 @@ function Preview({ preview }: { preview: RunPreview }) {
   </>
 }
 
-export function RunDialog({ workflow, close }: { workflow: Workflow; close: () => void }) {
+export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; close: () => void; onStarted?: (runId: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
+  const mounted = useRef(true)
   const [review, setReview] = useState<Review>()
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.keys(workflow.definition.Inputs ?? {}).map(name => [name, ''])))
@@ -53,6 +90,7 @@ export function RunDialog({ workflow, close }: { workflow: Workflow; close: () =
   const missing = Object.entries(workflow.definition.Inputs ?? {}).some(([name, input]) => input?.Required && !inputs[name].trim())
 
   useEffect(() => {
+    mounted.current = true
     const el = dialog.current!
     if (el.showModal) el.showModal()
     else el.open = true
@@ -65,7 +103,7 @@ export function RunDialog({ workflow, close }: { workflow: Workflow; close: () =
       if (current) setReview(value)
     }
     load().catch(() => { if (current) setError('Select a project, check its files and reopen the saved workflow.') })
-    return () => { current = false; el.close?.() }
+    return () => { current = false; mounted.current = false; el.close?.() }
   }, [workflow])
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0 }, [preview, result, running])
 
@@ -99,11 +137,22 @@ export function RunDialog({ workflow, close }: { workflow: Workflow; close: () =
     setError('')
     setCancelling(false)
     try {
-      setResult(await runs.StartRun(preview.token))
-    } catch {
+      const res = await runs.StartRun(preview.token)
+      if (!mounted.current) return
+      if (res.id && !res.cleanupUncertain && onStarted) {
+        close()
+        onStarted(res.id)
+        return
+      }
+      setResult(res)
+    } catch (err) {
+      if (!mounted.current) return
       setPreview(undefined)
-      setError('Start was cancelled or could not be confirmed. Check the workspace and run state before trying again.')
-    } finally { setRunning(false) }
+      const reason = safeBackendReason(err)
+      setError(reason ?? 'Start was cancelled or could not be confirmed. Check the workspace and run state before trying again.')
+    } finally {
+      if (mounted.current) setRunning(false)
+    }
   }
   async function cancel() {
     if (!preview || cancelling) return
@@ -120,7 +169,7 @@ export function RunDialog({ workflow, close }: { workflow: Workflow; close: () =
         <h3>{result.cleanupUncertain ? 'Cleanup unverified' : result.status === 'awaiting_approval' ? 'Awaiting approval' : 'Run ' + result.status}</h3>
         <p>Run {result.id} {result.step && ' · Step ' + result.step}</p>
         {result.cleanupUncertain && <p>The workspace is reserved until cleanup can be verified.</p>}
-      </> : running ? <p aria-live="polite">{cancelling ? 'Waiting for cleanup…' : 'Starting workflow and waiting for a checkpoint…'}</p>
+      </> : running ? <p aria-live="polite">{cancelling ? 'Waiting for cleanup…' : 'Confirming and starting run…'}</p>
         : preview ? <Preview preview={preview} /> : review ? <>
           <h3>Run inputs</h3>
           <p>Use nonsecret values. Vela stores them with this run.</p>

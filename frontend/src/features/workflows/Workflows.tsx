@@ -9,7 +9,7 @@ import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/ma
 type Panel = 'import' | 'export' | 'duplicate' | 'delete' | 'discard'
 const unavailable = 'Could not load local workflows. Check the desktop connection and refresh.'
 
-export function Workflows({ active }: { active: boolean }) {
+export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: (runId: string) => void }) {
   const [list, setList] = useState<WorkflowSummary[]>([])
   const [draft, setDraft] = useState<Workflow>()
   const [dirty, setDirty] = useState(false)
@@ -27,7 +27,8 @@ export function Workflows({ active }: { active: boolean }) {
   useEffect(() => {
     const focused = document.activeElement
     if (!active && focused instanceof HTMLElement && root.current?.contains(focused)) focused.blur()
-  }, [active])
+    if (!active && run) setRun(false)
+  }, [active, run])
 
   const issues = draft ? stepIssues(draft.definition) : []
   const invalid = issues.some(row => row.length)
@@ -107,7 +108,7 @@ export function Workflows({ active }: { active: boolean }) {
   }
 
   return <div ref={root} className="wf" hidden={!active}>
-    {run && draft && <RunDialog workflow={draft} close={() => setRun(false)} />}
+    {run && draft && <RunDialog workflow={draft} close={() => setRun(false)} onStarted={onOpenRun} />}
     <header>
       {draft && <><button className="crumb" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</button>
         <Icon name="right" size={15} /></>}

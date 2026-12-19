@@ -121,8 +121,11 @@ steps:
 	start := time.Now()
 	res, err := r.StartRun(ctx, preview.Token)
 	check(t, err)
-	if res.Status != "completed" || res.CleanupUncertain {
+	if res.Status != "running" || res.CleanupUncertain {
 		t.Fatalf("unexpected run result: %+v", res)
+	}
+	if detail := waitRunSettled(t, ctx, r, execs, res.ID); detail.Status != storage.Completed || detail.Uncertain {
+		t.Fatalf("unexpected final run detail: %+v", detail)
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("run stalled behind slow consumer: %v", time.Since(start))
@@ -572,6 +575,9 @@ func TestExecutionsServiceHistoryAndGuards(t *testing.T) {
 	check(t, err)
 	res, err := r.StartRun(ctx, p.Token)
 	check(t, err)
+	if detail := waitRunSettled(t, ctx, r, execs, res.ID); detail.Status != storage.Completed {
+		t.Fatalf("expected completed run, got %+v", detail)
+	}
 
 	page, err := execs.ListRuns(ctx, storage.HistoryFilter{
 		ProjectID: req.ProjectID,

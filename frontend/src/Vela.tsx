@@ -196,7 +196,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       <Appearance theme={theme} choose={choose} />
     </aside>
     <div className="workspace">
-      <Workflows active={screen === 'Workflows'} />
+      <Workflows active={screen === 'Workflows'} onOpenRun={openRun} />
       {screen === 'Executions' && selectedRunId ? (
         <LiveMonitor key={selectedRunId} runId={selectedRunId} onBack={closeRun} onOpenRun={openRun} />
       ) : screen !== 'Workflows' && <>

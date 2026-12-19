@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/events"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workspace"
 )
 
@@ -28,8 +30,137 @@ type Runs struct {
 	pending         *ticket
 	active          map[string]*worker
 	livePermissions map[string]*livePermissionEntry
+	gateErrors      map[string]error
 	closing         bool
 	wg              sync.WaitGroup
+}
+
+// ConfirmAction identifies the desktop action requesting native confirmation.
+type ConfirmAction struct {
+	Kind   string
+	StepID string
+}
+
+type confirmActionKey struct{}
+
+// WithConfirmAction attaches the confirmation action to a confirmation context.
+func WithConfirmAction(ctx context.Context, action ConfirmAction) context.Context {
+	return context.WithValue(ctx, confirmActionKey{}, action)
+}
+
+// ConfirmActionFromContext extracts the confirmation action if present.
+func ConfirmActionFromContext(ctx context.Context) ConfirmAction {
+	if ctx == nil {
+		return ConfirmAction{}
+	}
+	action, _ := ctx.Value(confirmActionKey{}).(ConfirmAction)
+	return action
+}
+
+// ConfirmDialogCopy returns the native confirmation title and primary button
+// label for the requested action.
+func ConfirmDialogCopy(action ConfirmAction, start bool) (title, button string) {
+	if !start {
+		return "Show reviewed files?", "Show preview"
+	}
+	stepID := strings.TrimSpace(action.StepID)
+	if !validName(stepID) {
+		stepID = ""
+	}
+	switch action.Kind {
+	case "approve":
+		return "Approve and continue workflow?", "Approve and continue"
+	case "rerun":
+		if stepID != "" {
+			return "Rerun from step " + stepID + "?", "Rerun"
+		}
+		return "Rerun this workflow?", "Rerun"
+	case "retry":
+		if stepID != "" {
+			return "Retry step " + stepID + "?", "Retry"
+		}
+		return "Retry this step?", "Retry"
+	case "resume":
+		return "Resume this workflow?", "Resume"
+	case "run_again":
+		return "Run this workflow again?", "Run again"
+	default:
+		return "Start this workflow?", "Start"
+	}
+}
+
+type safeError struct {
+	cause   error
+	message string
+}
+
+func (e safeError) Error() string { return e.message }
+func (e safeError) Unwrap() error { return e.cause }
+
+var (
+	errStart       = errors.New("run unavailable, cancelled or changed; review a fresh preview")
+	errDeclined    = errors.New("confirmation was cancelled")
+	errConcurrency = errors.New("maximum concurrent runs reached; wait for an active run to finish")
+)
+
+func mapSafeError(err, fallback error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, workspace.ErrChanged):
+		return safeError{cause: workspace.ErrChanged, message: "Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run."}
+	case errors.Is(err, workspace.ErrBusy):
+		return safeError{cause: workspace.ErrBusy, message: "Workspace is busy with another active run."}
+	case errors.Is(err, workspace.ErrUnverified):
+		return safeError{cause: workspace.ErrUnverified, message: "Workspace state could not be verified. Check the folder and Git repository."}
+	case errors.Is(err, engine.ErrUnknownOutcome):
+		return safeError{cause: engine.ErrUnknownOutcome, message: "Previous attempt outcome is uncertain. Inspect workspace state before continuing."}
+	case errors.Is(err, ErrReviewRequired):
+		return safeError{cause: ErrReviewRequired, message: "Workflow review is required before continuing."}
+	case errors.Is(err, engine.ErrReviewRequired):
+		return safeError{cause: engine.ErrReviewRequired, message: "Approval review is required before continuing."}
+	case errors.Is(err, errDeclined):
+		return safeError{cause: errors.Join(errStart, errDeclined), message: "Confirmation was cancelled."}
+	case errors.Is(err, errConcurrency):
+		return safeError{cause: errConcurrency, message: "Maximum concurrent runs reached. Wait for an active run to finish."}
+	case errors.Is(err, errControlStale), errors.Is(err, storage.ErrStale):
+		return safeError{cause: errControlStale, message: "Execution state changed; refresh before repeating this action."}
+	case errors.Is(err, errStart):
+		return errStart
+	case errors.Is(err, errInvalid):
+		return errInvalid
+	case errors.Is(err, errStore):
+		return errStore
+	case errors.Is(err, errPolicy):
+		return errPolicy
+	case errors.Is(err, errPreview):
+		return errPreview
+	default:
+		return fallback
+	}
+}
+
+func (r *Runs) recordGateError(runID string, err error) {
+	if r == nil || runID == "" || err == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.gateErrors == nil {
+		r.gateErrors = make(map[string]error)
+	}
+	r.gateErrors[runID] = err
+	r.mu.Unlock()
+}
+
+// LastGateError returns the last approval-gate opening failure observed for runID.
+// Deliberately not a bound method.
+func LastGateError(r *Runs, runID string) error {
+	if r == nil || runID == "" {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.gateErrors[runID]
 }
 
 type ticket struct {
@@ -51,8 +182,6 @@ type RunResult struct {
 	CleanupUncertain bool   `json:"cleanupUncertain"`
 }
 
-var errStart = errors.New("run unavailable, cancelled or changed; review a fresh preview")
-
 func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context, Review, RunPreview, bool) bool) *Runs {
 	return &Runs{
 		m:               m,
@@ -60,6 +189,7 @@ func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context
 		confirm:         confirm,
 		active:          make(map[string]*worker),
 		livePermissions: make(map[string]*livePermissionEntry),
+		gateErrors:      make(map[string]error),
 	}
 }
 
@@ -128,12 +258,21 @@ func samePlan(a, b *launchPlan) bool {
 func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, err error) {
 	r.mu.Lock()
 	t := r.pending
-	if r.closing || t == nil || token == "" || token != t.token || !time.Now().Before(t.until) || len(r.active) >= t.plan.settings.MaxConcurrentRuns {
+	if r.closing || t == nil || token == "" || token != t.token || !time.Now().Before(t.until) {
 		r.mu.Unlock()
 		return result, errStart
 	}
+	if len(r.active) >= t.plan.settings.MaxConcurrentRuns {
+		r.mu.Unlock()
+		return result, mapSafeError(errConcurrency, errStart)
+	}
 	r.pending = nil
-	ctx, cancel := context.WithCancel(ctx)
+	preCtx, preCancel := context.WithCancel(ctx)
+	runCtx, runCancel := context.WithCancel(context.Background())
+	cancelAll := func() {
+		preCancel()
+		runCancel()
+	}
 	scheduler := &engine.Scheduler{
 		Snapshots:  r.m.db,
 		Artifacts:  r.store,
@@ -157,39 +296,62 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		}
 	}
 	id := rand.Text()
-	r.active[token] = &worker{id, scheduler, cancel}
+	r.active[token] = &worker{id, scheduler, cancelAll}
 	r.wg.Add(1)
 	r.mu.Unlock()
+
+	launched := false
+	var lease *workspace.Lease
 	defer func() {
-		cancel()
+		preCancel()
+		if launched {
+			return
+		}
+		runCancel()
+		if lease != nil {
+			_ = lease.Release(true)
+		}
 		r.mu.Lock()
 		delete(r.active, token)
 		r.mu.Unlock()
 		r.wg.Done()
 	}()
-	if !r.confirm(ctx, t.plan.review, t.plan.preview, true) || ctx.Err() != nil || !time.Now().Before(t.until) {
-		return result, errStart
-	}
-	lease, e := workspace.Acquire(t.plan.frozen.Workspace, id, t.plan.review.Workflow.Definition.Steps, nil)
-	if e != nil {
-		return result, workspace.ErrBusy
-	}
-	defer func() {
-		if lease.Release(!result.CleanupUncertain) != nil {
-			result.CleanupUncertain = true
+
+	confirmCtx := WithConfirmAction(preCtx, ConfirmAction{Kind: "start"})
+	if r.confirm == nil || !r.confirm(confirmCtx, t.plan.review, t.plan.preview, true) {
+		if preCtx.Err() != nil {
+			return result, errStart
 		}
-	}()
-	l, e := r.plan(ctx, t.request)
-	if e != nil || !samePlan(t.plan, l) || lease.Path() != l.frozen.Workspace || lease.Check() != nil {
+		return result, mapSafeError(errDeclined, errStart)
+	}
+	if preCtx.Err() != nil || !time.Now().Before(t.until) {
 		return result, errStart
+	}
+	var e error
+	lease, e = workspace.Acquire(t.plan.frozen.Workspace, id, t.plan.review.Workflow.Definition.Steps, nil)
+	if e != nil {
+		return result, mapSafeError(e, errStart)
+	}
+	l, e := r.plan(preCtx, t.request)
+	if e != nil {
+		return result, mapSafeError(e, errStart)
+	}
+	if !samePlan(t.plan, l) || lease.Path() != l.frozen.Workspace {
+		return result, errStart
+	}
+	if lease.Check() != nil {
+		return result, mapSafeError(workspace.ErrUnverified, errStart)
 	}
 	r.mu.Lock()
-	full := len(r.active) > l.settings.MaxConcurrentRuns
+	full := len(r.active) > l.settings.MaxConcurrentRuns || r.closing
 	r.mu.Unlock()
-	if full || ctx.Err() != nil {
+	if full {
+		return result, mapSafeError(errConcurrency, errStart)
+	}
+	if preCtx.Err() != nil {
 		return result, errStart
 	}
-	if e = r.m.db.SaveReviewedSnapshot(ctx, l.key, id, l.frozen); e != nil {
+	if e = r.m.db.SaveReviewedSnapshot(preCtx, l.key, id, l.frozen); e != nil {
 		return result, errStart
 	}
 	scheduler.Revalidate = engine.Decisions{Store: r.m.db, Artifacts: r.store}.Revalidate
@@ -202,16 +364,59 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	scheduler.ReviewedExecutable = l.reviewedExecutable
 	scheduler.Adapter = func(agent, profile string) executor.Adapter { return l.adapters[adapterKey{agent, profile}] }
 	scheduler.AllowSkip = func(_, stepID string) bool { return canSkipDefinitionStep(l.review.Workflow.Definition, l.frozen, stepID) }
-	active, e := r.m.ActiveProject(ctx)
-	if e != nil || active != t.request.ProjectID || lease.Check() != nil || ctx.Err() != nil {
+	active, e := r.m.ActiveProject(preCtx)
+	if e != nil || active != t.request.ProjectID || lease.Check() != nil || preCtx.Err() != nil {
 		return result, errStart
 	}
-	out, runErr := scheduler.Run(ctx, id)
-	result = runResultFromExecution(id, out, runErr)
-	if gateErr := r.openPendingGate(ctx, id, out); gateErr != nil {
-		return result, gateErr
+
+	var startOnce sync.Once
+	started := make(chan struct{})
+	signalStarted := func() {
+		startOnce.Do(func() { close(started) })
 	}
-	return result, nil
+	scheduler.OnStarted = func(string) { signalStarted() }
+	earlyErr := make(chan error, 1)
+
+	launched = true
+	heldLease := lease
+	go func() {
+		cleanupUncertain := false
+		defer func() {
+			runCancel()
+			if heldLease.Release(!cleanupUncertain) != nil {
+				cleanupUncertain = true
+			}
+			r.mu.Lock()
+			delete(r.active, token)
+			r.mu.Unlock()
+			r.wg.Done()
+		}()
+
+		out, runErr := scheduler.Run(runCtx, id)
+		cleanupUncertain = errors.Is(runErr, executor.ErrCleanup)
+		if runErr == nil || out.ID != "" {
+			if gateErr := r.openPendingGate(runCtx, id, out); gateErr != nil {
+				r.recordGateError(id, gateErr)
+				runErr = errors.Join(runErr, gateErr)
+			}
+		}
+		select {
+		case <-started:
+		default:
+			if runErr != nil {
+				earlyErr <- runErr
+			} else {
+				signalStarted()
+			}
+		}
+	}()
+
+	select {
+	case <-started:
+		return RunResult{ID: id, Status: string(storage.Running)}, nil
+	case err := <-earlyErr:
+		return RunResult{}, mapSafeError(err, errStart)
+	}
 }
 
 func (r *Runs) CancelRun(ctx context.Context, token string) error {
