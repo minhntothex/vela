@@ -16,6 +16,7 @@ import (
 	"github.com/minhntothex/vela/internal/desktop"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 func newApp(handler http.Handler, services ...application.Service) *application.App {
@@ -118,17 +119,102 @@ func main() {
 	executions := app.NewExecutions(management, store, nil)
 	app.AttachExecutionHub(runs, executions)
 	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
+	window := host.Window.NewWithOptions(windowOptions())
+
+	nativeNotes := notifications.New()
+	nativeReady := nativeNotes.ServiceStartup(context.Background(), application.ServiceOptions{}) == nil
+	notifier := desktop.NewNotifier(desktop.NotifierConfig{
+		Enabled: func(ctx context.Context) bool {
+			prefs, err := management.Settings(ctx)
+			return err == nil && prefs.Notifications
+		},
+		Describe: func(ctx context.Context, runID string) (desktop.RunDescriptor, bool) {
+			snap, err := executions.GetRunSnapshot(ctx, runID)
+			if err != nil {
+				return desktop.RunDescriptor{}, false
+			}
+			desc := desktop.RunDescriptor{
+				WorkflowName: snap.WorkflowName,
+				ProjectName:  snap.ProjectName,
+				Status:       string(snap.Status),
+			}
+			if snap.NextStep >= 0 && snap.NextStep < len(snap.Steps) {
+				desc.CurrentStepID = snap.Steps[snap.NextStep].StepID
+			}
+			for i := len(snap.Steps) - 1; i >= 0; i-- {
+				for j := len(snap.Steps[i].Attempts) - 1; j >= 0; j-- {
+					if r := snap.Steps[i].Attempts[j].Reason; r != "" {
+						desc.FailureReason = r
+						break
+					}
+				}
+				if desc.FailureReason != "" {
+					break
+				}
+			}
+			return desc, true
+		},
+		Send: func(note desktop.Notification) error {
+			if !nativeReady {
+				return nil
+			}
+			authorized, err := nativeNotes.CheckNotificationAuthorization()
+			if err != nil {
+				return err
+			}
+			if !authorized {
+				authorized, err = nativeNotes.RequestNotificationAuthorization()
+				if err != nil || !authorized {
+					return err
+				}
+			}
+			return nativeNotes.SendNotification(notifications.NotificationOptions{
+				ID:       note.ID,
+				Title:    note.Title,
+				Body:     note.Body,
+				ThreadID: note.RunID,
+				Data:     map[string]any{"runId": note.RunID},
+			})
+		},
+		Emit: func(note desktop.Notification) {
+			host.Event.Emit("vela:notification", note)
+		},
+		OpenRun: func(runID string) {
+			window.Show()
+			window.Focus()
+			host.Event.Emit("vela:navigate:run", map[string]string{"runId": runID})
+		},
+	})
+	if nativeReady {
+		nativeNotes.OnNotificationResponse(func(result notifications.NotificationResult) {
+			if result.Error != nil {
+				return
+			}
+			if runID, ok := result.Response.UserInfo["runId"].(string); ok {
+				notifier.HandleResponse(runID)
+			}
+		})
+	}
+
 	eventsSub := app.SubscribeAllRuns(executions)
 	go func() {
 		for batch := range eventsSub.C() {
 			host.Event.Emit("vela:execution:batch", batch)
 		}
 	}()
+	notifySub := app.SubscribeAllRuns(executions)
+	go func() {
+		for batch := range notifySub.C() {
+			notifier.HandleBatch(context.Background(), batch)
+		}
+	}()
 	host.OnShutdown(func() {
 		app.ShutdownRuns(runs)
 		app.ShutdownExecutions(executions)
+		if nativeReady {
+			_ = nativeNotes.ServiceShutdown()
+		}
 	})
-	host.Window.NewWithOptions(windowOptions())
 	if err := host.Run(); err != nil {
 		log.Fatal(err)
 	}
