@@ -1,0 +1,192 @@
+package desktop
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/minhntothex/vela/internal/events"
+)
+
+const maxSeenNotifications = 512
+
+// Notification describes a sanitized run notification suitable for native OS
+// banners and in-app toasts. Opening a notification navigates to RunID.
+type Notification struct {
+	ID       string `json:"id"`
+	RunID    string `json:"runId"`
+	StepID   string `json:"stepId,omitempty"`
+	Kind     string `json:"kind"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	Sequence int64  `json:"sequence"`
+}
+
+// RunDescriptor summarizes redacted display metadata for a run.
+type RunDescriptor struct {
+	WorkflowName  string
+	ProjectName   string
+	CurrentStepID string
+	FailureReason string
+	Status        string
+}
+
+// NotifierConfig injects storage, OS delivery, and navigation hooks so
+// notification routing can be tested without Wails or a native window.
+type NotifierConfig struct {
+	Enabled  func(ctx context.Context) bool
+	Describe func(ctx context.Context, runID string) (RunDescriptor, bool)
+	Send     func(Notification) error
+	Emit     func(Notification)
+	OpenRun  func(runID string)
+}
+
+// Notifier turns durable run lifecycle batches into deduplicated completion,
+// failure, and pending-decision notifications and routes clicks to the run.
+type Notifier struct {
+	cfg   NotifierConfig
+	mu    sync.Mutex
+	seen  map[string]struct{}
+	order []string
+}
+
+func NewNotifier(cfg NotifierConfig) *Notifier {
+	return &Notifier{
+		cfg:  cfg,
+		seen: make(map[string]struct{}),
+	}
+}
+
+// HandleBatch inspects committed run events in batch and dispatches at most
+// one notification per (runID, sequence) when notifications are enabled.
+func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
+	if n == nil || batch.RunID == "" {
+		return
+	}
+	var candidate *events.RunEvent
+	for i := range batch.Events {
+		ev := &batch.Events[i]
+		if ev.StepID != "" {
+			continue
+		}
+		if _, _, ok := classifyNotification(ev.Status); ok {
+			candidate = ev
+		}
+	}
+
+	var desc RunDescriptor
+	var hasDesc bool
+	// If a slow-consumer gap dropped a non-terminal awaiting_approval transition,
+	// consult the current snapshot so pending decisions still notify.
+	if candidate == nil && batch.Gap && batch.LastSequence > 0 && n.cfg.Describe != nil {
+		desc, hasDesc = n.cfg.Describe(ctx, batch.RunID)
+		if hasDesc {
+			if _, _, ok := classifyNotification(desc.Status); ok {
+				ev := events.RunEvent{
+					RunID:    batch.RunID,
+					Sequence: batch.LastSequence,
+					Status:   desc.Status,
+				}
+				candidate = &ev
+			}
+		}
+	}
+	if candidate == nil {
+		return
+	}
+	if n.cfg.Enabled != nil && !n.cfg.Enabled(ctx) {
+		return
+	}
+	id := fmt.Sprintf("vela:%s:%d", candidate.RunID, candidate.Sequence)
+	if !n.markSeen(id) {
+		return
+	}
+	kind, title, _ := classifyNotification(candidate.Status)
+	if !hasDesc && n.cfg.Describe != nil {
+		desc, hasDesc = n.cfg.Describe(ctx, candidate.RunID)
+	}
+	note := Notification{
+		ID:       id,
+		RunID:    candidate.RunID,
+		StepID:   desc.CurrentStepID,
+		Kind:     kind,
+		Title:    title,
+		Body:     formatNotificationBody(kind, candidate.RunID, desc),
+		Sequence: candidate.Sequence,
+	}
+	if n.cfg.Send != nil {
+		_ = n.cfg.Send(note)
+	}
+	if n.cfg.Emit != nil {
+		n.cfg.Emit(note)
+	}
+}
+
+// HandleResponse routes an activated OS notification back to its run.
+func (n *Notifier) HandleResponse(runID string) {
+	if n == nil || n.cfg.OpenRun == nil {
+		return
+	}
+	id := strings.TrimSpace(runID)
+	if id == "" {
+		return
+	}
+	n.cfg.OpenRun(id)
+}
+
+func (n *Notifier) markSeen(id string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, exists := n.seen[id]; exists {
+		return false
+	}
+	if len(n.order) >= maxSeenNotifications {
+		oldest := n.order[0]
+		n.order = n.order[1:]
+		delete(n.seen, oldest)
+	}
+	n.seen[id] = struct{}{}
+	n.order = append(n.order, id)
+	return true
+}
+
+func classifyNotification(status string) (kind, title string, notify bool) {
+	switch status {
+	case "completed":
+		return "completed", "Run completed", true
+	case "failed":
+		return "failed", "Run failed", true
+	case "interrupted":
+		return "failed", "Run interrupted", true
+	case "awaiting_approval":
+		return "awaiting_approval", "Approval required", true
+	default:
+		return "", "", false
+	}
+}
+
+func formatNotificationBody(kind, runID string, desc RunDescriptor) string {
+	var parts []string
+	if name := strings.TrimSpace(desc.WorkflowName); name != "" {
+		parts = append(parts, name)
+	} else {
+		parts = append(parts, "Run "+runID)
+	}
+	if proj := strings.TrimSpace(desc.ProjectName); proj != "" {
+		parts = append(parts, proj)
+	}
+	switch kind {
+	case "awaiting_approval":
+		if step := strings.TrimSpace(desc.CurrentStepID); step != "" {
+			parts = append(parts, "Pending decision at "+step)
+		} else {
+			parts = append(parts, "Pending decision")
+		}
+	case "failed":
+		if reason := strings.TrimSpace(desc.FailureReason); reason != "" {
+			parts = append(parts, reason)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
