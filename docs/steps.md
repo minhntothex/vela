@@ -82,7 +82,7 @@ The native macOS WebView test created the six-step sample, caught a dependency r
 |---|---|---|---|---|
 | M6.1 | X1 | — | Expose snapshots, ordered replay, batched events, paginated history, and bounded log reads. Test a slow consumer and reconnect during a write. | Accepted · macOS · `2e2a59c` |
 | M6.2 | X2 | — | Build the execution monitor with fixtures. Verify step progress, attempt selection, errors, and virtualized scrolling across 100,000 log lines. | Accepted · macOS · `22af983` |
-| M6.3 | X1 | M6.1 | Connect overview, history filters, notifications, and links to specific runs. Verify paginated search and navigation to a pending decision. | Planned |
+| M6.3 | X1 | M6.1 | Connect overview, history filters, notifications, and links to specific runs. Verify paginated search and navigation to a pending decision. | Accepted · macOS · `0ee9821` |
 | M6.4 | X2 | M6.1, M6.2 | Wire the live monitor, log search and export, resolved inputs, and safe artifact previews. Reload during execution without duplicate rows or lost selection. | Planned |
 | M6.5 | X2 | M6.3, M6.4 | Connect execution controls, approvals, and supported tool interactions. Exercise a failure, feedback, linked rerun, and approval through the desktop UI. | Planned |
 
