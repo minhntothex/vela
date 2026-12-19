@@ -19,6 +19,9 @@ func TestLocalDetection(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "codex")
 	check(t, exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-o", binary, "../../testdata/agentcli").Run())
+	// Run the newly built binary once under ctx so macOS first-launch
+	// verification does not consume process.Probe's 5s timeout under load.
+	check(t, exec.CommandContext(ctx, binary, "--version").Run())
 	m := open(t, filepath.Join(dir, "db"))
 	for _, agent := range []string{"codex", "claude"} {
 		t.Run(agent, func(t *testing.T) {
