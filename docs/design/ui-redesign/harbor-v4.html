@@ -216,7 +216,7 @@ header button.crumb{font-weight:600;padding:2px 4px;border-radius:4px}
 <div class="section"><h2>Active runs</h2><button type="button" class="link" data-go="history">All executions →</button></div>
 <ul class="list" data-rows="Awaiting Running"></ul>
 <div class="section"><h2>Recent failures</h2></div>
-<div class="empty">No recent failures.</div>
+<ul class="list" data-rows="Failed"></ul>
 <div class="section"><h2>Recent projects</h2></div>
 <button type="button" class="line" data-go="projects"><span class="grow"><b>atlas</b></span><small>Active</small><span aria-hidden="true">›</span></button>
 <button type="button" class="line" data-go="projects"><span class="grow"><b>beacon</b></span><small>.</small><span aria-hidden="true">›</span></button>
@@ -286,9 +286,10 @@ header button.crumb{font-weight:600;padding:2px 4px;border-radius:4px}
 <div data-list="profile">
 <div class="line"><span class="grow"><b>Builder</b><small>Codex · Search PATH</small></span><button type="button" class="link" data-toggle="caps">Check CLI</button><button type="button" class="btn" data-open="profile" data-edit="Builder">Edit</button><button type="button" class="btn" data-remove>Remove</button></div>
 <p class="note" data-panel="caps" data-inverse>Capabilities unknown until checked.</p>
-<dl class="facts" data-panel="caps" hidden><dt>Installation</dt><dd class="mono">/usr/local/bin/codex</dd><dt>Version</dt><dd>sample version</dd><dt>Authentication</dt><dd>sample value</dd><dt>Interrupt</dt><dd>sample value</dd><dt>Permission requests</dt><dd>sample value</dd><dt>Questions</dt><dd>sample value</dd></dl>
-<div class="line"><span class="grow"><b>Reviewer</b><small>Claude Code · Search PATH</small></span><button type="button" class="link">Check CLI</button><button type="button" class="btn" data-open="profile" data-edit="Reviewer">Edit</button><button type="button" class="btn" data-remove>Remove</button></div>
-<p class="note">Capabilities unknown until checked.</p>
+<dl class="facts" data-panel="caps" hidden><dt>Installation</dt><dd class="mono">/usr/local/bin/codex</dd><dt>Version</dt><dd>0.177.3</dd><dt>Authentication</dt><dd>Unknown</dd><dt>Interrupt</dt><dd>Available</dd><dt>Permission requests</dt><dd>Unavailable</dd><dt>Questions</dt><dd>Unknown</dd></dl>
+<div class="line"><span class="grow"><b>Reviewer</b><small>Claude Code · Search PATH</small></span><button type="button" class="link" data-toggle="caps-reviewer">Check CLI</button><button type="button" class="btn" data-open="profile" data-edit="Reviewer">Edit</button><button type="button" class="btn" data-remove>Remove</button></div>
+<p class="note" data-panel="caps-reviewer">Capabilities unknown until checked.</p>
+<dl class="facts" data-panel="caps-reviewer" hidden><dt>Installation</dt><dd class="mono">/usr/local/bin/claude</dd><dt>Version</dt><dd>2.1.346</dd><dt>Authentication</dt><dd>Available</dd><dt>Interrupt</dt><dd>Available</dd><dt>Permission requests</dt><dd>Unknown</dd><dt>Questions</dt><dd>Unknown</dd></dl>
 </div>
 <form data-form="profile" hidden>
 <div class="section"><h2 data-title="profile">Add profile</h2></div>
@@ -473,7 +474,7 @@ function show(name) {
 for (const item of $$('nav [data-screen]')) item.addEventListener('click', () => show(item.dataset.screen))
 // #settings or #agents-dark opens that page directly, for links and screenshots
 const [start, mode] = location.hash.slice(1).split('-')
-if ($(`[data-page="${start}"]`)) show(start)
+show($(`[data-page="${start}"]`) ? start : 'overview')
 
 const dark = matchMedia('(prefers-color-scheme: dark)')
 let theme = 'light'
