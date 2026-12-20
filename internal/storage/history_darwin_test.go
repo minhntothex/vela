@@ -16,6 +16,32 @@ import (
 	"github.com/minhntothex/vela/internal/workspace"
 )
 
+func TestHistoryReadsDuringWrite(t *testing.T) {
+	ctx := t.Context()
+	s, _, key, _ := runFixture(t)
+	_, err := s.StartRun(ctx, key.RunID)
+	requireOK(t, err)
+	writer, err := s.db.BeginTx(ctx, nil)
+	requireOK(t, err)
+	defer writer.Rollback()
+	_, err = writer.ExecContext(ctx, "UPDATE workflow_runs SET status='failed' WHERE run_id=?", key.RunID)
+	requireOK(t, err)
+
+	page, err := s.ListRuns(ctx, HistoryFilter{Query: "produce"})
+	requireOK(t, err)
+	if len(page.Items) != 1 || page.Items[0].Status != Running {
+		t.Fatalf("expected the committed run, got %+v", page)
+	}
+	_, err = s.LoadCheckpoint(ctx, key.RunID)
+	requireOK(t, err)
+	_, err = s.LoadRunDetail(ctx, key.RunID)
+	requireOK(t, err)
+	_, _, _, err = s.EventsAfterLimit(ctx, key.RunID, 0, 10)
+	requireOK(t, err)
+	_, err = s.Cleanup(ctx, nil)
+	requireOK(t, err)
+}
+
 func TestPostCommitEventHookAndBoundedReplay(t *testing.T) {
 	ctx := t.Context()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "test.db"))
@@ -122,7 +148,7 @@ func TestPaginatedHistoryFiltersAndScale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projB, err := store.PutProject(ctx, Project{Name: "Beta Project", Root: ws2, WorkingDirectory: "."})
+	projB, err := store.PutProject(ctx, Project{Name: "Beta DỰ ÁN", Root: ws2, WorkingDirectory: "."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,6 +274,27 @@ func TestPaginatedHistoryFiltersAndScale(t *testing.T) {
 	}
 	if len(page.Items) != 6 || page.HasMore {
 		t.Fatalf("failed beta runs=%d hasMore=%v want 6", len(page.Items), page.HasMore)
+	}
+	// Compare every summary field and cursor against the same pages without search.
+	for _, query := range []string{"  ự án ", "NIGHTLY", "wf-B", "RUN-b", "scAN", "FAILed"} {
+		filter := HistoryFilter{WorkflowID: "wf-b", Statuses: []Status{Failed}, Limit: 2}
+		for offset := 0; offset < len(page.Items); offset += filter.Limit {
+			want, err := store.ListRuns(ctx, filter)
+			requireOK(t, err)
+			search := filter
+			search.Query = query
+			if query == "FAILed" {
+				search.Statuses = nil
+			} else {
+				search.WorkflowID = ""
+			}
+			got, err := store.ListRuns(ctx, search)
+			requireOK(t, err)
+			if !slices.Equal(got.Items, want.Items) || got.NextCursor != want.NextCursor || got.HasMore != want.HasMore {
+				t.Fatalf("query %q at %d: got %+v, want %+v", query, offset, got, want)
+			}
+			filter.Cursor = got.NextCursor
+		}
 	}
 
 	// Filter by pending decisions.

@@ -24,7 +24,7 @@ type Checkpoint struct {
 
 // LoadCheckpoint only reads state. It neither dispatches nor repairs attempts.
 func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return Checkpoint{}, err
 	}

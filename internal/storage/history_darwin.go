@@ -215,7 +215,7 @@ func (s *Store) EventsAfterLimit(ctx context.Context, runID string, after int64,
 	if limit > maxReplayLimit {
 		limit = maxReplayLimit
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, false, 0, err
 	}
@@ -295,7 +295,7 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
 	}
 	queryLower := strings.ToLower(strings.TrimSpace(filter.Query))
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return HistoryPage{}, err
 	}
@@ -343,15 +343,16 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
 )`)
 	}
 
-	sqlQuery := `SELECT r.rowid, r.run_id, coalesce(r.parent_id,''), coalesce(s.project_id,''), coalesce(p.config,''),
- v.workflow_id, v.id, r.status, r.last_sequence,
+	const searchable = `SELECT r.rowid, r.run_id, coalesce(s.project_id,''), coalesce(p.config,''),
+ v.workflow_id, v.id,
  coalesce((SELECT sr.step_id FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.position=r.next_step),
   coalesce((SELECT sr.step_id FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.status IN ('failed','cancelled','interrupted','awaiting_approval') ORDER BY sr.position DESC LIMIT 1),'')),
+ coalesce((SELECT sa.reason FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.reason<>'' ORDER BY sa.rowid DESC LIMIT 1),'')`
+	const details = `coalesce(r.parent_id,''), r.status, r.last_sequence,
  (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.status IN ('completed','skipped')),
  (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id),
  coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=1),''),
  coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=r.last_sequence),''),
- coalesce((SELECT sa.reason FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.reason<>'' ORDER BY sa.rowid DESC LIMIT 1),''),
  coalesce((SELECT a.id FROM approvals a JOIN active_gates g ON g.run_id=a.run_id AND g.step_id=a.step_id AND g.target=a.target AND g.last_sequence=a.sequence
   WHERE a.run_id=r.run_id AND a.decision='pending' AND a.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER) ORDER BY a.rowid DESC LIMIT 1),''),
  (SELECT count(*) FROM permission_requests pr JOIN decision_runs dr ON dr.run_id=pr.run_id
@@ -359,7 +360,21 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
   JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=pr.attempt_id
   WHERE pr.run_id=r.run_id AND pr.decision='pending' AND pr.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
   AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running'),
- EXISTS(SELECT 1 FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.uncertain)
+ EXISTS(SELECT 1 FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.uncertain)`
+
+	// Keep Unicode matching in Go. Only compute summary counts and decisions for matches.
+	sqlQuery := searchable
+	var detailStmt *sql.Stmt
+	if queryLower == "" {
+		sqlQuery += ", " + details
+	} else {
+		detailStmt, err = tx.PrepareContext(ctx, "SELECT "+details+" FROM workflow_runs r WHERE r.rowid=?")
+		if err != nil {
+			return HistoryPage{}, err
+		}
+		defer detailStmt.Close()
+	}
+	sqlQuery += `
 FROM workflow_runs r
 JOIN run_snapshots s USING(run_id)
 JOIN workflow_versions v ON v.id=s.workflow_version_id
@@ -392,13 +407,16 @@ LEFT JOIN projects p ON p.id=s.project_id`
 		var rowID int64
 		var projectConfig string
 		var item RunSummary
-		if err := rows.Scan(
-			&rowID, &item.RunID, &item.ParentRunID, &item.ProjectID, &projectConfig,
-			&item.WorkflowID, &item.WorkflowVersionID, &item.Status, &item.LastSequence,
-			&item.CurrentStepID, &item.CompletedSteps, &item.TotalSteps,
-			&item.StartedAt, &item.UpdatedAt, &item.FailureReason,
+		fields := []any{&rowID, &item.RunID, &item.ProjectID, &projectConfig,
+			&item.WorkflowID, &item.WorkflowVersionID, &item.CurrentStepID, &item.FailureReason}
+		extra := []any{&item.ParentRunID, &item.Status, &item.LastSequence,
+			&item.CompletedSteps, &item.TotalSteps, &item.StartedAt, &item.UpdatedAt,
 			&item.PendingApprovalID, &item.PendingPermissionCount, &item.Uncertain,
-		); err != nil {
+		}
+		if detailStmt == nil {
+			fields = append(fields, extra...)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return HistoryPage{}, err
 		}
 		if item.ProjectID != "" {
@@ -423,8 +441,15 @@ LEFT JOIN projects p ON p.id=s.project_id`
 			item.WorkflowName = name
 		}
 
-		if queryLower != "" && !matchesRunQuery(item, queryLower) {
-			continue
+		if detailStmt != nil {
+			if !matchesRunQuery(item, queryLower) {
+				continue
+			}
+			if len(collected) < limit {
+				if err := detailStmt.QueryRowContext(ctx, rowID).Scan(extra...); err != nil {
+					return HistoryPage{}, err
+				}
+			}
 		}
 		collected = append(collected, rowItem{rowID: rowID, summary: item})
 		if len(collected) > limit {
@@ -482,7 +507,7 @@ func (s *Store) LoadRunDetail(ctx context.Context, runID string) (RunDetail, err
 	if strings.TrimSpace(runID) == "" {
 		return RunDetail{}, ErrInvalidFilter
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return RunDetail{}, err
 	}
