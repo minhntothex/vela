@@ -1357,16 +1357,7 @@ steps:
 	}
 	check(t, os.Remove(hangFlag))
 
-	// Also create a real crashed-mid-attempt run: StartRun + BeginAttempt without CommitOutcome.
-	plan, err := r1.plan(ctx, req)
-	check(t, err)
-	runningRunID := "run-crashed-mid-attempt"
-	check(t, m1.db.SaveReviewedSnapshot(ctx, plan.key, runningRunID, plan.frozen))
-	_, err = m1.db.StartRun(ctx, runningRunID)
-	check(t, err)
-	check(t, m1.db.BeginAttempt(ctx, executor.AttemptKey{RunID: runningRunID, StepID: "work", AttemptID: "att-live"}))
-
-	// Also create a quiescent awaiting_approval run and a quiescent paused run for targeted corruption checks.
+	// Create a quiescent awaiting_approval run BEFORE creating the crashed running run in the same workspace.
 	prevGate, err := r1.PreviewRun(ctx, req)
 	check(t, err)
 	gateStart, err := r1.StartRun(ctx, prevGate.Token)
@@ -1375,6 +1366,15 @@ steps:
 	if gateSnap.Status != storage.AwaitingApproval || gateSnap.PendingApproval == nil {
 		t.Fatalf("expected awaiting_approval run, got %+v", gateSnap)
 	}
+
+	// Also create a real crashed-mid-attempt run: StartRun + BeginAttempt without CommitOutcome.
+	plan, err := r1.plan(ctx, req)
+	check(t, err)
+	runningRunID := "run-crashed-mid-attempt"
+	check(t, m1.db.SaveReviewedSnapshot(ctx, plan.key, runningRunID, plan.frozen))
+	_, err = m1.db.StartRun(ctx, runningRunID)
+	check(t, err)
+	check(t, m1.db.BeginAttempt(ctx, executor.AttemptKey{RunID: runningRunID, StepID: "work", AttemptID: "att-live"}))
 	close1()
 
 	// Session 2 (reopened): verify uncertain and running attempts are refused in BOTH PreviewControl and execution.
@@ -1455,28 +1455,7 @@ steps:
 	check(t, err)
 	check(t, rawDB.Close())
 
-	m3, r3, execs3, close3 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
-	cpGate, err := m3.db.LoadCheckpoint(ctx, gateStart.ID)
-	check(t, err)
-	if !m3.db.Reopened(cpGate) || !cpGate.Uncertain {
-		t.Fatalf("expected reopened uncertain gate checkpoint, got %+v", cpGate)
-	}
-	_, err = r3.DecideApproval(ctx, ApprovalDecisionRequest{
-		RunID:           gateStart.ID,
-		StepID:          "approve",
-		ApprovalID:      gateSnap.PendingApproval.ID,
-		EvidenceVersion: gateSnap.PendingApproval.EvidenceVersion,
-		Decision:        storage.Approved,
-	})
-	if !errors.Is(err, engine.ErrUnknownOutcome) {
-		t.Fatalf("expected ErrUnknownOutcome refusing approval on uncertain reopened run, got %v", err)
-	}
-	afterRefusal, err := execs3.GetRunSnapshot(ctx, gateStart.ID)
-	check(t, err)
-	if afterRefusal.Status != storage.AwaitingApproval || afterRefusal.PendingApproval == nil {
-		t.Fatalf("refused approval mutated gate state: %+v", afterRefusal)
-	}
-
+	_, r3, execs3, close3 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	// Paused run with running attempt (uncertain=0): PreviewControl and ResumeRun must both refuse with ErrUnverified reason.
 	const wantUnverified = "Workspace state could not be verified. Check the folder and Git repository."
 	resumePrev, err := r3.PreviewControl(ctx, ControlPreviewRequest{RunID: runningRunID, Action: "resume"})
@@ -1488,8 +1467,39 @@ steps:
 	if !errors.Is(err, workspace.ErrUnverified) || err.Error() != wantUnverified {
 		t.Fatalf("expected ResumeRun to refuse running attempt with ErrUnverified, got %v", err)
 	}
-	_ = execs2
 	close3()
+
+	// Mark runningRunID's attempt completed so we isolate gateStart's own uncertain=1 refusal.
+	rawDB2, err := sql.Open("sqlite", dbPath)
+	check(t, err)
+	_, err = rawDB2.ExecContext(ctx, `UPDATE step_attempts SET status='completed', uncertain=0 WHERE run_id=?`, runningRunID)
+	check(t, err)
+	check(t, rawDB2.Close())
+
+	m4, r4, execs4, close4 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	cpGate, err := m4.db.LoadCheckpoint(ctx, gateStart.ID)
+	check(t, err)
+	if !m4.db.Reopened(cpGate) || !cpGate.Uncertain {
+		t.Fatalf("expected reopened uncertain gate checkpoint, got %+v", cpGate)
+	}
+	_, err = r4.DecideApproval(ctx, ApprovalDecisionRequest{
+		RunID:           gateStart.ID,
+		StepID:          "approve",
+		ApprovalID:      gateSnap.PendingApproval.ID,
+		EvidenceVersion: gateSnap.PendingApproval.EvidenceVersion,
+		Decision:        storage.Approved,
+	})
+	if !errors.Is(err, engine.ErrUnknownOutcome) {
+		t.Fatalf("expected ErrUnknownOutcome refusing approval on uncertain reopened run, got %v", err)
+	}
+	afterRefusal, err := execs4.GetRunSnapshot(ctx, gateStart.ID)
+	check(t, err)
+	if afterRefusal.Status != storage.AwaitingApproval || afterRefusal.PendingApproval == nil {
+		t.Fatalf("refused approval mutated gate state: %+v", afterRefusal)
+	}
+	_ = execs2
+	_ = execs3
+	close4()
 }
 
 func TestM69ProjectMismatchRefusedConsistentlyAcrossPreviewAndControls(t *testing.T) {

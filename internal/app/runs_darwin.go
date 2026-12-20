@@ -324,8 +324,16 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		r.wg.Done()
 	}()
 
+	survivors, err := r.survivorRuns(preCtx, t.plan.frozen.Workspace, "")
+	if err != nil {
+		return result, mapSafeError(err, errStart)
+	}
+	shown := t.plan.preview
+	if len(survivors) > 0 {
+		shown.Warning = survivorWarning
+	}
 	confirmCtx := WithConfirmAction(preCtx, ConfirmAction{Kind: "start"})
-	if r.confirm == nil || !r.confirm(confirmCtx, t.plan.review, t.plan.preview, true) {
+	if r.confirm == nil || !r.confirm(confirmCtx, t.plan.review, shown, true) {
 		if preCtx.Err() != nil {
 			return result, errStart
 		}
@@ -348,6 +356,9 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	}
 	if lease.Check() != nil {
 		return result, mapSafeError(workspace.ErrUnverified, errStart)
+	}
+	if err := r.acknowledgeSurvivors(preCtx, l.frozen.Workspace, "", survivors); err != nil {
+		return result, mapSafeError(err, errStart)
 	}
 	r.mu.Lock()
 	full := len(r.active) > l.settings.MaxConcurrentRuns || r.closing

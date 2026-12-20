@@ -63,6 +63,9 @@ func confirmProbe(ctx context.Context, agent, path string) bool {
 func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, start bool) bool {
 	title, action := app.ConfirmDialogCopy(app.ConfirmActionFromContext(ctx), start)
 	lines := []string{review.Workflow.Definition.Name, review.Workspace}
+	if preview.Warning != "" {
+		lines = append(lines, preview.Warning)
+	}
 	if start {
 		lines = append(lines, "Commands can change files. Agents may send prompts to their provider.")
 		for _, step := range preview.Steps {
@@ -125,6 +128,9 @@ func main() {
 	executions := app.NewExecutions(management, store, nil)
 	app.AttachExecutionHub(runs, executions)
 	app.AttachSaveDialog(executions, saveFileDialog)
+	if _, err := app.RecoverAbandonedRuns(context.Background(), runs); err != nil {
+		log.Printf("startup run recovery incomplete: %v", err)
+	}
 	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
 	window := host.Window.NewWithOptions(windowOptions())
 

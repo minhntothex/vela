@@ -18,6 +18,8 @@ import (
 type Store struct {
 	db       *sql.DB
 	session  string
+	lockMu   sync.Mutex
+	lock     *os.File
 	hookMu   sync.RWMutex
 	onEvents func([]RunEvent)
 }
@@ -51,15 +53,27 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	lockFile, err := acquireStoreLock(abs)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("lock database: %w", err)
+	}
 	if err := migrate(ctx, db, migrations); err != nil {
+		releaseStoreLock(lockFile)
 		db.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
-	return &Store{db: db, session: rand.Text()}, nil
+	return &Store{db: db, session: rand.Text(), lock: lockFile}, nil
 }
 
 func (s *Store) Close() error {
-	return s.db.Close()
+	dbErr := s.db.Close()
+	s.lockMu.Lock()
+	lockFile := s.lock
+	s.lock = nil
+	s.lockMu.Unlock()
+	lockErr := releaseStoreLock(lockFile)
+	return errors.Join(dbErr, lockErr)
 }
 
 // SetEventHook registers a callback invoked strictly after SQLite commits
@@ -105,6 +119,7 @@ var migrations = []string{
 	recoverySchema,
 	catalogSchema,
 	retentionSchema,
+	`ALTER TABLE step_attempts ADD COLUMN survivor_cleared INTEGER NOT NULL DEFAULT 0;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

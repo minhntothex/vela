@@ -177,4 +177,5 @@ test('shows fixed safe workspace refusal reason and hides arbitrary backend erro
   expect(alert.textContent).toBe('Action could not be applied. Refresh the run state and try again.')
   expect(alert.textContent).not.toContain('/Users/alice')
   expect(alert.textContent).not.toContain('secret-token')
+
 })

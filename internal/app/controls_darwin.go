@@ -225,7 +225,10 @@ func (r *Runs) verifyQuiescentCheckpoint(ctx context.Context, runID, workspaceDi
 	if err != nil || snap.Frozen.Workspace == "" || snap.Frozen.Workspace != workspaceDir {
 		return workspace.ErrUnverified
 	}
-	return r.checkCheckpointQuiescent(ctx, c)
+	if err := r.checkCheckpointQuiescent(ctx, c); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (r *Runs) checkCheckpointQuiescent(ctx context.Context, c storage.Checkpoint) error {
@@ -744,8 +747,20 @@ func (r *Runs) runReviewed(
 	if err != nil {
 		return RunResult{}, mapSafeError(err, errControlStale)
 	}
+	excludeRunID := sourceRunID
+	if action.Kind == "run_again" {
+		excludeRunID = ""
+	}
+	survivors, err := r.survivorRuns(ctx, initialPlan.frozen.Workspace, excludeRunID)
+	if err != nil {
+		return RunResult{}, mapSafeError(err, errControlStale)
+	}
+	shown := initialPlan.preview
+	if len(survivors) > 0 {
+		shown.Warning = survivorWarning
+	}
 	confirmCtx := WithConfirmAction(ctx, action)
-	if r.confirm == nil || !r.confirm(confirmCtx, initialPlan.review, initialPlan.preview, true) {
+	if r.confirm == nil || !r.confirm(confirmCtx, initialPlan.review, shown, true) {
 		if ctx.Err() != nil {
 			return RunResult{}, errStart
 		}
@@ -850,6 +865,9 @@ func (r *Runs) runReviewed(
 	}
 	if lease.Check() != nil {
 		return RunResult{}, errStart
+	}
+	if err := r.acknowledgeSurvivors(ctx, checked.frozen.Workspace, excludeRunID, survivors); err != nil {
+		return RunResult{}, mapSafeError(err, errControlStale)
 	}
 
 	scheduler.RevalidateWorkspace = func(_ context.Context, runID, path string) error {

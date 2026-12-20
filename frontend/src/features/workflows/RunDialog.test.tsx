@@ -154,6 +154,11 @@ test('shows fixed safe backend start refusal reasons while hiding arbitrary erro
   expect(alert.textContent).toContain('Start was cancelled or could not be confirmed.')
   expect(alert.textContent).not.toContain('/Users/alice')
   expect(alert.textContent).not.toContain('secret-path')
+
+  const previewRefusal = 'This run belongs to another project. Select the run\'s project before continuing.'
+  api.PreviewRun.mockRejectedValueOnce(new Error(previewRefusal))
+  click('Preview run')
+  await screen.findByText(previewRefusal)
 })
 
 test('deactivating Workflows closes an open RunDialog so a hidden modal cannot trap clicks', async () => {

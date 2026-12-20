@@ -128,8 +128,9 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
         versionId: workflow.versionId, digest: review.digest, inputs })
       if (!next.token || next.workspace !== review.workspace) throw new Error()
       setPreview(next)
-    } catch {
-      setError('Preview unavailable. Check the project, files, inputs and executable paths. Use read-only profiles without environment overrides. Reopen to review changes.')
+    } catch (err) {
+      const reason = safeBackendReason(err)
+      setError(reason ?? 'Preview unavailable. Check the project, files, inputs and executable paths. Use read-only profiles without environment overrides. Reopen to review changes.')
     } finally { setBusy(false) }
   }
   async function start() {

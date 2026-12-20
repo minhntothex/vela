@@ -39,6 +39,7 @@ type RunPreview struct {
 	Token     string        `json:"token"`
 	Workspace string        `json:"workspace"`
 	Steps     []StepPreview `json:"steps"`
+	Warning   string        `json:"-"` // shown only in the native confirmation
 }
 
 var (
