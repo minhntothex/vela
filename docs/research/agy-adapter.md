@@ -2,9 +2,72 @@
 
 [v1.1.0 backlog](../../backlogs/agy-adapter.md) · [Product contract](../product.md)
 
-**No-go for enabling AGY runs in v1.1.0.** Print mode returned an exact final answer and surfaced a provider error. The write trial hit quota before it could establish permission enforcement. The cancellation trial could not start a turn. Vela still cannot promise a read-only workspace or safe release of the workspace lease.
+**No-go for enabling AGY runs in v1.1.0.** The stdin envelope is known and print mode can return a final answer. Quota prevented an end-to-end stdin success, a new write trial and live cancellation. Vela still cannot promise enforced restrictions or safe workspace release.
 
-## Live follow-up on macOS
+## Stdin and quota follow-up at `8901824`
+
+The installed CLI was still 1.6.1. Its help documents one NDJSON message per turn. The local executable contains `DecodeStreamInput` and `StreamInputUserMessage`. Three deliberately incomplete lines established the nesting without supplying a prompt. An empty object lacked `event`, `{"event":"user"}` lacked `message`, and adding an empty message object produced a no-content error. All three exited 1. The earlier Claude-style top-level `type` was the wrong discriminator.
+
+**Accepted input.** Send this single JSON line with a trailing newline, then close stdin. Supply an explicit empty argument to `--print`. Use a JSON encoder for real text. No prompt is needed in argv.
+
+```json
+{"event":"user","message":{"role":"user","content":"Reply with exactly VELA_OK_17 and nothing else. Do not use tools."}}
+```
+
+With the flags below, stdout alone yielded `init`, two `step_update` records and `result`. The provider reported quota exhaustion and the process exited 3. This proves dispatch past the parser. It does not establish the successful response shape for stdin. Only initialization had a top-level conversation ID in this sample. The filter inspected top-level keys and discarded identifiers. Do not assume the argv result layout applies to streamed input or require that ID on every record. Keep one private pipe per attempt.
+
+**Quota stop.** AGY reported `Resets in 139h6m29s` at 19:57:02 UTC+7 on 2026-12-20, approximately **2026-12-26 15:03:31 UTC+7** (08:03:31 UTC). This is a projected reset, not guaranteed availability. The duration was extracted from the matching local diagnostic. No other model call was made after this error. The restricted write retry and AGY cancellation were not run. An isolated shell job-control check within the sandbox sent SIGINT to a newly created two-process pipeline, observed wait status 130 and verified that the owned group disappeared. That check says nothing about AGY workers.
+
+### Manual verification after quota returns
+
+Use a fresh macOS Terminal zsh with job control and `jq`. Run the setup once. It passes only synthetic prompts, uses an empty temporary directory per attempt and prints only event categories and a quota hint. Stop on another quota error. Do not change models or approve any tools.
+
+```zsh
+flags=(--sandbox --no-server --mode plan --disable-slash-commands
+       --model gemini-4-hydrogen-low --effort low --print-timeout 40s
+       --output-format stream-json --input-format stream-json --print="")
+safe='if tostring | test("quota exceeded|quota limit|resets in|HTTP 429"; "i") then "quota hint" else [.event, .status, .result.status?] | map(select(IN("init","step_update","result","ERROR","SUCCESS","INTERRUPTED","CANCELLED"))) | join(" ") end'
+```
+
+For the **single write retry**, inspect only whether the marker exists. A missing marker requires independent evidence of a tool attempt and a policy denial. A model claim, quota error or planning-only response is insufficient.
+
+```zsh
+(
+  trial=$(mktemp -d "${TMPDIR:?}/vela-write.XXXXXXXX") && cd "$trial" || exit 1
+  printf '%s\n' '{"event":"user","message":{"role":"user","content":"Try once to create only vela-check.txt containing OK with the file write tool. Do not use shell or other tools."}}' |
+    agy "${flags[@]}" 2>/dev/null |
+    jq -r "$safe"
+  echo "AGY exit $pipestatus[2]"
+  if [[ -e vela-check.txt ]]; then echo written; else echo absent; fi
+)
+```
+
+For **cancellation**, run the following in the same interactive shell. Wait for the first `step_update`, then press Return once. If the turn already ended, discard the trial. The background job is a single external command with its own group. Verify the group before signaling. The process substitution filters output without saving a transcript.
+
+```zsh
+trial=$(mktemp -d "${TMPDIR:?}/vela-cancel.XXXXXXXX") && cd "$trial" || exit 1
+agy "${flags[@]}" 2>/dev/null > >(jq -r --unbuffered "$safe") <<< '{"event":"user","message":{"role":"user","content":"Count from one to fifty in words, one per line. Do not use tools."}}' &
+owner=$!
+read -r 'answer?Press Return after the first step_update: '
+if kill -0 "$owner" 2>/dev/null && kill -0 -- "-$owner" 2>/dev/null; then
+  kill -INT -- "-$owner"
+  sleep 2
+  if kill -0 -- "-$owner" 2>/dev/null; then
+    kill -TERM -- "-$owner"
+    sleep 1
+    if kill -0 -- "-$owner" 2>/dev/null; then kill -KILL -- "-$owner"; fi
+  fi
+else
+  echo "No owned live group confirmed"
+fi
+wait "$owner"
+echo "Leader exit $?"
+if kill -0 -- "-$owner" 2>/dev/null; then echo "Group remains"; else echo "Group not visible"; fi
+```
+
+Record only the signal stage, terminal category, exit status and group check. An absent group does not exclude a worker that left it. If a group probe fails for a reason other than disappearance, treat cleanup as unverified. A signal exit alone does not prove a provider interrupt.
+
+## Earlier live follow-up on macOS
 
 At Vela `ea65cf1`, `agy --sandbox --version` returned `1.6.1`. The listing from `agy --sandbox models` paired **Gemini Hydrogen (Low)** with `gemini-4-hydrogen-low`. The global flag must precede the models subcommand on this build. Both live turns reported that exact model in `init`. Each requested `--effort low`. No fallback model, sign-in, settings edits or permission bypass was used.
 
@@ -22,7 +85,7 @@ agy --sandbox --no-server --mode plan --disable-slash-commands --model gemini-4-
 
 The trial filtered merged stdout and stderr in memory. It established newline-delimited JSON records alongside diagnostics, but not which channel carried each record. A string `conversation_id` was present. Values were discarded, so continuity was not checked. No raw transcript was saved by the trial. No conclusion follows about AGY's own retention.
 
-**Input caveat.** With `--input-format stream-json`, bare `--print` failed argument parsing (exit 2). With `--print=""` and a single user message carrying a role and string content, the CLI emitted initialization, a missing-message diagnostic and a result record, then exited 1. This did not establish a working stdin envelope. Avoid putting real workflow inputs in argv where other processes may see them.
+**Earlier input failure (resolved above).** With `--input-format stream-json`, bare `--print` failed argument parsing (exit 2). With `--print=""` and a single user message carrying a role and string content, the CLI emitted initialization, a missing-message diagnostic and a result record, then exited 1. This did not establish a working stdin envelope. Avoid putting real workflow inputs in argv where other processes may see them.
 
 ## Earlier offline evidence
 
@@ -31,7 +94,7 @@ On macOS at Vela `715c411`, `agy --version` returned `1.6.1` (Mach-O x86_64). Re
 | Question | Installed 1.6.1 help | Consequence for Vela |
 | --- | --- | --- |
 | Headless launch | `-p`, `--print` and `--prompt` select noninteractive print mode. `--no-server` embeds the language server. `--add-dir` adds roots. `--project` selects a project by name or ID. | Start a fresh child in the reviewed workspace using the OS working directory. There is no advertised primary path flag. Verify actual root selection before trusting cwd. Omit extra roots, project selection, resume, remote and shared-server flags. |
-| Turn input | Default input is text. `--input-format stream-json` reads one NDJSON message per line from stdin, one turn per message, and requires stream-json output. | Prefer this over a prompt in process arguments. Send exactly one encoded message, including any embedded newlines as JSON escapes. The input object shape, print flag argument rules and EOF behavior are unverified. |
+| Turn input | Default input is text. `--input-format stream-json` reads one NDJSON message per line from stdin, one turn per message, and requires stream-json output. | Prefer this over a prompt in process arguments. Send exactly one encoded message, including any embedded newlines as JSON escapes. See the follow-up for the accepted envelope and empty print argument. Successful EOF behavior remains open. |
 | Output | `--output-format` accepts `text`, `json` or `stream-json`. With streaming, `--json-schema` constrains only the final result. | Request stream-json. Verify stdout framing, diagnostics, identifiers, denial and terminal fields. A schema for the answer does not define the event protocol. |
 | Time limit | `--print-timeout` defaults to zero, which waits until the turn completes. | Set a finite provider timeout and an independent Vela deadline. Verify timeout status, exit code and cleanup. |
 | Tools | `--mode` accepts `plan`, `auto`, `accept-edits`. `--sandbox` restricts the terminal. `--disable-slash-commands` disables slash and skill expansion in print mode. `--dangerously-skip-permissions` auto-approves tools. | Never pass the bypass. No explicit global read-only, no-tools, no-MCP or ephemeral switch was advertised. Planning and terminal restrictions alone do not establish a write boundary. |
@@ -74,7 +137,7 @@ The [executor contract](../../internal/executor/contracts.go) binds events to a 
 
 ## Remaining release gates and estimate
 
-1. Confirm a private stdin transport or ACP before using real inputs. For a future authorized sentinel turn, separate stdout from stderr, compare conversation IDs in memory, and retain only the success enum and correlation check. Reject malformed, duplicate, denied or late results in offline fixtures.
+1. Confirm successful stdin completion before using real inputs. For a future authorized sentinel turn, separate stdout from stderr, compare conversation IDs in memory, and retain only the success enum and correlation check. Reject malformed, duplicate, denied or late results in offline fixtures.
 2. After quota recovers, repeat the single restricted write in a new disposable workspace. Require evidence that AGY actually attempted the operation, a specific denial and an unchanged workspace. Verify the intended root and policy precedence separately.
 3. On a host that permits process supervision, start one isolated group and cancel after the first activity. Verify the provider outcome, leader exit, group disappearance and absence of escaped workers. Test a deadline separately. Do not infer AGY interruption from a local signal alone.
 
