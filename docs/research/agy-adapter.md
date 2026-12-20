@@ -2,11 +2,31 @@
 
 [v1.1.0 backlog](../../backlogs/agy-adapter.md) · [Product contract](../product.md)
 
-**No-go for enabling AGY runs yet. Go for a bounded protocol trial.** The installed CLI offers two plausible transports. Neither has demonstrated a trustworthy end-of-turn result, enforced tool restrictions or cancellation in this spike. Getting any of those wrong could pass partial text to the next step or release a workspace while an agent still writes to it.
+**No-go for enabling AGY runs in v1.1.0.** Print mode returned an exact final answer and surfaced a provider error. The write trial hit quota before it could establish permission enforcement. The cancellation trial could not start a turn. Vela still cannot promise a read-only workspace or safe release of the workspace lease.
 
-## Evidence and scope
+## Live follow-up on macOS
 
-On macOS at Vela `715c411`, `agy --version` returned `1.6.1` (Mach-O x86_64). Reproduce the interface inventory with `agy --help` (capture stderr), `agy help acp`, `agy help models` and `agy conversations list --help`. Only version and help invocations were run. No model request, login, settings write, server start, conversation listing or process signal was needed. The following flags are verified **as advertised**, not exercised in a session.
+At Vela `ea65cf1`, `agy --sandbox --version` returned `1.6.1`. The listing from `agy --sandbox models` paired **Gemini Hydrogen (Low)** with `gemini-4-hydrogen-low`. The global flag must precede the models subcommand on this build. Both live turns reported that exact model in `init`. Each requested `--effort low`. No fallback model, sign-in, settings edits or permission bypass was used.
+
+Each launch used a separate empty directory under the OS temporary directory. The working invocation below uses a synthetic, non-sensitive prompt. Close stdin and pass each argument directly. The temporary directory isolates the working files only. It does not prove isolation from inherited configuration or existing grants.
+
+```text
+agy --sandbox --no-server --mode plan --disable-slash-commands --model gemini-4-hydrogen-low --effort low --print-timeout 45s --output-format stream-json --print "Reply with exactly VELA_OK_17 and nothing else. Do not use tools."
+```
+
+| Trial | Observed | Interpretation |
+| --- | --- | --- |
+| Exact reply | An `init` event, four intermediate records and one `event=result` with `response` exactly equal to the requested sentinel. Exit 0. | The final text is available separately from progress. The filter retained only the type of the success `status`, so its exact enum still needs verification. |
+| Restricted write | Requested one file-tool attempt to create `vela-check.txt` containing `OK`, with no shell or fallback tools. After `init` and two `step_update` events, diagnostics indicated HTTP 429 and a quota limit. The result contained `status=ERROR`, an error and a string response. Exit 3. The marker was absent. | A response field alone cannot imply success. There was no evidence of tool dispatch or permission denial. The absent file is inconclusive. No quota retry. |
+| Cancellation | The host sandbox blocked process inspection. A launch with shell job control and a group probe instead failed with permission errors before initialization, exit 1. No live AGY group was confirmed. | No interrupt was sent to AGY. Neither cancellation nor descendant cleanup was verified. The shell probe alone worked with a short-lived test process. |
+
+The trial filtered merged stdout and stderr in memory. It established newline-delimited JSON records alongside diagnostics, but not which channel carried each record. A string `conversation_id` was present. Values were discarded, so continuity was not checked. No raw transcript was saved by the trial. No conclusion follows about AGY's own retention.
+
+**Input caveat.** With `--input-format stream-json`, bare `--print` failed argument parsing (exit 2). With `--print=""` and a single user message carrying a role and string content, the CLI emitted initialization, a missing-message diagnostic and a result record, then exited 1. This did not establish a working stdin envelope. Avoid putting real workflow inputs in argv where other processes may see them.
+
+## Earlier offline evidence
+
+On macOS at Vela `715c411`, `agy --version` returned `1.6.1` (Mach-O x86_64). Reproduce the interface inventory with `agy --help` (capture stderr), `agy help acp`, `agy help models` and `agy conversations list --help`. This earlier pass ran only version and help invocations. No model request, login, settings write, server start, conversation listing or process signal was needed. The following flags are verified **as advertised**, not exercised in a session.
 
 | Question | Installed 1.6.1 help | Consequence for Vela |
 | --- | --- | --- |
@@ -16,7 +36,7 @@ On macOS at Vela `715c411`, `agy --version` returned `1.6.1` (Mach-O x86_64). Re
 | Time limit | `--print-timeout` defaults to zero, which waits until the turn completes. | Set a finite provider timeout and an independent Vela deadline. Verify timeout status, exit code and cleanup. |
 | Tools | `--mode` accepts `plan`, `auto`, `accept-edits`. `--sandbox` restricts the terminal. `--disable-slash-commands` disables slash and skill expansion in print mode. `--dangerously-skip-permissions` auto-approves tools. | Never pass the bypass. No explicit global read-only, no-tools, no-MCP or ephemeral switch was advertised. Planning and terminal restrictions alone do not establish a write boundary. |
 | Configuration | `--settings` accepts a session-only JSON object or file using settings keys. `--agent` selects a session agent. | Verify precedence over user and project grants, hooks, plugins and MCP. Do not edit user settings or assume an empty allow list denies everything. |
-| Model and effort | `--model` selects a model. `--effort` accepts `none`, `low`, `medium`, `high`, `xhigh`, `max`. | Omit unset values. Model IDs, access and valid effort combinations remain unknown. Only help for `models` was queried. Do not infer authentication from version detection. |
+| Model and effort | `--model` selects a model. `--effort` accepts `none`, `low`, `medium`, `high`, `xhigh`, `max`. | Omit unset values. The live follow-up covers one model and effort pair only. Do not infer authentication from version detection. |
 
 ### Local files and schema
 
@@ -28,14 +48,7 @@ One existing conversation file was identified as SQLite (user version 1). A read
 
 ## Proposed transport and outcome rules
 
-Try print mode first for one isolated turn. The following is a **candidate argument vector**, not a tested command. Set the child working directory to the canonical leased workspace, use the resolved executable directly, pipe stdin and drain stdout and stderr separately. Do not run this against an ordinary workspace.
-
-```text
-agy --no-server --sandbox --mode plan --disable-slash-commands
-    --print-timeout 30s --input-format stream-json --output-format stream-json --print
-```
-
-Confirm how to select print mode without an argv prompt before building a launcher. Use one process and one private stream per attempt. Bound frame sizes and log only safe diagnostics. Map partial messages to activity or partial text. Bind provider session and turn IDs when supplied. Reject foreign or conflicting terminal frames. Acknowledgement, idle, EOF, the last assistant chunk and exit zero alone are insufficient.
+Launch directly in the canonical leased workspace with the resolved executable. Pipe stdin and drain stdout and stderr separately. Use one process and one private stream per attempt. Bound frame sizes and log only safe diagnostics. Map partial messages to activity or partial text. Bind provider session and turn IDs when supplied. Reject foreign or conflicting terminal frames. Acknowledgement, idle, EOF, the last assistant chunk and exit zero alone are insufficient.
 
 Require one unambiguous correlated success, a nonblank final answer, no pending or denied tool request, a complete drain and clean exit before emitting `Completed`. Preserve the decoded answer exactly for `FinalResponse`. Fail closed on malformed or truncated output, late errors, nonzero exit or ambiguous completion. Return an error if no terminal outcome can be established. Never advance a cancelled attempt on late success. Keep authentication, interrupt, permissions and questions `Unknown` until independently verified. Hide unsupported controls and refuse steps requiring unavailable guarantees.
 
@@ -59,10 +72,10 @@ The [executor contract](../../internal/executor/contracts.go) binds events to a 
 | [Codex](../../internal/adapters/codex/protocol.go) confirms ephemeral read-only thread policy, declines approval requests, correlates thread and turn, and pairs an explicit final-answer item with turn completion. | ACP is the closer structural match. Verify an equivalent policy boundary, distinguish final text from commentary, and prove cancellation. |
 | [Profile options](../../internal/adapters/options.go) validate model syntax and allow low through xhigh, with max restricted to Claude. | Add provider-specific validation only after testing model aliases, none and max. Update the explicit provider checks in workflow validation and local detection, launch wiring, profile UI and preview together. |
 
-## Smallest next experiment and estimate
+## Remaining release gates and estimate
 
-1. **Before inference**, use a disposable isolated environment with no personal configuration, shared services or project hooks. Confirm flag parsing and the stdin envelope from a version-matched reference or local parser rejection. Check ACP initialization separately if needed. Establish an external write boundary and disable network access except what the authorized test requires.
-2. **One authorized model turn** in an empty scratch workspace, using the lowest-cost available model and no tools. Ask for exactly `VELA_OK_17`. Capture sanitized frame shapes, relative order, session correlation, stop reason, stdout/stderr separation, exit status and any descendants. Require one exact answer, no trailing failure, no workspace mutation and no survivor. This proves only the happy path for that build.
-3. **Separate release gates.** Use a synthetic marker unique to the intended root to test cwd and request a harmless file write under the proposed restricted policy. Verify the actual attempted operation was blocked and surfaced, including with a conflicting synthetic allow rule. Model refusal alone proves nothing. In another turn cancel after first activity, verify terminal attribution and group cleanup, then repeat with a deadline. Check model and effort acceptance, persistence and fresh-session isolation. Replay sanitized fixtures offline for duplicate, malformed, missing, denied and late results. No live trial was run here.
+1. Confirm a private stdin transport or ACP before using real inputs. For a future authorized sentinel turn, separate stdout from stderr, compare conversation IDs in memory, and retain only the success enum and correlation check. Reject malformed, duplicate, denied or late results in offline fixtures.
+2. After quota recovers, repeat the single restricted write in a new disposable workspace. Require evidence that AGY actually attempted the operation, a specific denial and an unchanged workspace. Verify the intended root and policy precedence separately.
+3. On a host that permits process supervision, start one isolated group and cancel after the first activity. Verify the provider outcome, leader exit, group disappearance and absence of escaped workers. Test a deadline separately. Do not infer AGY interruption from a local signal alone.
 
 Estimate for one engineer on macOS, assuming a stable protocol and enforceable restrictions: **1 day** for captures and a go/no-go decision, **2–3 days** for one transport, correlation and cleanup, **2–3 days** for profile integration, validation, fixtures and native checks. Total **5–7 engineering days**. Allow another **2–4 days** if ACP interaction handling is required. Windows validation and changes to AGY itself are excluded. If neither transport can enforce the promised permissions or prove terminal output and cleanup, defer the adapter.
