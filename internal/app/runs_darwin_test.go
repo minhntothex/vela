@@ -34,6 +34,59 @@ steps:
     args: ["{{ inputs.task }}"]
 `
 
+func TestProfileLaunchPreview(t *testing.T) {
+	for agent, effort := range map[string]string{"claude": "max", "codex": "xhigh"} {
+		t.Run(agent, func(t *testing.T) {
+			ctx := t.Context()
+			source := `version: 1
+name: Profile
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: plan
+    type: agent
+    agent: ` + agent + `
+    profile: reader
+    prompt: "{{ inputs.task }}"
+`
+			r, req := runFixtureAt(t, ctx, source, storage.Project{}, t.TempDir())
+			confirm := func() {
+				review, err := r.m.ReviewWorkflow(ctx, req.ProjectID, req.WorkflowID)
+				check(t, err)
+				req.Digest = review.Digest
+				check(t, r.m.ConfirmWorkflow(ctx, req.ProjectID, req.WorkflowID, req.VersionID, req.Digest))
+			}
+			p, err := r.m.SaveProfile(ctx, storage.Profile{Name: "reader", Agent: agent, Executable: "/usr/bin/true"})
+			check(t, err)
+			confirm()
+			plan, err := r.plan(ctx, req)
+			check(t, err)
+			if !strings.Contains(plan.preview.Steps[0].Policy, "Model: CLI default · Effort: CLI default") {
+				t.Fatal(plan.preview)
+			}
+			p.Model, p.Effort = "synthetic", effort
+			_, err = r.m.SaveProfile(ctx, p)
+			check(t, err)
+			confirm()
+			plan, err = r.plan(ctx, req)
+			check(t, err)
+			if !strings.Contains(plan.preview.Steps[0].Policy, "Model: synthetic · Effort: "+effort) {
+				t.Fatal(plan.preview)
+			}
+			p.Effort = "unsupported"
+			if _, err := r.m.SaveProfile(ctx, p); err == nil {
+				t.Fatal("saved unsupported effort")
+			}
+			_, err = r.m.db.PutProfile(ctx, p)
+			check(t, err)
+			confirm()
+			if _, err := r.PreviewRun(ctx, req); err == nil || !strings.Contains(err.Error(), "Unsupported effort") {
+				t.Fatalf("stored effort refusal: %v", err)
+			}
+		})
+	}
+}
+
 func waitCheckpointSettled(t *testing.T, ctx context.Context, r *Runs, runID string) storage.Checkpoint {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

@@ -1,12 +1,14 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
 	"github.com/minhntothex/vela/internal/executor"
@@ -85,9 +87,11 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	if s.Type == workflow.Agent {
 		var err error
 		profile, err = profileFor(s, l.review.Project, profiles)
-		if err != nil || profile.Permission != "read-only" || profile.Effort != "" || len(profile.EnvironmentRefs) > 0 ||
-			(s.Agent == "claude" && profile.Model != "") {
+		if err != nil || profile.Permission != "read-only" || len(profile.EnvironmentRefs) > 0 {
 			return row, errPolicy
+		}
+		if err := adapters.ValidateOptions(s.Agent, profile.Model, profile.Effort); err != nil {
+			return row, err
 		}
 		row.Profile = profile.Name
 		name = profile.Executable
@@ -117,20 +121,20 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 			return row, errPolicy
 		}
 		t.NoTools = true
-		l.adapters[key] = claude.Adapter{Transport: t}
+		l.adapters[key] = claude.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort}
 		row.Policy = "Claude Code · tools disabled"
 	case "codex":
 		t, err := codex.NewProcessTransport(path)
 		if err != nil {
 			return row, errPolicy
 		}
-		l.adapters[key] = codex.Adapter{Transport: t, Model: profile.Model}
+		l.adapters[key] = codex.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort}
 		row.Policy = "Codex · read-only"
-		if profile.Model != "" {
-			row.Policy += " · " + profile.Model
-		}
 	default:
 		row.Policy = "Local command · may modify files"
+	}
+	if s.Type == workflow.Agent {
+		row.Policy += " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
 	}
 	return row, nil
 }
@@ -172,7 +176,7 @@ func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 		}
 		row, err := l.configure(s, profiles)
 		if err != nil {
-			return nil, errPolicy
+			return nil, err
 		}
 		resolved, err := workflow.ResolveStep(d, v.frozen, s.ID, workflow.ResolveOptions{
 			ReadOutput: func(ref workflow.OutputReference) (string, error) {

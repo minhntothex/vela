@@ -204,7 +204,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
       await api.SaveProfile({ ...profile, name: data.name.trim(), agent, executable: data.path,
-        environmentRefs: refs(data.env), model: data.model ?? profile.model })
+        environmentRefs: refs(data.env), model: data.model, effort: data.effort })
       close()
     }, 'Check the unique name, absolute executable path and variable names.')
   }}>
@@ -217,7 +217,15 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     </div>
     <label>Executable path<input name="path" defaultValue={profile.executable} placeholder={'Search PATH for ' + agent} />
       <small>Use an absolute path if Finder cannot locate the CLI.</small></label>
-    {agent === 'codex' && <label>Model<input name="model" defaultValue={profile.model} placeholder="Server default" /></label>}
+    <div className="fields" key={agent}>
+      <label>Model<input name="model" defaultValue={profile.model} placeholder="CLI default"
+        pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._:\/\-]*(\[1m\])?`} title="Enter a model ID or alias without spaces or leading flags." /></label>
+      <label>Effort<select name="effort" defaultValue={profile.effort}>
+        <option value="">CLI default</option>
+        {['low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
+        {agent === 'claude' && <option>max</option>}
+      </select></label>
+    </div>
     <Environment names={profile.environmentRefs} />
     <small>Saved permission preference · {profile.permission}. The installation check sends no prompt.</small>
     {notice}

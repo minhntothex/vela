@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/process"
 )
@@ -46,8 +47,8 @@ type Session interface {
 
 type Adapter struct {
 	Transport Transport
-	// Model is optional. Empty uses the server default.
-	Model string
+	Model     string
+	Effort    string
 }
 
 var _ executor.Adapter = Adapter{}
@@ -104,9 +105,11 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if err != nil || !info.IsDir() {
 		return errors.New("Codex workspace must be an existing directory")
 	}
-	if !utf8.ValidString(attempt.Prompt) || !utf8.ValidString(a.Model) ||
-		a.Model != "" && strings.TrimSpace(a.Model) == "" {
-		return errors.New("invalid Codex prompt or model")
+	if !utf8.ValidString(attempt.Prompt) {
+		return errors.New("invalid Codex prompt")
+	}
+	if err := adapters.ValidateOptions("codex", a.Model, a.Effort); err != nil {
+		return err
 	}
 	if a.Transport == nil || emit == nil {
 		return errors.New("Codex transport and event sink required")
@@ -145,9 +148,11 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		return err
 	}
 	prompt := map[string]any{"type": "text", "text": attempt.Prompt, "text_elements": []any{}}
-	if err := s.send(startup, request(2, "turn/start", map[string]any{
-		"threadId": s.thread, "input": []any{prompt},
-	})); err != nil {
+	params := map[string]any{"threadId": s.thread, "input": []any{prompt}}
+	if a.Effort != "" {
+		params["effort"] = a.Effort
+	}
+	if err := s.send(startup, request(2, "turn/start", params)); err != nil {
 		return err
 	}
 	result, err := s.awaitTurn(ctx, startup)

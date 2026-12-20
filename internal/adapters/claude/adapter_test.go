@@ -39,7 +39,7 @@ func TestDetect(t *testing.T) {
 		{"2.1.346", `{"loggedIn":false}`, executor.Unavailable, executor.Available},
 		{"2.1.347", "invalid", executor.Unknown, executor.Unknown},
 	} {
-		a := Adapter{fakeTransport{probe: func(args ...string) (string, []byte, error) {
+		a := Adapter{Transport: fakeTransport{probe: func(args ...string) (string, []byte, error) {
 			switch strings.Join(args, " ") {
 			case "--version":
 				return "/tools/claude", []byte(tc.version + " (Claude Code)\n"), nil
@@ -57,7 +57,7 @@ func TestDetect(t *testing.T) {
 		}
 	}
 	for _, failure := range []error{nil, errors.New(secret)} {
-		a := Adapter{fakeTransport{probe: func(...string) (string, []byte, error) {
+		a := Adapter{Transport: fakeTransport{probe: func(...string) (string, []byte, error) {
 			return "claude", []byte(secret), failure
 		}}}
 		if got, err := a.Detect(t.Context()); err == nil || strings.Contains(err.Error(), secret) || got != (executor.Capabilities{}) {
@@ -70,6 +70,32 @@ var attempt = executor.Attempt{
 	Key:       executor.AttemptKey{RunID: "run", StepID: "plan", AttemptID: "one"},
 	Workspace: "workspace with spaces",
 	Prompt:    "quoted \"Δ\"\r\n" + secret,
+}
+
+func TestProfileArgs(t *testing.T) {
+	var args []string
+	tr := fakeTransport{run: func(r Request, _ func([]byte) bool) (*int, error) {
+		args = r.Args
+		return nil, errors.New("stop after capture")
+	}}
+	a := Adapter{Transport: tr}
+	_ = a.Run(t.Context(), attempt, func(executor.Event) {})
+	if !slices.Contains(args, "--safe-mode") || slices.Contains(args, "--model") || slices.Contains(args, "--effort") {
+		t.Fatal(args)
+	}
+	want := append(slices.Clone(args), "--model", "sonnet", "--effort", "max")
+	a.Model, a.Effort = "sonnet", "max"
+	_ = a.Run(t.Context(), attempt, func(executor.Event) {})
+	if !slices.Equal(args, want) {
+		t.Fatal(args)
+	}
+	for _, bad := range []Adapter{{Model: "--tools"}, {Effort: "ultra"}} {
+		bad.Transport = tr
+		args = nil
+		if err := bad.Run(t.Context(), attempt, func(executor.Event) {}); err == nil || args != nil {
+			t.Fatal("invalid option reached transport")
+		}
+	}
 }
 
 func TestRunRejectsIncompleteAttempt(t *testing.T) {
@@ -95,7 +121,7 @@ func TestRunRejectsIncompleteAttempt(t *testing.T) {
 					return new(int), nil
 				},
 			}
-			err := (Adapter{transport}).Run(t.Context(), input, func(executor.Event) {
+			err := (Adapter{Transport: transport}).Run(t.Context(), input, func(executor.Event) {
 				t.Error("invalid attempt emitted an event")
 			})
 			if err == nil || strings.Contains(err.Error(), secret) {
@@ -116,7 +142,7 @@ func record(t *testing.T, ctx context.Context, transport fakeTransport) ([]execu
 		returned = true
 		return code, err
 	}
-	err := (Adapter{transport}).Run(ctx, attempt, func(e executor.Event) {
+	err := (Adapter{Transport: transport}).Run(ctx, attempt, func(e executor.Event) {
 		if e.Key != attempt.Key {
 			t.Fatal("lost attempt identity")
 		}

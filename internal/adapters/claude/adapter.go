@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/process"
 )
@@ -36,6 +37,8 @@ type Request struct {
 
 type Adapter struct {
 	Transport Transport
+	Model     string
+	Effort    string
 }
 
 var _ executor.Adapter = Adapter{}
@@ -90,6 +93,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if !utf8.ValidString(attempt.Prompt) {
 		return errors.New("invalid UTF-8 prompt")
 	}
+	if err := adapters.ValidateOptions("claude", a.Model, a.Effort); err != nil {
+		return err
+	}
 	prompt, _ := json.Marshal(attempt.Prompt)
 	req := Request{
 		Workspace: attempt.Workspace,
@@ -101,6 +107,12 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		},
 		Input:     []byte(`{"type":"user","message":{"role":"user","content":` + string(prompt) + "}}\n"),
 		Interrupt: []byte(`{"type":"control_request","request_id":"stop-1","request":{"subtype":"interrupt"}}` + "\n"),
+	}
+	if a.Model != "" {
+		req.Args = append(req.Args, "--model", a.Model)
+	}
+	if a.Effort != "" {
+		req.Args = append(req.Args, "--effort", a.Effort)
 	}
 	send := func(e executor.Event) {
 		e.Key = key

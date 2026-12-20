@@ -5,6 +5,8 @@ import type { Review, RunPreview, RunResult, Workflow } from '../../bindings/git
 import './run.css'
 
 const SAFE_START_REASONS = new Set([
+  'Enter a model ID or alias without spaces or leading flags.',
+  'Unsupported effort for this agent. Edit the profile or use the CLI default.',
   'Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run.',
   'Workspace is busy with another active run.',
   'Workspace state could not be verified. Check the folder and Git repository.',
