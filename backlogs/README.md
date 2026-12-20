@@ -6,7 +6,8 @@ These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them t
 
 | Candidate | Summary |
 |---|---|
-| [Agent adapters](agent-adapters.md) | Antigravity (AGY), Gemini CLI, Qoder, OpenCode, and custom agent adapters |
+| [AGY adapter](agy-adapter.md) | Antigravity (`agy`) agent adapter |
+| [OpenCode adapter](opencode-adapter.md) | OpenCode agent adapter |
 | [Dependency graphs](dependency-graphs.md) | Dependency graphs, conditions, parallel steps, and transforms |
 | [Bounded loops](bounded-loops.md) | Bounded review and fix loops, reusable sub-workflows |
 | [Workflow canvas](workflow-canvas.md) | Visual workflow canvas, YAML editing mode, undo and redo |

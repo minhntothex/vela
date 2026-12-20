@@ -6,7 +6,7 @@ The backlog holds work that V1 does not include. The groups below show how the i
 
 ## Agents and providers
 
-- [Agent adapters](agent-adapters.md): more CLIs behind the same adapter contract.
+- [AGY adapter](agy-adapter.md) and [OpenCode adapter](opencode-adapter.md): more CLIs behind the same adapter contract.
 - [Multi-agent review](multi-agent-review.md): agents that talk to each other and agree on a result.
 
 ## Workflow model

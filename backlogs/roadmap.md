@@ -10,7 +10,7 @@ The V1 scope in the [product document](../docs/product.md). Progress is tracked 
 
 ## v1.1.0
 
-- Antigravity (`agy`) adapter, from [agent adapters](agent-adapters.md).
+- [AGY adapter](agy-adapter.md).
 
 ## v2.0.0
 
@@ -20,7 +20,7 @@ The V1 scope in the [product document](../docs/product.md). Progress is tracked 
 
 Not assigned to a version.
 
-- The remaining adapters in [agent adapters](agent-adapters.md): Gemini CLI, Qoder, OpenCode and custom adapters.
+- [OpenCode adapter](opencode-adapter.md)
 - [Bounded loops](bounded-loops.md)
 - [Cloud sync](cloud-sync.md)
 - [Dependency graphs](dependency-graphs.md)
