@@ -102,7 +102,7 @@ M6.8 and M6.9 were verified natively at `7b69019`: after a restart, an approval 
 |---|---|---|---|---|
 | M7.1 | PM | — | Run recovery, concurrency, process stress, and soak tests. Record memory, goroutines, descendants, and committed history before and after the run. Recover runs abandoned by a crash at startup so none stays Running, and require a confirmed warning before continuing in a workspace where another run may still have a survivor. | Review · `35b450a`, native crash check passed, 24-hour soak pending |
 | M7.2 | X2 | — | Profile release builds on both platforms. Record launch, idle cost, log latency, interaction latency, and scroll frame times against [the budgets](testing.md). macOS only for now; Windows is deferred. | Review · headless part in `a6fcc5b`, native profiling in `c5a360f`, cold Finder launch pending |
-| M7.3 | PM | M7.1, M7.2 | Resolve measured bottlenecks and reliability failures. Rerun affected checks and document before and after results and any remaining misses. | Planned |
+| M7.3 | X1 | M7.1, M7.2 | Resolve measured bottlenecks and reliability failures. Rerun affected checks and document before and after results and any remaining misses. | Active |
 | M7.4 | X2 | M7.3 | Produce installers and verify first launch, paths, permissions, and cleanup on clean macOS and Windows systems. Record supported OS versions. | Planned |
 | M7.5 | X1 | M7.4 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
 
