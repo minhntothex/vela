@@ -106,6 +106,8 @@ M6.8 and M6.9 were verified natively at `7b69019`: after a restart, an approval 
 | M7.4 | X2 | M7.3 | Produce installers and verify first launch, paths, permissions, and cleanup on clean macOS and Windows systems. Record supported OS versions. | Planned |
 | M7.5 | X1 | M7.4 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
 
-Both implementers ran out of quota during M7.1, so the PM finished it from `f169e42`, which does not build on its own. It has no independent review. No process id is stored, so a survivor cannot be ruled out: the native confirmation shows a warning, and confirming it records that the user checked. A 60 second soak ran 258 cycles with goroutines and descendants back to baseline.
+The PM completed M7.1 from `f169e42`, which does not build on its own. No process ID is stored, so a survivor cannot be ruled out. The native confirmation shows a warning and records the user's acknowledgement. A 60 second soak ran 258 cycles with goroutines and descendants back to baseline.
+
+Independent macOS review on 2026-12-20 extended `TestM71CrossRunWorkspaceSurvivorWarnsOnce` to exit a child process immediately after committing an attempt, leaving the database and lock open. Recovery, decline, and one-time acknowledgement passed three headless runs and two runs with the race detector. This checks the backend with an injected confirmation callback. Killing the desktop app with an actual command in flight and checking the native warning remain pending.
 
 Open for M7.3, from M7.2 and M7.1: rare substring history search takes p95 185 ms at 10,000 runs; every transaction, reads included, takes the write lock, and `TestM71ConcurrencyHarness` fails with `SQLITE_BUSY` under `-race` while it passes without it.

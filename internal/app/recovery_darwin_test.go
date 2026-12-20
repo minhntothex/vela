@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -153,6 +154,17 @@ steps:
 }
 
 func TestM71CrossRunWorkspaceSurvivorWarnsOnce(t *testing.T) {
+	const crashedID = "run-ws-crashed"
+	const crashExit = 73
+	if path := os.Getenv("VELA_TEST_M71_CRASH_DB"); path != "" {
+		db, err := storage.Open(t.Context(), path)
+		check(t, err)
+		_, err = db.StartRun(t.Context(), crashedID)
+		check(t, err)
+		check(t, db.BeginAttempt(t.Context(), executor.AttemptKey{RunID: crashedID, StepID: "prepare", AttemptID: "att-crash"}))
+		// Leave the database and instance lock open. The OS must release them.
+		os.Exit(crashExit)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
@@ -238,12 +250,15 @@ steps:
 	// Now create an abandoned crashed run in ws (StartRun + BeginAttempt without CommitOutcome).
 	plan, err := r1.plan(ctx, req)
 	check(t, err)
-	const crashedID = "run-ws-crashed"
 	check(t, m1.db.SaveReviewedSnapshot(ctx, plan.key, crashedID, plan.frozen))
-	_, err = m1.db.StartRun(ctx, crashedID)
-	check(t, err)
-	check(t, m1.db.BeginAttempt(ctx, executor.AttemptKey{RunID: crashedID, StepID: "prepare", AttemptID: "att-crash"}))
 	close1()
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestM71CrossRunWorkspaceSurvivorWarnsOnce$")
+	child.Env = append(os.Environ(), "VELA_TEST_M71_CRASH_DB="+dbPath)
+	output, err := child.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != crashExit {
+		t.Fatalf("expected abrupt exit after BeginAttempt, got %v: %s", err, output)
+	}
 
 	// Reopen and run startup recovery -> crashedID transitions to Interrupted (uncertain=1).
 	m2, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
