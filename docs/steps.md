@@ -104,8 +104,9 @@ M6.8 and M6.9 were verified natively at `7b69019`: after a restart, an approval 
 | M7.2 | X2 | — | Profile release builds on both platforms. Record launch, idle cost, log latency, interaction latency, and scroll frame times against [the budgets](testing.md). macOS only for now; Windows is deferred. | Accepted · cold Finder launch 1.30 s (one sample); idle memory and CPU remain estimates |
 | M7.3 | X1 | M7.1, M7.2 | Resolve measured bottlenecks and reliability failures. Rerun affected checks and document before and after results and any remaining misses. | Accepted · `e877561`, both measured failures fixed |
 | M7.4 | X2 | M7.3 | Produce installers and verify first launch, paths, permissions, and cleanup on clean macOS and Windows systems. Record supported OS versions. | Accepted · `3237e8a`, unsigned DMG checked on this Mac; clean macOS, quarantined install, uninstall and Apple silicon not verified |
-| M7.5 | X1 | M7.4, M7.6 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
+| M7.5 | X1 | M7.4, M7.6, M7.7 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
 | M7.6 | X1 | — | Model and effort on agent profiles for Claude Code and Codex, as docs/product.md requires. The Agents screen edits both, the run passes them to the CLI, unsupported values are refused with a clear message, and empty keeps the CLI default. Tests cover the launch arguments; no real account calls. | Accepted · `1cca96a`, real-CLI check left to M7.5 |
+| M7.7 | X1 | — | Choose instead of type: the step editor offers the saved agent profiles of the step agent plus the project default, and the Agents screen offers known models for the agent plus the CLI default and a custom ID. A stored value that matches nothing stays visible and is not dropped. | Active |
 
 No process ID is stored, so a survivor cannot be ruled out. The native confirmation shows a warning and records the user's acknowledgement. A 60 second soak ran 258 cycles with goroutines and descendants back to baseline.
 
