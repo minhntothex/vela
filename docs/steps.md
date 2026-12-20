@@ -100,13 +100,13 @@ M6.8 and M6.9 were verified natively at `7b69019`: after a restart, an approval 
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M7.1 | PM | — | Run recovery, concurrency, process stress, and soak tests. Record memory, goroutines, descendants, and committed history before and after the run. Recover runs abandoned by a crash at startup so none stays Running, and require a confirmed warning before continuing in a workspace where another run may still have a survivor. | Review · `830a77d`, native crash check and 24 hour soak pending |
+| M7.1 | PM | — | Run recovery, concurrency, process stress, and soak tests. Record memory, goroutines, descendants, and committed history before and after the run. Recover runs abandoned by a crash at startup so none stays Running, and require a confirmed warning before continuing in a workspace where another run may still have a survivor. | Review · `35b450a`, native crash check and 24 hour soak pending |
 | M7.2 | X2 | — | Profile release builds on both platforms. Record launch, idle cost, log latency, interaction latency, and scroll frame times against [the budgets](testing.md). macOS only for now; Windows is deferred. | Review · headless part in `a6fcc5b`, GUI measurements pending |
 | M7.3 | PM | M7.1, M7.2 | Resolve measured bottlenecks and reliability failures. Rerun affected checks and document before and after results and any remaining misses. | Planned |
 | M7.4 | X2 | M7.3 | Produce installers and verify first launch, paths, permissions, and cleanup on clean macOS and Windows systems. Record supported OS versions. | Planned |
 | M7.5 | X1 | M7.4 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
 
-The PM completed M7.1 from `f169e42`, which does not build on its own. No process ID is stored, so a survivor cannot be ruled out. The native confirmation shows a warning and records the user's acknowledgement. A 60 second soak ran 258 cycles with goroutines and descendants back to baseline.
+No process ID is stored, so a survivor cannot be ruled out. The native confirmation shows a warning and records the user's acknowledgement. A 60 second soak ran 258 cycles with goroutines and descendants back to baseline.
 
 Independent macOS review on 2026-12-20 extended `TestM71CrossRunWorkspaceSurvivorWarnsOnce` to exit a child process immediately after committing an attempt, leaving the database and lock open. Recovery, decline, and one-time acknowledgement passed three headless runs and two runs with the race detector. This checks the backend with an injected confirmation callback. Killing the desktop app with an actual command in flight and checking the native warning remain pending.
 

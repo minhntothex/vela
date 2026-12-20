@@ -126,7 +126,7 @@ Test file: [LiveLog.perf.test.tsx](../frontend/src/features/monitor/LiveLog.perf
 
 ## Bottlenecks and follow-up for M7.3
 
-Independent macOS Intel rerun on 2026-12-20 at `74f852d` used the production-tagged 10,000-run history test above. Across 50 samples per operation, first-page p95 was 3.324 ms, pending decisions p95 was 35.436 ms, and searching for one exact ID through the substring filter reached 212.745 ms p95 (179.035 ms median). The rare-match miss reproduced. These are backend timings only.
+Independent macOS Intel rerun on 2026-12-20 on the source tree of `310e1db` used the production-tagged 10,000-run history test above. Across 50 samples per operation, first-page p95 was 3.324 ms, pending decisions p95 was 35.436 ms, and searching for one exact ID through the substring filter reached 212.745 ms p95 (179.035 ms median). The rare-match miss reproduced. These are backend timings only.
 
 1. **History substring search on 10,000 runs exceeds 100 ms target (`p95 = 184.757 ms`)**:
    - **Observed**: Searching for a rare match (`Query: "run-05000"`) takes `178.002 ms` median / `184.757 ms` p95 in `app.Executions.ListRuns`, exceeding the `p95 ≤ 100 ms` interaction budget before adding Wails IPC or React render time.
