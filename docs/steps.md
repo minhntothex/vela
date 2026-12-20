@@ -104,7 +104,8 @@ M6.8 and M6.9 were verified natively at `7b69019`: after a restart, an approval 
 | M7.2 | X2 | — | Profile release builds on both platforms. Record launch, idle cost, log latency, interaction latency, and scroll frame times against [the budgets](testing.md). macOS only for now; Windows is deferred. | Review · headless part in `a6fcc5b`, native profiling in `c5a360f`, cold Finder launch pending |
 | M7.3 | X1 | M7.1, M7.2 | Resolve measured bottlenecks and reliability failures. Rerun affected checks and document before and after results and any remaining misses. | Review · `e877561`, both measured failures fixed; waits for M7.1 and M7.2 |
 | M7.4 | X2 | M7.3 | Produce installers and verify first launch, paths, permissions, and cleanup on clean macOS and Windows systems. Record supported OS versions. | Planned |
-| M7.5 | X1 | M7.4 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
+| M7.5 | X1 | M7.4, M7.6 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
+| M7.6 | X1 | — | Model and effort on agent profiles for Claude Code and Codex, as docs/product.md requires. The Agents screen edits both, the run passes them to the CLI, unsupported values are refused with a clear message, and empty keeps the CLI default. Tests cover the launch arguments; no real account calls. | Active |
 
 No process ID is stored, so a survivor cannot be ruled out. The native confirmation shows a warning and records the user's acknowledgement. A 60 second soak ran 258 cycles with goroutines and descendants back to baseline.
 
