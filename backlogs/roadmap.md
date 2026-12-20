@@ -34,6 +34,12 @@ Not assigned to a version.
 - [Usage analytics](usage-analytics.md)
 - [Workflow canvas](workflow-canvas.md)
 
+## Dropped
+
+Considered and set aside.
+
+- Tailwind CSS and shadcn/ui for the [UI redesign](ui-redesign.md): replaced by GPUI on 2026-12-20. Reopen if the [GPUI spike](gpui-native-ui.md) fails.
+
 ## Releasing
 
 Versions are `v<major>.<minor>.<patch>`. A patch release holds fixes only. When a version meets its acceptance checks, move its entry in the [changelog](../CHANGELOG.md) from unreleased to the release date, create the annotated tag on that commit and push it.
