@@ -34,6 +34,10 @@ Budgets come from [docs/testing.md](testing.md#proposed-budgets). GUI-only items
 | Log scrolling on a 60 Hz display | Aim for 60 FPS with 100,000 lines | Pending GUI (`velaC0`) | jsdom React/DOM reconciliation only (not a frame time) recorded below; real 60 Hz frame times pending [GUI runbook §4](#4-log-scrolling-and-end-to-end-streaming-with-100000-lines) |
 | Searchable history | 10,000 runs with paginated reads | Measured headless | Keyset pages (first & 50 pages deep) p95 `2.481–2.541 ms`; project+status filter p95 `2.531 ms`; pending decisions p95 `35.505 ms`; **rare substring query p95 `184.757 ms`** |
 
+## First native WebView pass
+
+On 2026-12-20 the [isolated production-tagged harness](../cmd/desktop/PROFILE.md) at `c5a360f` reported 1,020 ms from child launch to the connected frame. The 30 synthetic interactions had a p95 of 34 ms. For 200 streamed lines the p95 from log write to a visible row was 44 ms. Scrolling 100,000 lines averaged 60.02 FPS over 601 frame intervals with a median of 17 ms and p95 of 18 ms. One pass establishes a preliminary baseline only. The harness omits startup recovery and notifications. Cold Finder startup, real display presentation and idle process memory were not measured.
+
 ## Headless measurements
 
 ### 1. Release bundle and binary size
