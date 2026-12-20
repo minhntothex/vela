@@ -3,7 +3,11 @@ package app
 import (
 	"context"
 	"errors"
+	"log"
+	"os"
+	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workspace"
@@ -21,6 +25,38 @@ type RecoverySummary struct {
 	Skipped     []string
 }
 
+// StartRunRecovery checks before admitting runs. Stop joins any deferred work
+// before the execution hub and database close.
+func StartRunRecovery(r *Runs) func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	pending, err := RecoverAbandonedRuns(ctx, r)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		delay := 250 * time.Millisecond
+		for {
+			if err == nil && !pending.SharedStore && len(pending.Skipped) == 0 {
+				return
+			}
+			if err != nil && ctx.Err() == nil {
+				log.Printf("startup run recovery incomplete, retrying in %s", delay)
+			}
+			select {
+			case <-ctx.Done():
+				log.Printf("run recovery stopped: shared store=%t, skipped runs=%d", pending.SharedStore, len(pending.Skipped))
+				return
+			case <-time.After(delay):
+			}
+			delay = min(2*delay, 30*time.Second)
+			pending, err = RecoverAbandonedRuns(ctx, r)
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 // RecoverAbandonedRuns reconciles runs left in status 'running' by a crashed
 // desktop session. It first acquires an exclusive instance lock on the store so
 // a second live app sharing the same database never touches active runs owned by
@@ -35,41 +71,60 @@ func RecoverAbandonedRuns(ctx context.Context, r *Runs) (RecoverySummary, error)
 		if err != nil {
 			return err
 		}
+		var unresolved error
 		for _, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return errors.Join(unresolved, err)
+			}
 			if r.activeByRunID(id) != nil {
 				summary.Skipped = append(summary.Skipped, id)
 				continue
 			}
 			c, err := r.m.db.LoadCheckpoint(ctx, id)
-			if err != nil || c.Status != storage.Running {
+			if err != nil {
+				unresolved = errors.Join(unresolved, err)
+				continue
+			}
+			if c.Status != storage.Running {
 				summary.Skipped = append(summary.Skipped, id)
 				continue
 			}
 			snap, snapErr := r.m.db.LoadRunSnapshot(ctx, id)
-			var lease *workspace.Lease
-			if snapErr == nil && snap.Frozen.Workspace != "" {
-				var leaseErr error
-				lease, leaseErr = workspace.Acquire(snap.Frozen.Workspace, "recover:"+id, snap.Version.Definition.Steps, nil)
-				if errors.Is(leaseErr, workspace.ErrBusy) {
-					// Another cooperating process still holds the workspace directory lock.
-					summary.Skipped = append(summary.Skipped, id)
+			if snapErr != nil {
+				unresolved = errors.Join(unresolved, snapErr)
+				continue
+			}
+			lease, leaseErr := workspace.Acquire(snap.Frozen.Workspace, "recover:"+id, snap.Version.Definition.Steps, nil)
+			if errors.Is(leaseErr, workspace.ErrBusy) {
+				summary.Skipped = append(summary.Skipped, id)
+				continue
+			}
+			if leaseErr != nil {
+				// A deleted directory has no lease to acquire. Only reconcile the database.
+				path := snap.Frozen.Workspace
+				if _, err := os.Lstat(path); !filepath.IsAbs(path) || !errors.Is(err, os.ErrNotExist) {
+					unresolved = errors.Join(unresolved, leaseErr)
 					continue
 				}
 			}
 			recErr := r.m.db.InterruptAbandoned(ctx, id, c.LastSequence)
 			if lease != nil {
-				_ = lease.Release(true)
+				if releaseErr := lease.Release(true); releaseErr != nil {
+					return errors.Join(unresolved, recErr, releaseErr)
+				}
 			}
 			if errors.Is(recErr, storage.ErrStale) {
 				summary.Skipped = append(summary.Skipped, id)
 				continue
 			}
 			if recErr != nil {
-				return recErr
+				unresolved = errors.Join(unresolved, recErr)
+				continue
 			}
 			after, loadErr := r.m.db.LoadCheckpoint(ctx, id)
 			if loadErr != nil {
-				return loadErr
+				unresolved = errors.Join(unresolved, loadErr)
+				continue
 			}
 			switch after.Status {
 			case storage.Interrupted:
@@ -82,9 +137,9 @@ func RecoverAbandonedRuns(ctx context.Context, r *Runs) (RecoverySummary, error)
 				summary.Skipped = append(summary.Skipped, id)
 			}
 		}
-		return nil
+		return unresolved
 	})
-	if errors.Is(err, storage.ErrStoreShared) {
+	if err == storage.ErrStoreShared {
 		summary.SharedStore = true
 		return summary, nil
 	}
