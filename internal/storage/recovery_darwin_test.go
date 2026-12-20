@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 
 	"github.com/minhntothex/vela/internal/artifacts"
@@ -115,6 +116,49 @@ func TestInterruptRollback(t *testing.T) {
 	requireOK(t, err)
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal(after)
+	}
+}
+
+func TestStoreExclusiveRetriesInterruptedLock(t *testing.T) {
+	calls := 0
+	err := retryInterrupted(func() error {
+		calls++
+		if calls <= 2 {
+			return syscall.EINTR
+		}
+		if calls > 3 {
+			t.Fatal("retried a non-interruption error")
+		}
+		return syscall.EWOULDBLOCK
+	})
+	if err != syscall.EWOULDBLOCK {
+		t.Fatal(err)
+	}
+}
+
+func TestStoreExclusiveLockRestoreError(t *testing.T) {
+	f, err := acquireStoreLock(filepath.Join(t.TempDir(), "restore.db"))
+	requireOK(t, err)
+	s := &Store{lock: f}
+	err = s.WithExclusiveStore(func() error {
+		requireOK(t, f.Close())
+		return context.Canceled
+	})
+	if !errors.Is(err, syscall.EBADF) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected both callback and restoration errors, got %v", err)
+	}
+}
+
+func TestStoreExclusiveRestoreFailureIsNotContention(t *testing.T) {
+	f, err := acquireStoreLock(filepath.Join(t.TempDir(), "restore.db"))
+	requireOK(t, err)
+	s := &Store{lock: f}
+	err = s.WithExclusiveStore(func() error {
+		requireOK(t, f.Close())
+		return ErrStoreShared
+	})
+	if errors.Is(err, ErrStoreShared) || !errors.Is(err, syscall.EBADF) {
+		t.Fatalf("expected restoration failure, got %v", err)
 	}
 }
 

@@ -13,7 +13,91 @@ import (
 
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/storage"
+	"github.com/minhntothex/vela/internal/workspace"
 )
+
+func TestM71DeferredRecovery(t *testing.T) {
+	for _, scenario := range []string{"peer", "workspace", "shutdown", "transient"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			dir, ws := t.TempDir(), t.TempDir()
+			peer, req := runFixtureAt(t, ctx, markWorkflow, storage.Project{Root: ws}, dir)
+			plan, err := peer.plan(ctx, req)
+			check(t, err)
+			const id = "deferred"
+			check(t, peer.m.db.SaveReviewedSnapshot(ctx, plan.key, id, plan.frozen))
+			_, err = peer.m.db.StartRun(ctx, id)
+			check(t, err)
+			m, r, _, _ := openPersistentControlsApp(t, ctx, dir, filepath.Join(dir, "test.db"))
+			var lease *workspace.Lease
+			gate := filepath.Join(dir, "test.db.lock.upgrade")
+			if scenario == "transient" {
+				check(t, peer.m.db.Close())
+				check(t, os.Mkdir(gate, 0700))
+			}
+			if scenario == "workspace" {
+				check(t, peer.m.db.Close())
+				lease, err = workspace.Acquire(ws, "writer", nil, nil)
+				check(t, err)
+				t.Cleanup(func() {
+					if lease != nil {
+						_ = lease.Release(true)
+					}
+				})
+			}
+			const live = "current-session"
+			check(t, m.db.SaveReviewedSnapshot(ctx, plan.key, live, plan.frozen))
+			_, err = m.db.StartRun(ctx, live)
+			check(t, err)
+			committed := make(chan struct{}, 1)
+			m.db.SetEventHook(func([]storage.RunEvent) {
+				select {
+				case committed <- struct{}{}:
+				default:
+				}
+			})
+			stop := StartRunRecovery(r)
+			defer stop()
+			before, err := m.db.LoadCheckpoint(ctx, id)
+			check(t, err)
+			if before.Status != storage.Running {
+				t.Fatal(before.Status)
+			}
+			if scenario == "shutdown" {
+				stop()
+			}
+			if scenario == "transient" {
+				check(t, os.Remove(gate))
+			} else if lease != nil {
+				check(t, lease.Release(true))
+				lease = nil
+			} else {
+				check(t, peer.m.db.Close())
+			}
+			want := storage.Running
+			if scenario != "shutdown" {
+				select {
+				case <-committed:
+				case <-ctx.Done():
+					t.Fatal("no deferred recovery commit")
+				}
+				want = storage.Paused
+			}
+			stop()
+			current, err := m.db.LoadCheckpoint(ctx, live)
+			check(t, err)
+			if current.Status != storage.Running {
+				t.Fatal("recovered a current-session run")
+			}
+			after, err := m.db.LoadCheckpoint(ctx, id)
+			check(t, err)
+			if after.Status != want {
+				t.Fatalf("got %s, want %s", after.Status, want)
+			}
+		})
+	}
+}
 
 func TestM71StartupRecoveryAndMultiInstanceSafety(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -82,6 +166,9 @@ steps:
 	_, err = m1.db.StartRun(ctx, runBeforeBegin)
 	check(t, err)
 
+	// Even a missing workspace must wait for exclusive store ownership.
+	check(t, os.Remove(wsA))
+
 	// While Session 1 is STILL OPEN, Session 2 opens the same store and calls RecoverAbandonedRuns:
 	// it MUST detect the shared store and leave BOTH runs untouched!
 	_, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
@@ -120,6 +207,9 @@ steps:
 	}
 	if _, err := os.Stat(sideEffectMarker); !os.IsNotExist(err) {
 		t.Fatalf("startup recovery unexpectedly dispatched side effects")
+	}
+	if _, err := os.Stat(wsA); !os.IsNotExist(err) {
+		t.Fatal("recovery recreated the deleted workspace")
 	}
 
 	midSnap, err := execs3.GetRunSnapshot(ctx, runMidAttempt)

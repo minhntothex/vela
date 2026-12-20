@@ -128,9 +128,8 @@ func main() {
 	executions := app.NewExecutions(management, store, nil)
 	app.AttachExecutionHub(runs, executions)
 	app.AttachSaveDialog(executions, saveFileDialog)
-	if _, err := app.RecoverAbandonedRuns(context.Background(), runs); err != nil {
-		log.Printf("startup run recovery incomplete: %v", err)
-	}
+	stopRecovery := app.StartRunRecovery(runs)
+	defer stopRecovery()
 	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
 	window := host.Window.NewWithOptions(windowOptions())
 
@@ -222,6 +221,7 @@ func main() {
 		}
 	}()
 	host.OnShutdown(func() {
+		stopRecovery()
 		app.ShutdownRuns(runs)
 		app.ShutdownExecutions(executions)
 		if nativeReady {
