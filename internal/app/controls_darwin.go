@@ -209,6 +209,52 @@ func (r *Runs) activeByRunID(runID string) *worker {
 	return nil
 }
 
+// verifyQuiescentCheckpoint is the desktop survivor check for reopened stores.
+// Every step process starts only after BeginAttempt commits a running attempt
+// (with uncertain=1 by default), and incomplete cleanup, timeout, cancellation,
+// or interruption leaves uncertain=1 (while a crash or failed CommitOutcome
+// leaves status='running' and uncertain=1). Staying fail-closed, this check
+// passes only when no step or attempt is running, no attempt is uncertain, and
+// the run is in a quiescent status (or a verified approved boundary).
+func (r *Runs) verifyQuiescentCheckpoint(ctx context.Context, runID, workspaceDir string) error {
+	c, err := r.m.db.LoadCheckpoint(ctx, runID)
+	if err != nil {
+		return workspace.ErrUnverified
+	}
+	snap, err := r.m.db.LoadRunSnapshot(ctx, runID)
+	if err != nil || snap.Frozen.Workspace == "" || snap.Frozen.Workspace != workspaceDir {
+		return workspace.ErrUnverified
+	}
+	return r.checkCheckpointQuiescent(ctx, c)
+}
+
+func (r *Runs) checkCheckpointQuiescent(ctx context.Context, c storage.Checkpoint) error {
+	for _, step := range c.Steps {
+		if step.Status == storage.Running {
+			return workspace.ErrUnverified
+		}
+		for _, attempt := range step.Attempts {
+			if attempt.Status == storage.Running {
+				return workspace.ErrUnverified
+			}
+		}
+	}
+	if c.Uncertain {
+		return engine.ErrUnknownOutcome
+	}
+	switch c.Status {
+	case storage.Paused, storage.Failed, storage.Cancelled, storage.Completed, storage.AwaitingApproval:
+		return nil
+	case storage.Running:
+		if r.m.db.CheckApprovedCursor(ctx, c.ID, c.LastSequence) == nil {
+			return nil
+		}
+		return workspace.ErrUnverified
+	default:
+		return workspace.ErrUnverified
+	}
+}
+
 func canSkipDefinitionStep(d workflow.Definition, frozen workflow.Frozen, stepID string) bool {
 	index := -1
 	for i, step := range d.Steps {
@@ -289,6 +335,15 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 	def := snap.Version.Definition
 	steps := def.Steps
 	out := ControlPreview{Action: action, Sequence: c.LastSequence}
+	checkReopened := func() string {
+		if !r.m.db.Reopened(c) {
+			return ""
+		}
+		if err := r.verifyQuiescentCheckpoint(ctx, runID, snap.Frozen.Workspace); err != nil {
+			return mapSafeError(err, errControlStale).Error()
+		}
+		return ""
+	}
 
 	switch action {
 	case "pause":
@@ -315,6 +370,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		if c.Status == storage.Paused {
+			if reason := checkReopened(); reason != "" {
+				out.Reason = reason
+				return out, nil
+			}
 			if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
 				out.Reason = mapSafeError(err, errControlStale).Error()
 				return out, nil
@@ -326,6 +385,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		if r.canContinueApproved(ctx, runID, c) {
+			if reason := checkReopened(); reason != "" {
+				out.Reason = reason
+				return out, nil
+			}
 			if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
 				out.Reason = mapSafeError(err, errControlStale).Error()
 				return out, nil
@@ -355,6 +418,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Reason = "Approval-protected steps require a linked rerun through the approval gate."
 			return out, nil
 		}
+		if reason := checkReopened(); reason != "" {
+			out.Reason = reason
+			return out, nil
+		}
 		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
 			out.Reason = mapSafeError(err, errControlStale).Error()
 			return out, nil
@@ -379,6 +446,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		if !canSkipDefinitionStep(def, snap.Frozen, target) {
 			out.Reason = "This step produces required outputs or is an approval gate and cannot be skipped."
+			return out, nil
+		}
+		if reason := checkReopened(); reason != "" {
+			out.Reason = reason
 			return out, nil
 		}
 		out.Allowed = true
@@ -409,6 +480,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		start, startErr := storage.RerunStart(snap, probe)
 		if startErr != nil || start > c.NextStep {
 			out.Reason = "This step cannot be rerun from the current checkpoint (earlier completed steps or approval rules apply)."
+			return out, nil
+		}
+		if reason := checkReopened(); reason != "" {
+			out.Reason = reason
 			return out, nil
 		}
 		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
@@ -485,13 +560,23 @@ func (r *Runs) SkipStep(ctx context.Context, req StepControlRequest) error {
 	if runID == "" || stepID == "" || req.Sequence <= 0 {
 		return errInvalid
 	}
+	c, err := r.m.db.LoadCheckpoint(ctx, runID)
+	if err != nil {
+		return errStore
+	}
 	snap, err := r.m.db.LoadRunSnapshot(ctx, runID)
 	if err != nil {
 		return errStore
 	}
+	if r.m.db.Reopened(c) {
+		if err := r.verifyQuiescentCheckpoint(ctx, runID, snap.Frozen.Workspace); err != nil {
+			return mapSafeError(err, errControlStale)
+		}
+	}
 	s := &engine.Scheduler{
-		Snapshots: r.m.db,
-		Artifacts: r.store,
+		Snapshots:      r.m.db,
+		Artifacts:      r.store,
+		CheckSurvivors: r.verifyQuiescentCheckpoint,
 		AllowSkip: func(_, id string) bool {
 			return canSkipDefinitionStep(snap.Version.Definition, snap.Frozen, id)
 		},
@@ -627,10 +712,11 @@ func (r *Runs) runReviewed(
 	// and ShutdownRuns own cancellation and wait on r.wg.
 	runCtx, cancel := context.WithCancel(context.Background())
 	scheduler := &engine.Scheduler{
-		Snapshots:  r.m.db,
-		Artifacts:  r.store,
-		LogSecrets: r.m.secrets,
-		Revalidate: engine.Decisions{Store: r.m.db, Artifacts: r.store}.Revalidate,
+		Snapshots:      r.m.db,
+		Artifacts:      r.store,
+		LogSecrets:     r.m.secrets,
+		Revalidate:     engine.Decisions{Store: r.m.db, Artifacts: r.store}.Revalidate,
+		CheckSurvivors: r.verifyQuiescentCheckpoint,
 		AllowSkip: func(_, stepID string) bool {
 			return canSkipDefinitionStep(snap.Version.Definition, snap.Frozen, stepID)
 		},
@@ -896,7 +982,10 @@ func (r *Runs) DecideApproval(ctx context.Context, req ApprovalDecisionRequest) 
 	}
 
 	return r.runReviewed(ctx, ConfirmAction{Kind: "approve", StepID: stepID}, runID, runID, "",
-		func(runCtx context.Context, _ *launchPlan) error {
+		func(runCtx context.Context, checked *launchPlan) error {
+			if err := r.verifyQuiescentCheckpoint(runCtx, runID, checked.frozen.Workspace); err != nil {
+				return mapSafeError(err, errControlStale)
+			}
 			freshGate, gErr := r.m.db.LatestGate(runCtx, runID, stepID)
 			if gErr != nil || freshGate.ID != approvalID || hex.EncodeToString(freshGate.EvidenceVersion[:]) != evidenceVersion {
 				return errControlStale

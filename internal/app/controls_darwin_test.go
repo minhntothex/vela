@@ -1093,3 +1093,401 @@ steps:
 		}
 	}
 }
+
+func openPersistentControlsApp(t *testing.T, ctx context.Context, stateDir, dbPath string) (*Management, *Runs, *Executions, func()) {
+	t.Helper()
+	db, err := storage.Open(ctx, dbPath)
+	check(t, err)
+	m := New(db)
+	store, err := artifacts.Open(stateDir, 1<<20)
+	check(t, err)
+	hub := events.NewHub(events.HubConfig{FlushInterval: 5 * time.Millisecond})
+	execs := NewExecutions(m, store, hub)
+	r := NewRuns(m, store, func(context.Context, Review, RunPreview, bool) bool { return true })
+	AttachExecutionHub(r, execs)
+	var closeOnce sync.Once
+	closeAll := func() {
+		closeOnce.Do(func() {
+			ShutdownRuns(r)
+			ShutdownExecutions(execs)
+			_ = store.Close()
+			_ = db.Close()
+		})
+	}
+	t.Cleanup(closeAll)
+	return m, r, execs, closeAll
+}
+
+func TestM68ReopenedQuiescentApproveResumeRetryAndLinkedRerun(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	stateDir := t.TempDir()
+	dbPath := filepath.Join(stateDir, "reopen.db")
+	ws := t.TempDir()
+	failFlag := filepath.Join(t.TempDir(), "fail-flag")
+	slowFlag := filepath.Join(t.TempDir(), "slow-flag")
+	appliedMarker := filepath.Join(t.TempDir(), "applied.txt")
+	check(t, os.WriteFile(failFlag, []byte("1"), 0600))
+	t.Setenv("VELA_M68_FAIL", failFlag)
+	t.Setenv("VELA_M68_SLOW", slowFlag)
+	t.Setenv("VELA_M68_APPLIED", appliedMarker)
+
+	source := `version: 1
+name: ReopenQuiescent
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: prepare
+    type: command
+    executable: /bin/sh
+    args: ["-c", "if [ -f \"$VELA_M68_SLOW\" ]; then sleep 0.35; fi; if [ -f \"$VELA_M68_FAIL\" ]; then echo fail >&2; exit 1; fi; echo plan-ready"]
+    outputs:
+      plan: {source: stdout, filename: plan.txt, required: true}
+  - id: approve
+    type: approval
+    action: "Apply plan"
+    target: apply
+    reason: "Review plan before applying."
+    evidence: [steps.prepare.outputs.plan]
+  - id: apply
+    type: command
+    executable: /bin/sh
+    args: ["-c", "echo applied >> \"$VELA_M68_APPLIED\""]
+`
+	// Session 1: setup project & workflow, start a run that fails definitely at "prepare".
+	m1, r1, execs1, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	proj, err := m1.SaveProject(ctx, storage.Project{Name: "ReopenProj", Root: ws})
+	check(t, err)
+	check(t, m1.SelectProject(ctx, proj.ID))
+	wf, err := m1.ImportWorkflow(ctx, source)
+	check(t, err)
+	rev, err := m1.ReviewWorkflow(ctx, proj.ID, wf.ID)
+	check(t, err)
+	check(t, m1.ConfirmWorkflow(ctx, proj.ID, wf.ID, wf.VersionID, rev.Digest))
+	req := RunRequest{
+		ProjectID: proj.ID, WorkflowID: wf.ID, VersionID: wf.VersionID, Digest: rev.Digest,
+		Inputs: map[string]string{"task": "reopen-check"},
+	}
+
+	preview, err := r1.PreviewRun(ctx, req)
+	check(t, err)
+	started, err := r1.StartRun(ctx, preview.Token)
+	check(t, err)
+	failedSnap := waitRunSettled(t, ctx, r1, execs1, started.ID)
+	if failedSnap.Status != storage.Failed || failedSnap.Uncertain {
+		t.Fatalf("expected definite failed checkpoint, got %+v", failedSnap)
+	}
+	close1()
+
+	// Session 2 (reopened): PreviewControl("retry") agrees and RetryStep succeeds.
+	m2, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	cp2, err := m2.db.LoadCheckpoint(ctx, started.ID)
+	check(t, err)
+	if !m2.db.Reopened(cp2) {
+		t.Fatal("expected reopened checkpoint in session 2")
+	}
+	check(t, os.Remove(failFlag))
+	retryPreview, err := r2.PreviewControl(ctx, ControlPreviewRequest{RunID: started.ID, Action: "retry", StepID: "prepare"})
+	check(t, err)
+	if !retryPreview.Allowed {
+		t.Fatalf("expected retry allowed on reopened quiescent checkpoint, got %+v", retryPreview)
+	}
+	_, err = r2.RetryStep(ctx, StepControlRequest{RunID: started.ID, StepID: "prepare", Sequence: retryPreview.Sequence})
+	check(t, err)
+	awaitSnap := waitRunSettled(t, ctx, r2, execs2, started.ID)
+	if awaitSnap.Status != storage.AwaitingApproval || awaitSnap.PendingApproval == nil {
+		t.Fatalf("expected awaiting_approval with open gate after reopened retry, got %+v", awaitSnap)
+	}
+	close2()
+
+	// Session 3 (reopened): DecideApproval(approved) succeeds and completes downstream protected step.
+	m3, r3, execs3, close3 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	cp3, err := m3.db.LoadCheckpoint(ctx, started.ID)
+	check(t, err)
+	if !m3.db.Reopened(cp3) {
+		t.Fatal("expected reopened checkpoint in session 3")
+	}
+	_, err = r3.DecideApproval(ctx, ApprovalDecisionRequest{
+		RunID:           started.ID,
+		StepID:          "approve",
+		ApprovalID:      awaitSnap.PendingApproval.ID,
+		EvidenceVersion: awaitSnap.PendingApproval.EvidenceVersion,
+		Decision:        storage.Approved,
+	})
+	check(t, err)
+	completedSnap := waitRunSettled(t, ctx, r3, execs3, started.ID)
+	if completedSnap.Status != storage.Completed {
+		t.Fatalf("expected completed run after reopened approval, got %+v", completedSnap)
+	}
+	appliedBytes, err := os.ReadFile(appliedMarker)
+	check(t, err)
+	if strings.Count(string(appliedBytes), "applied") != 1 {
+		t.Fatalf("expected apply to run once after reopened approval, got %q", string(appliedBytes))
+	}
+	close3()
+
+	// Session 4 (reopened): PreviewControl("rerun") agrees and RerunFromStep succeeds.
+	m4, r4, execs4, close4 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	cp4, err := m4.db.LoadCheckpoint(ctx, started.ID)
+	check(t, err)
+	if !m4.db.Reopened(cp4) {
+		t.Fatal("expected reopened checkpoint in session 4")
+	}
+	rerunPreview, err := r4.PreviewControl(ctx, ControlPreviewRequest{RunID: started.ID, Action: "rerun", StepID: "prepare"})
+	check(t, err)
+	if !rerunPreview.Allowed {
+		t.Fatalf("expected linked rerun allowed on reopened quiescent checkpoint, got %+v", rerunPreview)
+	}
+	child, err := r4.RerunFromStep(ctx, LinkedRerunRequest{
+		ParentRunID: started.ID,
+		StepID:      "prepare",
+		Sequence:    rerunPreview.Sequence,
+	})
+	check(t, err)
+	childSnap := waitRunSettled(t, ctx, r4, execs4, child.ID)
+	if childSnap.Status != storage.AwaitingApproval || childSnap.PendingApproval == nil {
+		t.Fatalf("expected linked rerun to reach awaiting_approval, got %+v", childSnap)
+	}
+
+	// Also pause a run cleanly in session 4, then reopen in session 5 and verify ResumeRun succeeds.
+	check(t, os.WriteFile(slowFlag, []byte("1"), 0600))
+	prevPause, err := r4.PreviewRun(ctx, req)
+	check(t, err)
+	pausedStart, err := r4.StartRun(ctx, prevPause.Token)
+	check(t, err)
+	paused := false
+	pauseDeadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(pauseDeadline) {
+		snapNow, snapErr := execs4.GetRunSnapshot(ctx, pausedStart.ID)
+		if snapErr == nil && len(snapNow.Steps) > 0 && snapNow.Steps[0].Status == storage.Running {
+			if err := r4.PauseRun(ctx, pausedStart.ID); err == nil {
+				paused = true
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !paused {
+		t.Fatal("failed to pause run before reopen")
+	}
+	pausedSnap := waitRunSettled(t, ctx, r4, execs4, pausedStart.ID)
+	if pausedSnap.Status != storage.Paused {
+		t.Fatalf("expected paused run before reopen, got %+v", pausedSnap)
+	}
+	close4()
+
+	// Session 5 (reopened): PreviewControl("resume") agrees and ResumeRun succeeds.
+	m5, r5, execs5, close5 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	cp5, err := m5.db.LoadCheckpoint(ctx, pausedStart.ID)
+	check(t, err)
+	if !m5.db.Reopened(cp5) {
+		t.Fatal("expected reopened paused checkpoint in session 5")
+	}
+	resumePreview, err := r5.PreviewControl(ctx, ControlPreviewRequest{RunID: pausedStart.ID, Action: "resume"})
+	check(t, err)
+	if !resumePreview.Allowed {
+		t.Fatalf("expected resume allowed on reopened quiescent paused checkpoint, got %+v", resumePreview)
+	}
+	_, err = r5.ResumeRun(ctx, pausedStart.ID)
+	check(t, err)
+	resumedSnap := waitRunSettled(t, ctx, r5, execs5, pausedStart.ID)
+	if resumedSnap.Status != storage.AwaitingApproval || resumedSnap.PendingApproval == nil {
+		t.Fatalf("expected awaiting_approval after reopened resume, got %+v", resumedSnap)
+	}
+	close5()
+}
+
+func TestM68ReopenedRefusesRunningAndUncertainAttempts(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	stateDir := t.TempDir()
+	dbPath := filepath.Join(stateDir, "reopen-refused.db")
+	ws := t.TempDir()
+	hangFlag := filepath.Join(t.TempDir(), "hang-flag")
+	check(t, os.WriteFile(hangFlag, []byte("1"), 0600))
+	t.Setenv("VELA_M68_HANG", hangFlag)
+
+	source := `version: 1
+name: ReopenRefused
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: work
+    type: command
+    executable: /bin/sh
+    args: ["-c", "if [ -f \"$VELA_M68_HANG\" ]; then sleep 1; fi; echo ok"]
+    timeout: 80ms
+    outputs:
+      out: {source: stdout, filename: out.txt, required: true}
+  - id: approve
+    type: approval
+    action: "Run final"
+    target: final
+    reason: "Check work output."
+    evidence: [steps.work.outputs.out]
+  - id: final
+    type: command
+    executable: /bin/echo
+    args: ["final-done"]
+`
+	// Session 1: produce an uncertain failed attempt via step timeout (uncertain=1, status='failed').
+	m1, r1, execs1, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	proj, err := m1.SaveProject(ctx, storage.Project{Name: "RefuseProj", Root: ws})
+	check(t, err)
+	check(t, m1.SelectProject(ctx, proj.ID))
+	wf, err := m1.ImportWorkflow(ctx, source)
+	check(t, err)
+	rev, err := m1.ReviewWorkflow(ctx, proj.ID, wf.ID)
+	check(t, err)
+	check(t, m1.ConfirmWorkflow(ctx, proj.ID, wf.ID, wf.VersionID, rev.Digest))
+	req := RunRequest{
+		ProjectID: proj.ID, WorkflowID: wf.ID, VersionID: wf.VersionID, Digest: rev.Digest,
+		Inputs: map[string]string{"task": "refuse-check"},
+	}
+
+	preview, err := r1.PreviewRun(ctx, req)
+	check(t, err)
+	uncertainStart, err := r1.StartRun(ctx, preview.Token)
+	check(t, err)
+	uncertainSnap := waitRunSettled(t, ctx, r1, execs1, uncertainStart.ID)
+	if uncertainSnap.Status != storage.Failed || !uncertainSnap.Uncertain {
+		t.Fatalf("expected failed uncertain run after timeout, got %+v", uncertainSnap)
+	}
+	check(t, os.Remove(hangFlag))
+
+	// Also create a real crashed-mid-attempt run: StartRun + BeginAttempt without CommitOutcome.
+	plan, err := r1.plan(ctx, req)
+	check(t, err)
+	runningRunID := "run-crashed-mid-attempt"
+	check(t, m1.db.SaveReviewedSnapshot(ctx, plan.key, runningRunID, plan.frozen))
+	_, err = m1.db.StartRun(ctx, runningRunID)
+	check(t, err)
+	check(t, m1.db.BeginAttempt(ctx, executor.AttemptKey{RunID: runningRunID, StepID: "work", AttemptID: "att-live"}))
+
+	// Also create a quiescent awaiting_approval run and a quiescent paused run for targeted corruption checks.
+	prevGate, err := r1.PreviewRun(ctx, req)
+	check(t, err)
+	gateStart, err := r1.StartRun(ctx, prevGate.Token)
+	check(t, err)
+	gateSnap := waitRunSettled(t, ctx, r1, execs1, gateStart.ID)
+	if gateSnap.Status != storage.AwaitingApproval || gateSnap.PendingApproval == nil {
+		t.Fatalf("expected awaiting_approval run, got %+v", gateSnap)
+	}
+	close1()
+
+	// Session 2 (reopened): verify uncertain and running attempts are refused in BOTH PreviewControl and execution.
+	m2, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+
+	// 1. Uncertain attempt (failed due to timeout, not running): PreviewControl & execution both refuse.
+	cpUncertain, err := m2.db.LoadCheckpoint(ctx, uncertainStart.ID)
+	check(t, err)
+	if !m2.db.Reopened(cpUncertain) || !cpUncertain.Uncertain {
+		t.Fatalf("expected reopened uncertain checkpoint, got %+v", cpUncertain)
+	}
+	if err := r2.verifyQuiescentCheckpoint(ctx, uncertainStart.ID, preview.Workspace); !errors.Is(err, engine.ErrUnknownOutcome) {
+		t.Fatalf("expected ErrUnknownOutcome from survivor check on uncertain checkpoint, got %v", err)
+	}
+	for _, action := range []string{"retry", "rerun", "skip", "resume"} {
+		prev, err := r2.PreviewControl(ctx, ControlPreviewRequest{RunID: uncertainStart.ID, Action: action, StepID: "work"})
+		check(t, err)
+		if prev.Allowed {
+			t.Fatalf("PreviewControl(%q) unexpectedly allowed uncertain reopened run: %+v", action, prev)
+		}
+	}
+	if _, err := r2.RetryStep(ctx, StepControlRequest{RunID: uncertainStart.ID, StepID: "work", Sequence: cpUncertain.LastSequence}); err == nil {
+		t.Fatal("RetryStep unexpectedly allowed uncertain reopened run")
+	}
+	if _, err := r2.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: uncertainStart.ID, StepID: "work", Sequence: cpUncertain.LastSequence}); err == nil {
+		t.Fatal("RerunFromStep unexpectedly allowed uncertain reopened run")
+	}
+	if err := r2.SkipStep(ctx, StepControlRequest{RunID: uncertainStart.ID, StepID: "work", Sequence: cpUncertain.LastSequence}); err == nil {
+		t.Fatal("SkipStep unexpectedly allowed uncertain reopened run")
+	}
+	if _, err := r2.ResumeRun(ctx, uncertainStart.ID); err == nil {
+		t.Fatal("ResumeRun unexpectedly allowed uncertain reopened run")
+	}
+
+	// 2. Running attempt (abandoned mid-attempt by crashed app): PreviewControl & execution both refuse.
+	cpRunning, err := m2.db.LoadCheckpoint(ctx, runningRunID)
+	check(t, err)
+	if !m2.db.Reopened(cpRunning) || cpRunning.Status != storage.Running || len(cpRunning.Steps[0].Attempts) != 1 || cpRunning.Steps[0].Attempts[0].Status != storage.Running {
+		t.Fatalf("expected reopened running attempt checkpoint, got %+v", cpRunning)
+	}
+	if err := r2.verifyQuiescentCheckpoint(ctx, runningRunID, preview.Workspace); !errors.Is(err, workspace.ErrUnverified) {
+		t.Fatalf("expected ErrUnverified from survivor check on running attempt, got %v", err)
+	}
+	for _, action := range []string{"resume", "retry", "rerun", "skip"} {
+		prev, err := r2.PreviewControl(ctx, ControlPreviewRequest{RunID: runningRunID, Action: action, StepID: "work"})
+		check(t, err)
+		if prev.Allowed {
+			t.Fatalf("PreviewControl(%q) unexpectedly allowed running reopened attempt: %+v", action, prev)
+		}
+	}
+	if _, err := r2.ResumeRun(ctx, runningRunID); err == nil {
+		t.Fatal("ResumeRun unexpectedly allowed running reopened attempt")
+	}
+	if _, err := r2.RetryStep(ctx, StepControlRequest{RunID: runningRunID, StepID: "work", Sequence: cpRunning.LastSequence}); err == nil {
+		t.Fatal("RetryStep unexpectedly allowed running reopened attempt")
+	}
+	if _, err := r2.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: runningRunID, StepID: "work", Sequence: cpRunning.LastSequence}); err == nil {
+		t.Fatal("RerunFromStep unexpectedly allowed running reopened attempt")
+	}
+	if err := r2.SkipStep(ctx, StepControlRequest{RunID: runningRunID, StepID: "work", Sequence: cpRunning.LastSequence}); err == nil {
+		t.Fatal("SkipStep unexpectedly allowed running reopened attempt")
+	}
+	close2()
+
+	// 3. Reopened awaiting_approval run with an uncertain attempt AND paused run with a running (uncertain=0) attempt:
+	// verify DecideApproval refuses without mutating the gate, and PreviewControl agrees with ResumeRun.
+	rawDB, err := sql.Open("sqlite", dbPath)
+	check(t, err)
+	_, err = rawDB.ExecContext(ctx, `UPDATE step_attempts SET uncertain=1 WHERE run_id=?`, gateStart.ID)
+	check(t, err)
+	// Also put runningRunID's run status to 'paused' with uncertain=0 while keeping step_attempts.status='running'
+	// to prove the survivor check refuses a running attempt even independently of the uncertain flag.
+	_, err = rawDB.ExecContext(ctx, `UPDATE workflow_runs SET status='paused' WHERE run_id=?`, runningRunID)
+	check(t, err)
+	_, err = rawDB.ExecContext(ctx, `UPDATE step_runs SET status='pending' WHERE run_id=? AND step_id='work'`, runningRunID)
+	check(t, err)
+	_, err = rawDB.ExecContext(ctx, `UPDATE step_attempts SET uncertain=0 WHERE run_id=?`, runningRunID)
+	check(t, err)
+	check(t, rawDB.Close())
+
+	m3, r3, execs3, close3 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	cpGate, err := m3.db.LoadCheckpoint(ctx, gateStart.ID)
+	check(t, err)
+	if !m3.db.Reopened(cpGate) || !cpGate.Uncertain {
+		t.Fatalf("expected reopened uncertain gate checkpoint, got %+v", cpGate)
+	}
+	_, err = r3.DecideApproval(ctx, ApprovalDecisionRequest{
+		RunID:           gateStart.ID,
+		StepID:          "approve",
+		ApprovalID:      gateSnap.PendingApproval.ID,
+		EvidenceVersion: gateSnap.PendingApproval.EvidenceVersion,
+		Decision:        storage.Approved,
+	})
+	if !errors.Is(err, engine.ErrUnknownOutcome) {
+		t.Fatalf("expected ErrUnknownOutcome refusing approval on uncertain reopened run, got %v", err)
+	}
+	afterRefusal, err := execs3.GetRunSnapshot(ctx, gateStart.ID)
+	check(t, err)
+	if afterRefusal.Status != storage.AwaitingApproval || afterRefusal.PendingApproval == nil {
+		t.Fatalf("refused approval mutated gate state: %+v", afterRefusal)
+	}
+
+	// Paused run with running attempt (uncertain=0): PreviewControl and ResumeRun must both refuse with ErrUnverified reason.
+	const wantUnverified = "Workspace state could not be verified. Check the folder and Git repository."
+	resumePrev, err := r3.PreviewControl(ctx, ControlPreviewRequest{RunID: runningRunID, Action: "resume"})
+	check(t, err)
+	if resumePrev.Allowed || resumePrev.Reason != wantUnverified {
+		t.Fatalf("expected PreviewControl(resume) to refuse running attempt with %q, got %+v", wantUnverified, resumePrev)
+	}
+	_, err = r3.ResumeRun(ctx, runningRunID)
+	if !errors.Is(err, workspace.ErrUnverified) || err.Error() != wantUnverified {
+		t.Fatalf("expected ResumeRun to refuse running attempt with ErrUnverified, got %v", err)
+	}
+	_ = execs2
+	close3()
+}
