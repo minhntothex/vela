@@ -26,17 +26,21 @@ Budgets come from [verification and budgets](testing.md#proposed-budgets). See t
 
 | Budget item | Target | Status | Evidence |
 |---|---|---|---|
-| Cold launch to first usable screen | ≤ 1.5 s | Pending | The WebView test is a repeat launch, not a cold Finder launch. |
+| Cold launch to first usable screen | ≤ 1.5 s | Met, one sample | 1.30 s from the Finder double-click to the connected screen after a restart. |
 | Idle app memory including WebView | ≤ 150 MB | Estimate | Median summed RSS 125.34 MiB with three likely WebKit helpers. |
 | Idle CPU after settling | < 1% of one core | Estimate | 0.0% at the sampling precision of ps. |
 | Interaction to visible feedback | p95 ≤ 100 ms | Native fixture | All five per-pass p95 values were ≤ 37 ms for sidebar and tab selection. History search is tracked separately. |
 | Log received to visible row | p95 ≤ 150 ms | Native fixture | Per-pass p95 44–46 ms for 200 samples per pass. |
 | Log scrolling on a 60 Hz display | Aim for 60 FPS with 100,000 lines | Native fixture | 57.89–60.02 FPS with a worst single interval of 155 ms. |
-| Searchable history | 10,000 runs with paginated reads | Measured headless | Keyset pages (first & 50 pages deep) p95 `2.481–2.541 ms`; project+status filter p95 `2.531 ms`; pending decisions p95 `35.505 ms`; **rare substring query p95 `184.757 ms`** |
+| Searchable history | 10,000 runs with paginated reads | Measured headless | Keyset pages (first & 50 pages deep) p95 `2.481–2.541 ms`; project+status filter p95 `2.531 ms`; pending decisions p95 `35.505 ms`; rare substring query p95 `76.3 ms` after `e877561` (was `184.757 ms`) |
 
 ## First native WebView pass
 
 On 2026-12-20 the [isolated production-tagged harness](../cmd/desktop/PROFILE.md) at `c5a360f` reported 1,020 ms from child launch to the connected frame. The 30 synthetic interactions had a p95 of 34 ms. For 200 streamed lines the p95 from log write to a visible row was 44 ms. Scrolling 100,000 lines averaged 60.02 FPS over 601 frame intervals with a median of 17 ms and p95 of 18 ms. One pass establishes a preliminary baseline only. The harness omits startup recovery and notifications. Cold Finder startup, real display presentation and idle process memory were not measured.
+
+## Cold Finder launch
+
+On 2026-12-20 a release bundle built from `002ff13` (production tag, without `-s -w`) was opened from Finder about six minutes after a restart, on the same Intel Mac, with a load average near 2.4 and no earlier launch since boot. A 60 FPS screen recording showed the file selected at 6.25 s, a blank window at 7.33 s and the Workflows screen with `Desktop connected` at 7.55 s: **1.30 s**. The app data was empty. This is one sample, not the ten that the method below asks for, and the recording itself added some load.
 
 ## Repeated measurements
 
