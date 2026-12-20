@@ -95,32 +95,30 @@ func RecoverAbandonedRuns(ctx context.Context, r *Runs) (RecoverySummary, error)
 // never confirmed gone. No process id is stored, so exit cannot be proven: the
 // caller shows survivorWarning and records the user's confirmation. Runs active
 // in this instance are left to the workspace lease.
-func (r *Runs) survivorRuns(ctx context.Context, workspaceDir, excludeRunID string) ([]string, error) {
+func (r *Runs) survivorRuns(ctx context.Context, workspaceDir, excludeRunID string) ([]storage.WorkspaceRisk, error) {
 	risks, err := r.m.db.WorkspaceSurvivorRuns(ctx, workspaceDir)
 	if err != nil {
 		return nil, workspace.ErrUnverified
 	}
-	var ids []string
+	var pending []storage.WorkspaceRisk
 	for _, risk := range risks {
 		if risk.RunID == excludeRunID || r.activeByRunID(risk.RunID) != nil {
 			continue
 		}
-		ids = append(ids, risk.RunID)
+		pending = append(pending, risk)
 	}
-	return ids, nil
+	return pending, nil
 }
 
 // acknowledgeSurvivors records the confirmed warning. It refuses a risk that
 // appeared after the dialog was shown.
-func (r *Runs) acknowledgeSurvivors(ctx context.Context, workspaceDir, excludeRunID string, shown []string) error {
-	ids, err := r.survivorRuns(ctx, workspaceDir, excludeRunID)
+func (r *Runs) acknowledgeSurvivors(ctx context.Context, workspaceDir, excludeRunID string, shown []storage.WorkspaceRisk) error {
+	current, err := r.survivorRuns(ctx, workspaceDir, excludeRunID)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if !slices.Contains(shown, id) {
-			return errStart
-		}
+	if !slices.Equal(shown, current) {
+		return errStart
 	}
-	return r.m.db.ClearSurvivorRisks(ctx, ids)
+	return r.m.db.ClearSurvivorRisks(ctx, current)
 }

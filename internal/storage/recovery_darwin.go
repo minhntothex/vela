@@ -145,6 +145,8 @@ func (s *Store) ListAbandonedRunningRuns(ctx context.Context) ([]string, error) 
 type WorkspaceRisk struct {
 	RunID           string
 	RunStatus       Status
+	Sequence        int64
+	AttemptID       string
 	AttemptSurvivor bool
 }
 
@@ -162,16 +164,14 @@ func (s *Store) WorkspaceSurvivorRuns(ctx context.Context, workspaceDir string) 
 	}
 	targetInfo, _ := os.Stat(canon)
 
-	rows, err := s.db.QueryContext(ctx, `SELECT r.run_id, r.status, rs.frozen_json,
- EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id
-  AND a.survivor_cleared=0 AND (a.status IN ('running','interrupted') OR a.reason='cleanup failed')) AS attempt_risk,
+	rows, err := s.db.QueryContext(ctx, `SELECT r.run_id, r.status, r.last_sequence, rs.frozen_json, a.attempt_id,
  EXISTS(SELECT 1 FROM step_runs s WHERE s.run_id=r.run_id AND s.position=r.next_step AND `+approvedBoundary+`) AS approved_boundary
 FROM workflow_runs r
 JOIN run_snapshots rs ON rs.run_id=r.run_id
-WHERE r.status='running'
-   OR EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id
-    AND a.survivor_cleared=0 AND (a.status IN ('running','interrupted') OR a.reason='cleanup failed'))
-ORDER BY r.rowid`)
+LEFT JOIN step_attempts a ON a.run_id=r.run_id AND a.survivor_cleared=0
+ AND (a.status IN ('running','interrupted') OR a.reason='cleanup failed')
+WHERE r.status='running' OR a.attempt_id IS NOT NULL
+ORDER BY r.rowid, a.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -182,11 +182,13 @@ ORDER BY r.rowid`)
 		var runID string
 		var status Status
 		var frozenRaw []byte
-		var attemptRisk, isApprovedBoundary bool
-		if err := rows.Scan(&runID, &status, &frozenRaw, &attemptRisk, &isApprovedBoundary); err != nil {
+		var sequence int64
+		var attempt sql.NullString
+		var isApprovedBoundary bool
+		if err := rows.Scan(&runID, &status, &sequence, &frozenRaw, &attempt, &isApprovedBoundary); err != nil {
 			return nil, err
 		}
-		if !attemptRisk && status == Running && isApprovedBoundary {
+		if !attempt.Valid && status == Running && isApprovedBoundary {
 			continue
 		}
 		var frozen workflow.Frozen
@@ -197,7 +199,9 @@ ORDER BY r.rowid`)
 			risks = append(risks, WorkspaceRisk{
 				RunID:           runID,
 				RunStatus:       status,
-				AttemptSurvivor: attemptRisk,
+				Sequence:        sequence,
+				AttemptID:       attempt.String,
+				AttemptSurvivor: attempt.Valid,
 			})
 		}
 	}
@@ -228,12 +232,32 @@ func sameWorkspaceDir(candidate, rawTarget, canonTarget string, targetInfo os.Fi
 
 // ClearSurvivorRisks records that the user checked the workspace of these runs.
 // A running attempt is never cleared: it may belong to a live instance.
-func (s *Store) ClearSurvivorRisks(ctx context.Context, runIDs []string) error {
-	for _, id := range runIDs {
-		if _, err := s.db.ExecContext(ctx, `UPDATE step_attempts SET survivor_cleared=1
- WHERE run_id=? AND (status='interrupted' OR reason='cleanup failed')`, id); err != nil {
+func (s *Store) ClearSurvivorRisks(ctx context.Context, risks []WorkspaceRisk) error {
+	if len(risks) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, risk := range risks {
+		var current bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_runs
+ WHERE run_id=? AND status=? AND last_sequence=?)`, risk.RunID, risk.RunStatus, risk.Sequence).Scan(&current); err != nil {
+			return err
+		}
+		if !current {
+			return ErrStale
+		}
+		if !risk.AttemptSurvivor || risk.RunStatus == Running {
+			continue
+		}
+		if err := oneRequest(tx.ExecContext(ctx, `UPDATE step_attempts SET survivor_cleared=1
+ WHERE run_id=? AND attempt_id=? AND survivor_cleared=0 AND status!='running'
+ AND (status='interrupted' OR reason='cleanup failed')`, risk.RunID, risk.AttemptID)); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }

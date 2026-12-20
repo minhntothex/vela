@@ -249,7 +249,21 @@ func TestListAbandonedAndWorkspaceSurvivorRuns(t *testing.T) {
 	}
 
 	// A confirmed check clears interrupted and cleanup-failed attempts, never a running one.
-	requireOK(t, s2.ClearSurvivorRisks(ctx, []string{k.RunID, "run-cleanup"}))
+	for _, field := range []string{"sequence", "attempt"} {
+		stale := risks3[0]
+		if field == "sequence" {
+			stale.Sequence--
+		} else {
+			stale.AttemptID = "previous"
+		}
+		if err := s2.ClearSurvivorRisks(ctx, []WorkspaceRisk{risks[0], stale}); err == nil {
+			t.Fatalf("accepted stale %s", field)
+		}
+		if left, err := s2.WorkspaceSurvivorRuns(ctx, ws); err != nil || !reflect.DeepEqual(left, risks) {
+			t.Fatalf("partial acknowledgement after stale %s", field)
+		}
+	}
+	requireOK(t, s2.ClearSurvivorRisks(ctx, []WorkspaceRisk{risks[0], risks3[0]}))
 	for _, dir := range []string{ws, ws3} {
 		if left, err := s2.WorkspaceSurvivorRuns(ctx, dir); err != nil || len(left) != 0 {
 			t.Fatalf("expected cleared workspace, got %+v %v", left, err)
@@ -260,7 +274,9 @@ func TestListAbandonedAndWorkspaceSurvivorRuns(t *testing.T) {
 	_, err = s2.StartRun(ctx, "run-live")
 	requireOK(t, err)
 	requireOK(t, s2.BeginAttempt(ctx, executor.AttemptKey{RunID: "run-live", StepID: k.StepID, AttemptID: "a-live"}))
-	requireOK(t, s2.ClearSurvivorRisks(ctx, []string{"run-live"}))
+	live, err := s2.WorkspaceSurvivorRuns(ctx, ws3)
+	requireOK(t, err)
+	requireOK(t, s2.ClearSurvivorRisks(ctx, live))
 	if left, err := s2.WorkspaceSurvivorRuns(ctx, ws3); err != nil || len(left) != 1 {
 		t.Fatalf("expected running attempt to stay a risk, got %+v %v", left, err)
 	}
