@@ -1491,3 +1491,291 @@ steps:
 	_ = execs2
 	close3()
 }
+
+func TestM69ProjectMismatchRefusedConsistentlyAcrossPreviewAndControls(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	failMarker := filepath.Join(t.TempDir(), "fail.flag")
+	slowMarker := filepath.Join(t.TempDir(), "slow.flag")
+	t.Setenv("VELA_M69_FAIL", failMarker)
+	t.Setenv("VELA_M69_SLOW", slowMarker)
+
+	source := `version: 1
+name: ProjectMismatchGuard
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: first
+    type: command
+    executable: /bin/sh
+    args: ["-c", "if [ -f \"$VELA_M69_SLOW\" ]; then sleep 0.4; fi; if [ -f \"$VELA_M69_FAIL\" ]; then exit 1; fi; echo plan-ready"]
+    outputs:
+      plan: {source: stdout, filename: plan.txt, required: true}
+  - id: approve
+    type: approval
+    action: apply
+    target: apply
+    reason: Approve applying plan
+    evidence: [steps.first.outputs.plan]
+  - id: apply
+    type: command
+    executable: /bin/echo
+    args: ["applied"]
+`
+	r, execs, req := executionFixture(t, source, events.HubConfig{FlushInterval: 5 * time.Millisecond})
+	projA := req.ProjectID
+	otherRoot := t.TempDir()
+	projB, err := r.m.SaveProject(ctx, storage.Project{Name: "Project B", Root: otherRoot})
+	check(t, err)
+
+	// 1. Create a failed run under Project A.
+	check(t, os.WriteFile(failMarker, []byte("fail"), 0600))
+	prevFail, err := r.PreviewRun(ctx, req)
+	check(t, err)
+	failedStart, err := r.StartRun(ctx, prevFail.Token)
+	check(t, err)
+	failedSnap := waitRunSettled(t, ctx, r, execs, failedStart.ID)
+	if failedSnap.Status != storage.Failed {
+		t.Fatalf("expected failed run, got %+v", failedSnap)
+	}
+	check(t, os.Remove(failMarker))
+
+	// 2. Create a paused run under Project A.
+	check(t, os.WriteFile(slowMarker, []byte("slow"), 0600))
+	prevPause, err := r.PreviewRun(ctx, req)
+	check(t, err)
+	pausedStart, err := r.StartRun(ctx, prevPause.Token)
+	check(t, err)
+	deadline := time.Now().Add(5 * time.Second)
+	pausedReq := false
+	for time.Now().Before(deadline) {
+		if r.PauseRun(ctx, pausedStart.ID) == nil {
+			pausedReq = true
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !pausedReq {
+		t.Fatal("failed to pause run at boundary")
+	}
+	pausedSnap := waitRunSettled(t, ctx, r, execs, pausedStart.ID)
+	if pausedSnap.Status != storage.Paused {
+		t.Fatalf("expected paused run, got %+v", pausedSnap)
+	}
+	check(t, os.Remove(slowMarker))
+
+	// 3. Create an awaiting_approval run under Project A.
+	prevGate, err := r.PreviewRun(ctx, req)
+	check(t, err)
+	gateStart, err := r.StartRun(ctx, prevGate.Token)
+	check(t, err)
+	gateSnap := waitRunSettled(t, ctx, r, execs, gateStart.ID)
+	if gateSnap.Status != storage.AwaitingApproval || gateSnap.PendingApproval == nil {
+		t.Fatalf("expected awaiting_approval run with gate, got %+v", gateSnap)
+	}
+
+	// 4. Create a preview ticket under Project A for StartRun mismatch test.
+	ticketBeforeSwitch, err := r.PreviewRun(ctx, req)
+	check(t, err)
+
+	// Switch active project to Project B and verify confirm is never called on mismatch.
+	check(t, r.m.SelectProject(ctx, projB.ID))
+	confirmCalls := 0
+	r.confirm = func(context.Context, Review, RunPreview, bool) bool {
+		confirmCalls++
+		return true
+	}
+
+	wantMsg := ErrProjectMismatch.Error()
+	assertProjectMismatch := func(label string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrProjectMismatch) {
+			t.Fatalf("%s: expected ErrProjectMismatch, got %v", label, err)
+		}
+		if errors.Is(err, ErrReviewRequired) {
+			t.Fatalf("%s: must not report ErrReviewRequired, got %v", label, err)
+		}
+		if err.Error() != wantMsg {
+			t.Fatalf("%s: expected message %q, got %q", label, wantMsg, err.Error())
+		}
+	}
+
+	for _, activeChoice := range []string{projB.ID, ""} {
+		check(t, r.m.SelectProject(ctx, activeChoice))
+
+		// PreviewControl must refuse resume, retry, rerun, and run_again with the exact same message.
+		for _, tc := range []struct {
+			name   string
+			runID  string
+			action string
+			stepID string
+		}{
+			{"resume", pausedStart.ID, "resume", ""},
+			{"retry", failedStart.ID, "retry", "first"},
+			{"rerun", failedStart.ID, "rerun", "first"},
+			{"run_again", failedStart.ID, "run_again", ""},
+		} {
+			prev, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: tc.runID, Action: tc.action, StepID: tc.stepID})
+			check(t, err)
+			if prev.Allowed || prev.Reason != wantMsg {
+				t.Fatalf("active=%q PreviewControl(%s): expected refusal %q, got %+v", activeChoice, tc.name, wantMsg, prev)
+			}
+		}
+
+		// Every execution control going through planExisting must return ErrProjectMismatch.
+		_, err = r.ResumeRun(ctx, pausedStart.ID)
+		assertProjectMismatch("ResumeRun", err)
+
+		_, err = r.RetryStep(ctx, StepControlRequest{RunID: failedStart.ID, StepID: "first", Sequence: failedSnap.LastSequence})
+		assertProjectMismatch("RetryStep", err)
+
+		_, err = r.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: failedStart.ID, StepID: "first", Sequence: failedSnap.LastSequence})
+		assertProjectMismatch("RerunFromStep", err)
+
+		_, err = r.RunAgain(ctx, failedStart.ID)
+		assertProjectMismatch("RunAgain", err)
+
+		_, err = r.DecideApproval(ctx, ApprovalDecisionRequest{
+			RunID:           gateStart.ID,
+			StepID:          "approve",
+			ApprovalID:      gateSnap.PendingApproval.ID,
+			EvidenceVersion: gateSnap.PendingApproval.EvidenceVersion,
+			Decision:        storage.Approved,
+		})
+		assertProjectMismatch("DecideApproval(approved)", err)
+
+		_, err = r.PreviewRun(ctx, req)
+		assertProjectMismatch("PreviewRun", err)
+
+		// Active project must never be switched automatically.
+		activeNow, err := r.m.ActiveProject(ctx)
+		check(t, err)
+		if activeNow != activeChoice {
+			t.Fatalf("active project changed automatically from %q to %q", activeChoice, activeNow)
+		}
+	}
+
+	if confirmCalls != 0 {
+		t.Fatalf("expected 0 confirmation prompts on project mismatch controls, got %d", confirmCalls)
+	}
+
+	// StartRun with a ticket created under Project A after switching to Project B also returns ErrProjectMismatch.
+	check(t, r.m.SelectProject(ctx, projB.ID))
+	_, err = r.StartRun(ctx, ticketBeforeSwitch.Token)
+	assertProjectMismatch("StartRun", err)
+
+	// Gate must remain pending after refused approval.
+	gateAfter, err := execs.GetRunSnapshot(ctx, gateStart.ID)
+	check(t, err)
+	if gateAfter.Status != storage.AwaitingApproval || gateAfter.PendingApproval == nil {
+		t.Fatalf("refused approval altered gate state: %+v", gateAfter)
+	}
+
+	// Switching back to Project A restores preview and execution.
+	check(t, r.m.SelectProject(ctx, projA))
+	okPrev, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: failedStart.ID, Action: "rerun", StepID: "first"})
+	check(t, err)
+	if !okPrev.Allowed {
+		t.Fatalf("expected rerun allowed after switching back to project A, got %+v", okPrev)
+	}
+	child, err := r.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: failedStart.ID, StepID: "first", Sequence: failedSnap.LastSequence})
+	check(t, err)
+	childSnap := waitRunSettled(t, ctx, r, execs, child.ID)
+	if childSnap.Status != storage.AwaitingApproval {
+		t.Fatalf("expected rerun under project A to reach approval, got %+v", childSnap)
+	}
+}
+
+func TestM69RerunConfirmationNamesRealStartingStep(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	source := `version: 1
+name: RerunStartStepTitle
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: produce
+    type: command
+    executable: /bin/echo
+    args: ["plan-data"]
+    outputs:
+      plan: {source: stdout, filename: plan.txt, required: true}
+  - id: approve
+    type: approval
+    action: apply
+    target: apply
+    reason: Approve applying plan
+    evidence: [steps.produce.outputs.plan]
+  - id: apply
+    type: command
+    executable: /bin/echo
+    args: ["applied"]
+`
+	r, execs, req := executionFixture(t, source, events.HubConfig{FlushInterval: 5 * time.Millisecond})
+
+	var mu sync.Mutex
+	var actions []ConfirmAction
+	r.confirm = func(c context.Context, _ Review, _ RunPreview, start bool) bool {
+		if start {
+			mu.Lock()
+			actions = append(actions, ConfirmActionFromContext(c))
+			mu.Unlock()
+		}
+		return true
+	}
+
+	preview, err := r.PreviewRun(ctx, req)
+	check(t, err)
+	started, err := r.StartRun(ctx, preview.Token)
+	check(t, err)
+	awaitSnap := waitRunSettled(t, ctx, r, execs, started.ID)
+	if awaitSnap.Status != storage.AwaitingApproval || awaitSnap.PendingApproval == nil {
+		t.Fatalf("expected awaiting approval, got %+v", awaitSnap)
+	}
+	_, err = r.DecideApproval(ctx, ApprovalDecisionRequest{
+		RunID:           started.ID,
+		StepID:          "approve",
+		ApprovalID:      awaitSnap.PendingApproval.ID,
+		EvidenceVersion: awaitSnap.PendingApproval.EvidenceVersion,
+		Decision:        storage.Approved,
+	})
+	check(t, err)
+	doneSnap := waitRunSettled(t, ctx, r, execs, started.ID)
+	if doneSnap.Status != storage.Completed {
+		t.Fatalf("expected completed run, got %+v", doneSnap)
+	}
+
+	// Requesting a rerun of "apply" rewinds to the preceding approval gate "approve".
+	rerunPrev, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: started.ID, Action: "rerun", StepID: "apply"})
+	check(t, err)
+	if !rerunPrev.Allowed || len(rerunPrev.StepsToRun) != 2 || rerunPrev.StepsToRun[0] != "approve" || rerunPrev.StepsToRun[1] != "apply" {
+		t.Fatalf("unexpected rerun preview for approval-protected step: %+v", rerunPrev)
+	}
+	if !strings.Contains(rerunPrev.Summary, "starting from approve.") {
+		t.Fatalf("expected preview summary to name approve, got %q", rerunPrev.Summary)
+	}
+
+	child, err := r.RerunFromStep(ctx, LinkedRerunRequest{
+		ParentRunID: started.ID,
+		StepID:      "apply",
+		Sequence:    doneSnap.LastSequence,
+	})
+	check(t, err)
+	childSnap := waitRunSettled(t, ctx, r, execs, child.ID)
+	if childSnap.Status != storage.AwaitingApproval {
+		t.Fatalf("expected linked rerun to stop at approve gate, got %+v", childSnap)
+	}
+
+	mu.Lock()
+	lastAction := actions[len(actions)-1]
+	mu.Unlock()
+	if lastAction != (ConfirmAction{Kind: "rerun", StepID: "approve"}) {
+		t.Fatalf("expected rerun confirmation action to name real starting step approve, got %+v", lastAction)
+	}
+	title, button := ConfirmDialogCopy(lastAction, true)
+	if title != "Rerun from step approve?" || button != "Rerun" {
+		t.Fatalf("unexpected confirmation copy: title=%q button=%q", title, button)
+	}
+}

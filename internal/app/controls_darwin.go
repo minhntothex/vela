@@ -332,9 +332,26 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 	if err != nil {
 		return ControlPreview{}, errStore
 	}
+	detail, err := r.m.db.LoadRunDetail(ctx, runID)
+	if err != nil {
+		return ControlPreview{}, errStore
+	}
 	def := snap.Version.Definition
 	steps := def.Steps
 	out := ControlPreview{Action: action, Sequence: c.LastSequence}
+	checkActiveProject := func() (string, error) {
+		if !snap.Frozen.Managed || detail.ProjectID == "" || detail.WorkflowID == "" {
+			return mapSafeError(ErrReviewRequired, errControlStale).Error(), nil
+		}
+		active, activeErr := r.m.ActiveProject(ctx)
+		if activeErr != nil {
+			return "", errStore
+		}
+		if active == "" || active != detail.ProjectID {
+			return mapSafeError(ErrProjectMismatch, errControlStale).Error(), nil
+		}
+		return "", nil
+	}
 	checkReopened := func() string {
 		if !r.m.db.Reopened(c) {
 			return ""
@@ -370,6 +387,14 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		if c.Status == storage.Paused {
+			reason, projErr := checkActiveProject()
+			if projErr != nil {
+				return ControlPreview{}, projErr
+			}
+			if reason != "" {
+				out.Reason = reason
+				return out, nil
+			}
 			if reason := checkReopened(); reason != "" {
 				out.Reason = reason
 				return out, nil
@@ -385,6 +410,14 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		if r.canContinueApproved(ctx, runID, c) {
+			reason, projErr := checkActiveProject()
+			if projErr != nil {
+				return ControlPreview{}, projErr
+			}
+			if reason != "" {
+				out.Reason = reason
+				return out, nil
+			}
 			if reason := checkReopened(); reason != "" {
 				out.Reason = reason
 				return out, nil
@@ -416,6 +449,14 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		if protectedStep(def, target) {
 			out.Reason = "Approval-protected steps require a linked rerun through the approval gate."
+			return out, nil
+		}
+		reason, projErr := checkActiveProject()
+		if projErr != nil {
+			return ControlPreview{}, projErr
+		}
+		if reason != "" {
+			out.Reason = reason
 			return out, nil
 		}
 		if reason := checkReopened(); reason != "" {
@@ -482,6 +523,14 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Reason = "This step cannot be rerun from the current checkpoint (earlier completed steps or approval rules apply)."
 			return out, nil
 		}
+		reason, projErr := checkActiveProject()
+		if projErr != nil {
+			return ControlPreview{}, projErr
+		}
+		if reason != "" {
+			out.Reason = reason
+			return out, nil
+		}
 		if reason := checkReopened(); reason != "" {
 			out.Reason = reason
 			return out, nil
@@ -508,6 +557,14 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 	case "run_again":
 		if c.Status == storage.Running || c.Status == storage.Paused || c.Status == storage.AwaitingApproval {
 			out.Reason = "Wait for or cancel this run before starting a fresh run."
+			return out, nil
+		}
+		reason, projErr := checkActiveProject()
+		if projErr != nil {
+			return ControlPreview{}, projErr
+		}
+		if reason != "" {
+			out.Reason = reason
 			return out, nil
 		}
 		out.Allowed = true
@@ -643,8 +700,11 @@ func (r *Runs) planExisting(ctx context.Context, runID string) (*launchPlan, sto
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrReviewRequired
 	}
 	active, err := r.m.ActiveProject(ctx)
-	if err != nil || active == "" || active != detail.ProjectID {
-		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrReviewRequired
+	if err != nil {
+		return nil, storage.RunDetail{}, storage.RunSnapshot{}, errStore
+	}
+	if active == "" || active != detail.ProjectID {
+		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrProjectMismatch
 	}
 	v, err := r.m.prepare(ctx, active, detail.WorkflowID, snap.Frozen.Inputs, false)
 	if err != nil {
@@ -766,7 +826,10 @@ func (r *Runs) runReviewed(
 	}
 
 	checked, _, _, err := r.planExisting(ctx, sourceRunID)
-	if err != nil || !samePlan(initialPlan, checked) || lease.Path() != checked.frozen.Workspace || lease.Check() != nil {
+	if err != nil {
+		return RunResult{}, mapSafeError(err, errStart)
+	}
+	if !samePlan(initialPlan, checked) || lease.Path() != checked.frozen.Workspace || lease.Check() != nil {
 		return RunResult{}, errStart
 	}
 	r.mu.Lock()
@@ -779,7 +842,13 @@ func (r *Runs) runReviewed(
 		return RunResult{}, errStart
 	}
 	active, activeErr := r.m.ActiveProject(ctx)
-	if activeErr != nil || active != detail.ProjectID || lease.Check() != nil {
+	if activeErr != nil {
+		return RunResult{}, errStore
+	}
+	if active == "" || active != detail.ProjectID {
+		return RunResult{}, mapSafeError(ErrProjectMismatch, errStart)
+	}
+	if lease.Check() != nil {
 		return RunResult{}, errStart
 	}
 
@@ -909,6 +978,10 @@ func (r *Runs) RerunFromStep(ctx context.Context, req LinkedRerunRequest) (RunRe
 	if c.LastSequence != req.Sequence || c.Uncertain {
 		return RunResult{}, errControlStale
 	}
+	snap, err := r.m.db.LoadRunSnapshot(ctx, parentID)
+	if err != nil {
+		return RunResult{}, errStore
+	}
 	newID := rand.Text()
 	rerunReq := storage.RerunRequest{
 		ParentID: parentID,
@@ -917,7 +990,12 @@ func (r *Runs) RerunFromStep(ctx context.Context, req LinkedRerunRequest) (RunRe
 		Sequence: req.Sequence,
 		Feedback: req.Feedback,
 	}
-	return r.runReviewed(ctx, ConfirmAction{Kind: "rerun", StepID: stepID}, parentID, newID, parentID, nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
+	start, startErr := storage.RerunStart(snap, rerunReq)
+	if startErr != nil || start < 0 || start >= len(snap.Version.Definition.Steps) || start > c.NextStep {
+		return RunResult{}, errControlStale
+	}
+	confirmStepID := snap.Version.Definition.Steps[start].ID
+	return r.runReviewed(ctx, ConfirmAction{Kind: "rerun", StepID: confirmStepID}, parentID, newID, parentID, nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
 		return s.Rerun(runCtx, rerunReq)
 	})
 }

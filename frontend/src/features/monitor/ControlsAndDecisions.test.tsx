@@ -675,3 +675,42 @@ test('enables Pause immediately while a retried run is still executing and opens
   fireEvent.click(childPause)
   await waitFor(() => expect(runsApi.PauseRun).toHaveBeenCalledWith('run-live-child'))
 })
+
+test('shows safe project-mismatch error on approval decision instead of generic stale message', async () => {
+  const mismatchReason = 'This run belongs to another project. Select the run\'s project before continuing.'
+  const detail: RunDetail = {
+    runId: 'run-proj-mismatch',
+    projectId: 'proj-a',
+    projectName: 'Project A',
+    workflowId: 'wf-1',
+    workflowVersionId: 'ver-1',
+    workflowName: 'Release',
+    status: Status.AwaitingApproval,
+    nextStep: 3,
+    lastSequence: 9,
+    startedAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:10Z',
+    inputs: { task: 'deploy' },
+    steps: makeSteps({ approveStatus: Status.AwaitingApproval }),
+    pendingApproval: {
+      id: 'gate-proj',
+      stepId: 'approve',
+      target: 'summary',
+      action: 'Publish release summary',
+      decision: 'pending',
+      evidenceVersion: 'ev-proj-123456',
+      expiresMs: Date.now() + 60_000,
+      createdMs: Date.now() - 1000,
+      evidence: [],
+    },
+    approvals: [],
+    pendingPermissions: [],
+  }
+  execApi.GetRunSnapshot.mockResolvedValue(detail)
+  runsApi.DecideApproval.mockRejectedValueOnce(new Error(mismatchReason))
+
+  render(<LiveMonitor runId="run-proj-mismatch" onBack={vi.fn()} />)
+  const panel = await screen.findByRole('region', { name: 'Workflow approval' })
+  fireEvent.click(within(panel).getByRole('button', { name: 'Approve and continue' }))
+  await within(panel).findByText(mismatchReason)
+})

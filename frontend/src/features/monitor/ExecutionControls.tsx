@@ -19,6 +19,7 @@ const SAFE_CONTROL_REASONS = new Set([
   'Workspace is busy with another active run.',
   'Workspace state could not be verified. Check the folder and Git repository.',
   'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
+  'This run belongs to another project. Select the run\'s project before continuing.',
   'Workflow review is required before continuing.',
   'Approval review is required before continuing.',
   'Confirmation was cancelled.',
@@ -26,7 +27,7 @@ const SAFE_CONTROL_REASONS = new Set([
   'Execution state changed; refresh before repeating this action.',
 ])
 
-function safeBackendReason(err: unknown): string | null {
+export function safeBackendReason(err: unknown): string | null {
   let raw = ''
   if (err instanceof Error) raw = err.message
   else if (typeof err === 'string') raw = err
@@ -66,6 +67,15 @@ function currentStepId(detail: RunDetail): string {
   return steps[0]?.stepId ?? ''
 }
 
+function effectiveRerunStartStepId(steps: StepDetail[], requestedStepId: string): string {
+  let index = steps.findIndex(step => step.stepId === requestedStepId)
+  if (index < 0) return requestedStepId
+  while (index > 0 && steps[index - 1]?.kind === 'approval') {
+    index -= 1
+  }
+  return steps[index]?.stepId || requestedStepId
+}
+
 function actionHeading(action: string, stepId: string): string {
   switch (action) {
     case 'resume': return 'Resume execution'
@@ -92,8 +102,10 @@ export function ExecutionControls({
   const [feedback, setFeedback] = useState('')
 
   const status = detail.status
+  const steps = detail.steps ?? []
   const activeStepId = currentStepId(detail)
-  const rerunStepId = selectedStep?.stepId || activeStepId
+  const requestedRerunStepId = selectedStep?.stepId || activeStepId
+  const rerunStartStepId = effectiveRerunStartStepId(steps, requestedRerunStepId)
 
   // Reset confirmation panel when switching runs.
   useEffect(() => {
@@ -110,7 +122,7 @@ export function ExecutionControls({
     try {
       const preview = await PreviewControl({ runId: detail.runId, action, stepId })
       setPendingAction({ action, stepId, preview })
-      setFeedback(initialFeedback)
+      setFeedback(preview.needsFeedback ? initialFeedback : '')
     } catch {
       setError('Unable to check step impact for this action.')
     } finally {
@@ -178,7 +190,7 @@ export function ExecutionControls({
             parentRunId: detail.runId,
             stepId,
             sequence: preview.sequence,
-            feedback,
+            feedback: preview.needsFeedback ? feedback : '',
           })
           setPendingAction(null)
           setFeedback('')
@@ -214,7 +226,6 @@ export function ExecutionControls({
     .reverse()
     .find(item => item.decision === 'rejected' && item.feedback)?.feedback ?? ''
 
-  const steps = detail.steps ?? []
   const approvedBoundaryWaiting = status === Status.Running &&
     detail.nextStep > 0 &&
     detail.nextStep < steps.length &&
@@ -229,6 +240,12 @@ export function ExecutionControls({
   const canRetry = status === Status.Failed && Boolean(activeStepId) && !activeStepProtected && !detail.uncertain
   const canRerun = status === Status.Completed || status === Status.Failed || status === Status.Cancelled
   const canRunAgain = canRerun || status === Status.Interrupted
+
+  const pendingDisplayStepId = pendingAction
+    ? (pendingAction.action === 'rerun'
+      ? (pendingAction.preview.stepsToRun?.[0] || effectiveRerunStartStepId(steps, pendingAction.stepId))
+      : pendingAction.stepId)
+    : ''
 
   return <div className="em-controls-wrap">
     <div className="em-controls" role="toolbar" aria-label="Execution controls">
@@ -269,9 +286,9 @@ export function ExecutionControls({
           Skip {activeStepId}
         </button>
       </>}
-      {canRerun && rerunStepId && (
-        <button type="button" disabled={busy} onClick={() => void requestPreview('rerun', rerunStepId, latestRejectedFeedback)}>
-          Rerun from {rerunStepId}
+      {canRerun && requestedRerunStepId && (
+        <button type="button" disabled={busy} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
+          Rerun from {rerunStartStepId}
         </button>
       )}
       {canRunAgain && (
@@ -286,7 +303,7 @@ export function ExecutionControls({
 
     {pendingAction && <div className="em-confirm" role="region" aria-label="Confirm execution action">
       <div className="em-confirm-head">
-        <strong>{actionHeading(pendingAction.action, pendingAction.stepId)}</strong>
+        <strong>{actionHeading(pendingAction.action, pendingDisplayStepId)}</strong>
         <button type="button" onClick={() => setPendingAction(null)}>Dismiss</button>
       </div>
       <p>{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>

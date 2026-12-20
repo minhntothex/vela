@@ -97,6 +97,11 @@ type safeError struct {
 func (e safeError) Error() string { return e.message }
 func (e safeError) Unwrap() error { return e.cause }
 
+const projectMismatchMessage = "This run belongs to another project. Select the run's project before continuing."
+
+// ErrProjectMismatch indicates the active project does not match the run's project.
+var ErrProjectMismatch = errors.New(projectMismatchMessage)
+
 var (
 	errStart       = errors.New("run unavailable, cancelled or changed; review a fresh preview")
 	errDeclined    = errors.New("confirmation was cancelled")
@@ -115,6 +120,8 @@ func mapSafeError(err, fallback error) error {
 		return safeError{cause: workspace.ErrUnverified, message: "Workspace state could not be verified. Check the folder and Git repository."}
 	case errors.Is(err, engine.ErrUnknownOutcome):
 		return safeError{cause: engine.ErrUnknownOutcome, message: "Previous attempt outcome is uncertain. Inspect workspace state before continuing."}
+	case errors.Is(err, ErrProjectMismatch):
+		return safeError{cause: ErrProjectMismatch, message: projectMismatchMessage}
 	case errors.Is(err, ErrReviewRequired):
 		return safeError{cause: ErrReviewRequired, message: "Workflow review is required before continuing."}
 	case errors.Is(err, engine.ErrReviewRequired):
@@ -367,7 +374,13 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		return canSkipDefinitionStep(l.review.Workflow.Definition, l.frozen, stepID)
 	}
 	active, e := r.m.ActiveProject(preCtx)
-	if e != nil || active != t.request.ProjectID || lease.Check() != nil || preCtx.Err() != nil {
+	if e != nil {
+		return result, errStore
+	}
+	if active == "" || active != t.request.ProjectID {
+		return result, mapSafeError(ErrProjectMismatch, errStart)
+	}
+	if lease.Check() != nil || preCtx.Err() != nil {
 		return result, errStart
 	}
 

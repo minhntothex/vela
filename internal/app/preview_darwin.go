@@ -137,7 +137,13 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 	m := r.m
 	active, err := m.ActiveProject(ctx)
-	if err != nil || active == "" || active != req.ProjectID || req.VersionID == "" || req.Digest == "" {
+	if err != nil {
+		return nil, errStore
+	}
+	if active == "" || active != req.ProjectID {
+		return nil, ErrProjectMismatch
+	}
+	if req.VersionID == "" || req.Digest == "" {
 		return nil, ErrReviewRequired
 	}
 	v, err := m.prepare(ctx, active, req.WorkflowID, req.Inputs, false)

@@ -139,6 +139,13 @@ test('shows fixed safe backend start refusal reasons while hiding arbitrary erro
   click('Start run')
   await screen.findByText(safeMsg)
 
+  const mismatchMsg = 'This run belongs to another project. Select the run\'s project before continuing.'
+  api.StartRun.mockRejectedValueOnce(new Error(mismatchMsg))
+  click('Preview run')
+  await screen.findByText('Start run')
+  click('Start run')
+  await screen.findByText(mismatchMsg)
+
   api.StartRun.mockRejectedValueOnce(new Error('/Users/alice/secret-path internal failure'))
   click('Preview run')
   await screen.findByText('Start run')

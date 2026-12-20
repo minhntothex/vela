@@ -48,7 +48,56 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-test('does not offer Retry for a failed approval-protected step', () => {
+test('does not offer Retry for a failed approval-protected step and names the real rerun starting step', async () => {
+  runsApi.PreviewControl.mockResolvedValueOnce({
+    action: 'rerun',
+    allowed: true,
+    reusedSteps: ['plan'],
+    stepsToRun: ['approve', 'summary'],
+    summary: 'Create a linked rerun starting from approve. Completed upstream steps are reused; downstream steps and approvals run fresh.',
+    sequence: 12,
+  })
+  runsApi.RerunFromStep.mockResolvedValueOnce({ id: 'run-child-1', status: 'running', step: '', cleanupUncertain: false })
+  const onOpenRun = vi.fn()
+
+  render(
+    <ExecutionControls
+      detail={makeDetail()}
+      onRunChanged={vi.fn()}
+      onOpenRun={onOpenRun}
+    />,
+  )
+
+  expect(screen.queryByRole('button', { name: 'Retry summary' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Rerun from summary' })).toBeNull()
+  const rerunBtn = screen.getByRole('button', { name: 'Rerun from approve' })
+  expect(screen.getByRole('button', { name: 'Run again' })).toBeTruthy()
+
+  fireEvent.click(rerunBtn)
+  expect(runsApi.PreviewControl).toHaveBeenCalledWith({ runId: 'run-m66', action: 'rerun', stepId: 'summary' })
+  const confirmPanel = await screen.findByRole('region', { name: 'Confirm execution action' })
+  within(confirmPanel).getByText('Rerun from approve')
+  expect(within(confirmPanel).queryByText('Rerun from summary')).toBeNull()
+  within(confirmPanel).getByText(/starting from approve\./)
+
+  fireEvent.click(within(confirmPanel).getByRole('button', { name: 'Confirm' }))
+  expect(runsApi.RerunFromStep).toHaveBeenCalledWith({
+    parentRunId: 'run-m66',
+    stepId: 'summary',
+    sequence: 12,
+    feedback: '',
+  })
+})
+
+test('shows fixed safe project-mismatch refusal reason in preview and execution errors', async () => {
+  const mismatchReason = 'This run belongs to another project. Select the run\'s project before continuing.'
+  runsApi.PreviewControl.mockResolvedValueOnce({
+    action: 'rerun',
+    allowed: false,
+    reason: mismatchReason,
+    sequence: 12,
+  })
+
   render(
     <ExecutionControls
       detail={makeDetail()}
@@ -57,9 +106,25 @@ test('does not offer Retry for a failed approval-protected step', () => {
     />,
   )
 
-  expect(screen.queryByRole('button', { name: 'Retry summary' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Rerun from summary' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Run again' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Rerun from approve' }))
+  const panel = await screen.findByRole('region', { name: 'Confirm execution action' })
+  within(panel).getByText('Rerun from approve')
+  within(panel).getByText(mismatchReason)
+  expect((within(panel).getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
+
+  runsApi.PreviewControl.mockResolvedValueOnce({
+    action: 'run_again',
+    allowed: true,
+    stepsToRun: ['plan', 'approve', 'summary'],
+    summary: 'Start a brand new run from step 1.',
+    sequence: 12,
+  })
+  runsApi.RunAgain.mockRejectedValueOnce(new Error(mismatchReason))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Run again' }))
+  const againPanel = await screen.findByRole('region', { name: 'Confirm execution action' })
+  fireEvent.click(within(againPanel).getByRole('button', { name: 'Confirm' }))
+  await screen.findByText(`Action could not be applied: ${mismatchReason}`)
 })
 
 test('shows fixed safe workspace refusal reason and hides arbitrary backend errors', async () => {

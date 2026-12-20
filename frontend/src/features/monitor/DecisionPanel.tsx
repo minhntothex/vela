@@ -8,6 +8,7 @@ import {
 import type { PermissionInteraction } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { artifactKey } from './liveState'
+import { safeBackendReason } from './ExecutionControls'
 
 export interface DecisionPanelProps {
   detail: RunDetail
@@ -95,8 +96,9 @@ export function DecisionPanel({
       })
       setFeedback('')
       onRunChanged()
-    } catch {
-      setDecisionError('Decision was rejected because the approval gate is stale, expired, or evidence changed.')
+    } catch (err) {
+      const reason = safeBackendReason(err)
+      setDecisionError(reason ?? 'Decision was rejected because the approval gate is stale, expired, or evidence changed.')
     } finally {
       setSubmitting(false)
     }

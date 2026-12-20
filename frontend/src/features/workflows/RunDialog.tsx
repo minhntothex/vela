@@ -9,6 +9,7 @@ const SAFE_START_REASONS = new Set([
   'Workspace is busy with another active run.',
   'Workspace state could not be verified. Check the folder and Git repository.',
   'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
+  'This run belongs to another project. Select the run\'s project before continuing.',
   'Workflow review is required before continuing.',
   'Approval review is required before continuing.',
   'Confirmation was cancelled.',
