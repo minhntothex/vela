@@ -73,7 +73,8 @@ aside {
   gap: 10px;
 }
 .brand, header { height: 64px; flex: none }
-.brand { padding: 0 3px 0 10px; justify-content: space-between }
+.brand { padding: 0 3px 0 10px }
+.brand button { margin-left: auto }
 h1 { font-size: 23px; letter-spacing: -.8px }
 .project {
   text-align: left;
@@ -241,6 +242,8 @@ dt, .output-meta { color: var(--muted) }
 
 main.compact { grid-template-columns: 62px minmax(0, 1fr) }
 .compact aside { padding: 0 7px 10px }
+.compact .brand { flex-direction: column; gap: 0; height: 64px }
+.compact .brand button { margin-left: 0 }
 .compact :is(.brand, nav button, .project) { justify-content: center; padding-inline: 0 }
 .compact :is(.brand h1, nav span, .project span) { display: none }
 .compact aside .appearance { flex-direction: column }
@@ -249,7 +252,7 @@ main.compact { grid-template-columns: 62px minmax(0, 1fr) }
   main { grid-template-columns: 62px minmax(0, 1fr) }
   aside { padding: 0 7px 10px }
   .brand, nav button, .project { justify-content: center; padding-inline: 0 }
-  main .brand h1 { display: block; font-size: 17px }
+  .brand h1 { display: none }
   .brand button, nav span, .project span { display: none }
   aside .appearance { flex-direction: column }
   aside .appearance button { flex: auto }

@@ -9,6 +9,7 @@ Vela is a local desktop app for developers on macOS and Windows. A developer can
 | Question | Document |
 |---|---|
 | What can a developer do in V1? | [Product scope and screens](product.md) |
+| How do I install or remove Vela on macOS? | [macOS packaging and first launch](macos.md) |
 | Where does each responsibility belong? | [Architecture and source layout](architecture.md) |
 | How do execution, approval, and recovery work? | [Technical design](technical.md) |
 | How do steps exchange results? | [Workflow format](workflow.md) and [sample YAML](examples/feature.yaml) |
