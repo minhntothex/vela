@@ -20,5 +20,6 @@ These ideas are outside V1. They are not priorities or release promises. Promote
 | [Remote execution](remote-execution.md) | Authenticated remote execution, mobile controller, and push notifications |
 | [Cloud sync](cloud-sync.md) | Optional cloud synchronization |
 | [GPUI native UI](gpui-native-ui.md) | Native Rust UI with GPUI in place of the WebView and React frontend |
+| [UI redesign](ui-redesign.md) | New design, implemented with Tailwind CSS and shadcn/ui |
 
 V1 still supports ordinary local commands, manual reruns, workflow snapshots, and per-run artifact previews. Dedicated integrations and automation remain here.
