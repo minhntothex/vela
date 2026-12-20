@@ -1,8 +1,83 @@
 # Vela desktop design studies
 
+## [Harbor 2](harbor-v2.html)
+
+Open the file locally. Use the comparison strip above the 1200 × 800 window to switch screens, palettes and appearance. Tab between the three radio groups and use the arrow keys within each group. The controls inside the illustrated app are static. The comparison strip adds 48 px to the page height.
+
+**Start with A (Wave).** It picks up the water below Mochi and keeps the primary action distinct from the amber approval state. B draws more attention to the action. C is the quietest in light mode. Compare all three with Review selected and Approve waiting. The selected row identifies what you are reading. The clock and “Waiting” identify what needs a decision.
+
+All three use the same neutral sidebar, document canvas and inspector. Hairlines separate the panes. System type runs from 12 px for metadata through 13 px for controls and 14 px for the report to 20 px for titles. Fields have 4 px corners, sidebar selections 5 px and buttons 6 px. The palette changes only actions, selection and the keyboard focus ring. Status colors stay fixed.
+
+### Shared tokens
+
+| Variable | Light | Dark |
+| --- | --- | --- |
+| `--background` | `#ffffff` | `#1e1e1e` |
+| `--foreground` | `#202020` | `#ececec` |
+| `--sidebar` | `#f1f1f1` | `#262626` |
+| `--muted` | `#f8f8f8` | `#191919` |
+| `--muted-foreground` | `#585858` | `#b7b7b7` |
+| `--border` | `#dcdcdc` | `#404040` |
+| `--input` | `#a3a3a3` | `#707070` |
+| `--success` | `#196141` | `#86d6a2` |
+| `--warning` | `#785400` | `#f5d263` |
+| `--destructive` | `#a42244` | `#ff90ab` |
+| `--primary-foreground` | `#ffffff` | `#171717` |
+| `--ring` | `var(--primary)` | `var(--primary)` |
+| `--radius` | 6px | 6px |
+
+`--success` and `--warning` extend the shadcn/ui roles. The three accents come from the [Mochi SVG](../../../build/appicon.svg), adjusted for legibility on each surface.
+
+### A · Wave
+
+Water line `#0B6E86` in light mode, brightened toward the cyan sky `#4FC3D9` in dark mode.
+
+| Variable | Light | Dark |
+| --- | --- | --- |
+| `--primary` | `#0b6e86` | `#69d5eb` |
+| `--accent` | `#dceff4` | `#173d47` |
+| `--accent-foreground` | `#07475a` | `#b6f3ff` |
+
+### B · Sail
+
+Orange sail `#FF5416`, darkened for white text and lifted toward the cheek color `#FFA383` on dark surfaces.
+
+| Variable | Light | Dark |
+| --- | --- | --- |
+| `--primary` | `#a63808` | `#ff925f` |
+| `--accent` | `#ffe8dc` | `#492a1c` |
+| `--accent-foreground` | `#7d2a06` | `#ffceb4` |
+
+### C · Cocoa
+
+Ink outline `#4A2112`, lightened toward the warm fur `#FFF8EE` in dark mode.
+
+| Variable | Light | Dark |
+| --- | --- | --- |
+| `--primary` | `#4a2112` | `#e1b799` |
+| `--accent` | `#eee3dc` | `#3e3029` |
+| `--accent-foreground` | `#4a2112` | `#f7dcca` |
+
+### Harbor 2 contrast
+
+Calculated from the CSS hex values using linearized sRGB relative luminance and `(Lighter + 0.05) / (Darker + 0.05)`. Ratios below are rounded down to two decimals. The last column takes the lowest of main, secondary, success, warning and destructive text against all three neutral surfaces. The success check on a selected step is measured separately.
+
+| Palette and mode | Primary button | Action on canvas | Selected text | Selected check | Neutral surfaces |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A light | 5.85:1 | 5.85:1 | 8.59:1 | 6.25:1 | 6.06:1 |
+| A dark | 10.51:1 | 9.77:1 | 9.61:1 | 6.77:1 | 7.08:1 |
+| B light | 6.58:1 | 6.58:1 | 8.08:1 | 6.30:1 | 6.06:1 |
+| B dark | 8.13:1 | 7.56:1 | 9.03:1 | 7.45:1 | 7.08:1 |
+| C light | 13.83:1 | 13.83:1 | 10.97:1 | 5.89:1 | 6.06:1 |
+| C dark | 9.76:1 | 9.07:1 | 9.66:1 | 7.32:1 | 7.08:1 |
+
+All tested text pairs exceed 4.5:1. The preview uses CSS `:has()` and native radio inputs with a 3 px focus outline. Source checks cover the selectors and labels. Browser rendering, keyboard behavior and WebView performance still need a live check.
+
+## First round
+
 **Recommend [Harbor](harbor.html).** While approval waits at step 5, the developer can read the exact report from step 4, see the test evidence and check the protected command without changing views. The editor puts the same steps in the same place. This keeps the current navigation and gives long workflows room to grow. The main tradeoff is a narrower log.
 
-Open any HTML file locally. Each contains two 1200 × 800 windows stacked vertically. The footer links jump between the live monitor and Workflows editor. The theme button changes both windows. All other controls are illustrations. The files use system fonts, inline icons and the repository’s [Mochi artwork](../../../build/appicon.svg).
+Each first-round file contains two 1200 × 800 windows stacked vertically. The footer links jump between the live monitor and Workflows editor. The theme button changes both windows. All other controls are illustrations. The files use system fonts, inline icons and the repository’s [Mochi artwork](../../../build/appicon.svg).
 
 All three show the same fictional Atlas run, adapted from the [six-step workflow](../../examples/feature.yaml). Review is selected, Approve is waiting, and Summary is blocked. In the editor, trace the two prompt references to the required report that Approve will use.
 
