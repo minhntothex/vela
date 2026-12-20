@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,15 +125,18 @@ func countCommittedHistory(t *testing.T, ctx context.Context, dbPath string) (ru
 	t.Helper()
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		return 0, 0, 0
+	} else {
+		check(t, err)
 	}
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatalf("open db for history count: %v", err)
 	}
 	defer db.Close()
-	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workflow_runs`).Scan(&runs)
-	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM step_attempts`).Scan(&attempts)
-	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM run_events`).Scan(&runEvents)
+	if err := db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM workflow_runs),
+		(SELECT COUNT(*) FROM step_attempts), (SELECT COUNT(*) FROM run_events)`).Scan(&runs, &attempts, &runEvents); err != nil {
+		t.Fatalf("count committed history: %v", err)
+	}
 	return runs, attempts, runEvents
 }
 
@@ -725,8 +730,39 @@ func TestM71ProcessStress10Children(t *testing.T) {
 	}
 }
 
-// TestM71Soak runs repeated workflow, approval, retry, linked-rerun, flood, and
-// cancellation cycles for VELA_SOAK_DURATION (skipped by default).
+func soakFreeSpace(t *testing.T, dir string) uint64 {
+	t.Helper()
+	var stat syscall.Statfs_t
+	check(t, syscall.Statfs(dir, &stat))
+	free := stat.Bavail * uint64(stat.Bsize)
+	if free < 2<<30 {
+		t.Fatalf("soak requires 2 GiB free, have %d MiB", free>>20)
+	}
+	return free
+}
+
+func checkSoakDisk(t *testing.T, dir string) {
+	t.Helper()
+	var used int64
+	check(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		used += max(info.Size(), info.Sys().(*syscall.Stat_t).Blocks*512)
+		if used > 4<<30 {
+			return fmt.Errorf("soak state exceeded 4 GiB at %s", filepath.Base(path))
+		}
+		return nil
+	}))
+	t.Logf("[M7.1 soak disk] state=%d KiB free=%d MiB", used>>10, soakFreeSpace(t, dir)>>20)
+}
+
+// TestM71Soak runs repeated approval, linked-rerun, flood and timeout cycles
+// for VELA_SOAK_DURATION (skipped by default).
 //
 // Example short soak:
 //
@@ -746,10 +782,14 @@ func TestM71Soak(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	fakeCLI := buildFakeCLI(t)
 	stateDir := t.TempDir()
+	checkSoakDisk(t, stateDir)
+	fakeCLI := buildFakeCLI(t)
 	dbPath := filepath.Join(stateDir, "m71-soak.db")
 	ws := t.TempDir()
+	root, err := os.OpenRoot(stateDir)
+	check(t, err)
+	defer root.Close()
 
 	before := takeResourceSnapshot(t, ctx, dbPath)
 	t.Logf("[M7.1 soak before]   duration=%s %s", duration, before)
@@ -838,12 +878,34 @@ steps:
 				if ev.Sequence > lastSeq[ev.RunID] {
 					lastSeq[ev.RunID] = ev.Sequence
 				}
+				if ev.Terminal {
+					delete(lastSeq, ev.RunID)
+				}
+				// A slow subscriber can miss terminal events. Bound stale cursors.
+				if len(lastSeq) > 64 {
+					clear(lastSeq)
+					lastSeq[ev.RunID] = ev.Sequence
+				}
 			}
 		}
 	}()
 
-	expectedRuns := 0
+	var expectedRuns, expectedAttempts, expectedEvents int
+	record := func(s storage.RunDetail, attempts int) {
+		if s.LastSequence <= 0 {
+			t.Fatalf("missing events for %s", s.RunID)
+		}
+		expectedRuns++
+		expectedAttempts += attempts
+		expectedEvents += int(s.LastSequence)
+	}
+	verifyHistory := func(s resourceSnapshot) {
+		if s.CommittedRuns != expectedRuns || s.CommittedAttempts != expectedAttempts || s.CommittedEvents != expectedEvents {
+			t.Fatalf("want runs=%d attempts=%d events=%d, got %s", expectedRuns, expectedAttempts, expectedEvents, s)
+		}
+	}
 	runOneCycle := func(cycle int) {
+		soakFreeSpace(t, stateDir)
 		// 1. Happy multi-step run with approval gate + snapshot/log/history reads.
 		req := happyReq
 		req.Inputs = map[string]string{"task": fmt.Sprintf("cycle-%d", cycle)}
@@ -851,7 +913,6 @@ steps:
 		check(t, err)
 		started, err := r.StartRun(ctx, prev.Token)
 		check(t, err)
-		expectedRuns++
 		awaitSnap := waitRunSettled(t, ctx, r, execs, started.ID)
 		if awaitSnap.Status != storage.AwaitingApproval || awaitSnap.PendingApproval == nil {
 			t.Fatalf("cycle %d: expected awaiting_approval, got %+v", cycle, awaitSnap)
@@ -868,6 +929,7 @@ steps:
 		if doneSnap.Status != storage.Completed {
 			t.Fatalf("cycle %d: expected completed, got %+v", cycle, doneSnap)
 		}
+		record(doneSnap, 2)
 		if len(doneSnap.Steps[0].Attempts) > 0 {
 			_, err = execs.ReadAttemptLogs(ctx, LogReadRequest{
 				RunID: started.ID, StepID: "plan", AttemptID: doneSnap.Steps[0].Attempts[0].ID, Limit: 20,
@@ -886,8 +948,8 @@ steps:
 			check(t, err)
 			gs, err := r.StartRun(ctx, gp.Token)
 			check(t, err)
-			expectedRuns++
 			gSnap := waitRunSettled(t, ctx, r, execs, gs.ID)
+			record(gSnap, 1)
 			if gSnap.Status != storage.Failed || len(gSnap.Steps[0].Attempts) != 1 || gSnap.Steps[0].Attempts[0].Reason != "timeout" {
 				t.Fatalf("cycle %d: unexpected grandchild result: %+v", cycle, gSnap)
 			}
@@ -902,11 +964,26 @@ steps:
 			check(t, err)
 			fs, err := r.StartRun(ctx, fp.Token)
 			check(t, err)
-			expectedRuns++
 			fSnap := waitRunSettled(t, ctx, r, execs, fs.ID)
-			if fSnap.Status != storage.Completed {
+			if fSnap.Status != storage.Completed || len(fSnap.Steps) != 1 || fSnap.Steps[0].StepID != "flood" || len(fSnap.Steps[0].Attempts) != 1 {
 				t.Fatalf("cycle %d: flood run failed: %+v", cycle, fSnap)
 			}
+			record(fSnap, 1)
+			// Mirror artifacts.attemptLogFile only for this settled, output-free fixture.
+			attempt := fSnap.Steps[0].Attempts[0].ID
+			logs, err := execs.ReadAttemptLogs(ctx, LogReadRequest{
+				RunID: fs.ID, StepID: "flood", AttemptID: attempt, Limit: 1, Stream: "stderr",
+			})
+			check(t, err)
+			id := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+			name := filepath.Join("runs", id(fs.ID), "steps", id("flood"), id(attempt), "events.jsonl")
+			info, err := root.Lstat(name)
+			check(t, err)
+			if !info.Mode().IsRegular() || info.Size() != logs.TotalBytes || logs.TotalBytes < 1<<20 ||
+				len(logs.Entries) != 1 || logs.Entries[0].Text != strings.Repeat("x", 1023) {
+				t.Fatalf("cycle %d: refusing to remove unverified flood log", cycle)
+			}
+			check(t, root.Remove(name))
 
 			child, err := r.RerunFromStep(ctx, LinkedRerunRequest{
 				ParentRunID: started.ID,
@@ -914,7 +991,6 @@ steps:
 				Sequence:    doneSnap.LastSequence,
 			})
 			check(t, err)
-			expectedRuns++
 			childAwait := waitRunSettled(t, ctx, r, execs, child.ID)
 			if childAwait.Status != storage.AwaitingApproval || childAwait.PendingApproval == nil {
 				t.Fatalf("cycle %d: linked rerun did not reach approval: %+v", cycle, childAwait)
@@ -932,6 +1008,7 @@ steps:
 				t.Fatalf("cycle %d: linked rerun did not complete: %+v", cycle, childDone)
 			}
 
+			record(childDone, 2)
 			_, _, reconSub, err := ReconnectRun(ctx, execs, child.ID)
 			check(t, err)
 			reconSub.Close()
@@ -942,17 +1019,32 @@ steps:
 	runOneCycle(1)
 	runOneCycle(2)
 	baseline := takeResourceSnapshot(t, ctx, dbPath)
+	verifyHistory(baseline)
 	t.Logf("[M7.1 soak baseline] cycles=2 %s", baseline)
 
 	startTime := time.Now()
 	deadline := startTime.Add(duration)
 	lastReport := startTime
+	lastDisk := startTime
 	cycles := 2
 	for time.Now().Before(deadline) {
+		// Exercise all fixtures promptly, then retain at most ~14,410 cycles per day.
+		if cycles >= 10 {
+			time.Sleep(min(6*time.Second, time.Until(deadline)))
+			if !time.Now().Before(deadline) {
+				break
+			}
+		}
 		cycles++
 		runOneCycle(cycles)
-		if time.Since(lastReport) >= 10*time.Second {
+		// Avoid walking the entire growing history on every cycle.
+		if cycles == 10 || time.Since(lastDisk) >= 15*time.Minute {
+			checkSoakDisk(t, stateDir)
+			lastDisk = time.Now()
+		}
+		if cycles == 10 || time.Since(lastReport) >= time.Minute {
 			snap := takeResourceSnapshot(t, ctx, dbPath)
+			verifyHistory(snap)
 			t.Logf("[M7.1 soak sample]   elapsed=%s cycles=%d %s", time.Since(startTime).Truncate(time.Second), cycles, snap)
 			lastReport = time.Now()
 		}
@@ -961,6 +1053,7 @@ steps:
 	sub.Close()
 	subWG.Wait()
 	closeApp()
+	checkSoakDisk(t, stateDir)
 
 	after := takeResourceSnapshot(t, ctx, dbPath)
 	t.Logf("[M7.1 soak after]    elapsed=%s cycles=%d batches=%d %s", time.Since(startTime).Truncate(time.Millisecond), cycles, subBatches.Load(), after)
@@ -971,9 +1064,7 @@ steps:
 	if after.Descendants != 0 {
 		t.Fatalf("orphaned descendants after soak: %v", after.DescendantDetails)
 	}
-	if after.CommittedRuns != expectedRuns {
-		t.Fatalf("committed run count mismatch: got=%d want=%d", after.CommittedRuns, expectedRuns)
-	}
+	verifyHistory(after)
 	if after.Goroutines > baseline.Goroutines+10 {
 		t.Fatalf("sustained goroutine growth after soak cooldown: baseline=%d after=%d", baseline.Goroutines, after.Goroutines)
 	}
