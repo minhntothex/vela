@@ -83,7 +83,7 @@ func attempt(t *testing.T) executor.Attempt {
 
 func run(ctx context.Context, a executor.Attempt, s *script) ([]executor.Event, error) {
 	var events []executor.Event
-	err := (Adapter{Transport: &transport{session: s}, Model: "synthetic"}).Run(ctx, a, func(e executor.Event) {
+	err := (Adapter{Transport: &transport{session: s}, Model: "synthetic", Effort: "xhigh"}).Run(ctx, a, func(e executor.Event) {
 		events = append(events, e)
 	})
 	return events, err
@@ -136,6 +136,24 @@ func TestInvalidAttemptDoesNotOpen(t *testing.T) {
 		err := (Adapter{Transport: tr}).Run(t.Context(), a, func(executor.Event) { t.Fatal("unexpected event") })
 		if err == nil || tr.workspace != "" {
 			t.Fatalf("invalid attempt opened: %v", err)
+		}
+	}
+}
+
+func TestProfileDefaultsAndRefusals(t *testing.T) {
+	s := &script{frames: []string{initialized, thread, started, final, completed}}
+	tr := &transport{session: s}
+	if err := (Adapter{Transport: tr}).Run(t.Context(), attempt(t), func(executor.Event) {}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(s.sent[2].Params), `"model"`) || strings.Contains(string(s.sent[3].Params), `"effort"`) {
+		t.Fatal("overrode server defaults")
+	}
+	for _, bad := range []Adapter{{Model: "bad\nmodel"}, {Effort: "max"}} {
+		tr.workspace = ""
+		bad.Transport = tr
+		if err := bad.Run(t.Context(), attempt(t), func(executor.Event) {}); err == nil || tr.workspace != "" {
+			t.Fatal("invalid option opened transport")
 		}
 	}
 }
@@ -194,10 +212,11 @@ func TestReplay(t *testing.T) {
 			}
 			var turnParams struct {
 				ThreadID string
+				Effort   string
 				Input    []struct{ Text string }
 			}
 			if json.Unmarshal(s.sent[3].Params, &turnParams) != nil || turnParams.ThreadID != "T" ||
-				len(turnParams.Input) != 1 || turnParams.Input[0].Text != a.Prompt {
+				turnParams.Effort != "xhigh" || len(turnParams.Input) != 1 || turnParams.Input[0].Text != a.Prompt {
 				t.Fatalf("turn input: %s", s.sent[3].Params)
 			}
 		})
