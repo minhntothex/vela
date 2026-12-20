@@ -22,21 +22,35 @@ M7.2 measures only and makes no product-behavior changes. Measured bottlenecks a
 
 ## Budget status summary
 
-Budgets come from [docs/testing.md](testing.md#proposed-budgets). GUI-only items are left unmeasured here for `velaC0` to collect in a live macOS desktop session using the [GUI measurement runbook](#gui-measurement-runbook-for-velac0).
+Budgets come from [verification and budgets](testing.md#proposed-budgets). See the [native harness](../cmd/desktop/PROFILE.md) for the test protocol.
 
 | Budget item | Target | Status | Evidence |
 |---|---|---|---|
-| Cold launch to first usable screen | ≤ 1.5 s | Pending GUI (`velaC0`) | See [GUI runbook §1](#1-cold-launch-to-first-usable-screen) |
-| Idle app memory including WebView | ≤ 150 MB | Pending GUI (`velaC0`) | See [GUI runbook §2](#2-idle-app-memory-including-webview-and-idle-cpu) |
-| Idle CPU after settling | < 1% of one core | Pending GUI (`velaC0`) | See [GUI runbook §2](#2-idle-app-memory-including-webview-and-idle-cpu) |
-| Interaction to visible feedback | p95 ≤ 100 ms | Partial (headless backend + jsdom only; GUI pending `velaC0`) | Backend snapshot p95 `1.156 ms`; tail log read p95 `1.045 ms`; history unfiltered p95 `2.481 ms`; **miss: rare substring history search p95 `184.757 ms`** (see [M7.3 findings](#bottlenecks-and-follow-up-for-m73)); end-to-end GUI paint pending [GUI runbook §3](#3-interaction-to-visible-feedback) |
-| Log received to visible row | p95 ≤ 150 ms | Partial (backend receive-to-publish measured; GUI paint pending `velaC0`) | Steady stream p95 `26.047 ms`, burst p95 `0.907 ms` (0 dropped); WebView IPC + paint pending [GUI runbook §4](#4-log-scrolling-and-end-to-end-streaming-with-100000-lines) |
-| Log scrolling on a 60 Hz display | Aim for 60 FPS with 100,000 lines | Pending GUI (`velaC0`) | jsdom React/DOM reconciliation only (not a frame time) recorded below; real 60 Hz frame times pending [GUI runbook §4](#4-log-scrolling-and-end-to-end-streaming-with-100000-lines) |
+| Cold launch to first usable screen | ≤ 1.5 s | Pending | The WebView test is a repeat launch, not a cold Finder launch. |
+| Idle app memory including WebView | ≤ 150 MB | Estimate | Median summed RSS 125.34 MiB with three likely WebKit helpers. |
+| Idle CPU after settling | < 1% of one core | Estimate | 0.0% at the sampling precision of ps. |
+| Interaction to visible feedback | p95 ≤ 100 ms | Native fixture | All five per-pass p95 values were ≤ 37 ms for sidebar and tab selection. History search is tracked separately. |
+| Log received to visible row | p95 ≤ 150 ms | Native fixture | Per-pass p95 44–46 ms for 200 samples per pass. |
+| Log scrolling on a 60 Hz display | Aim for 60 FPS with 100,000 lines | Native fixture | 57.89–60.02 FPS with a worst single interval of 155 ms. |
 | Searchable history | 10,000 runs with paginated reads | Measured headless | Keyset pages (first & 50 pages deep) p95 `2.481–2.541 ms`; project+status filter p95 `2.531 ms`; pending decisions p95 `35.505 ms`; **rare substring query p95 `184.757 ms`** |
 
 ## First native WebView pass
 
 On 2026-12-20 the [isolated production-tagged harness](../cmd/desktop/PROFILE.md) at `c5a360f` reported 1,020 ms from child launch to the connected frame. The 30 synthetic interactions had a p95 of 34 ms. For 200 streamed lines the p95 from log write to a visible row was 44 ms. Scrolling 100,000 lines averaged 60.02 FPS over 601 frame intervals with a median of 17 ms and p95 of 18 ms. One pass establishes a preliminary baseline only. The harness omits startup recovery and notifications. Cold Finder startup, real display presentation and idle process memory were not measured.
+
+## Repeated measurements
+
+Five production-tagged passes at `0641572` used the same Intel Mac and the command in [PROFILE.md](../cmd/desktop/PROFILE.md). Each pass started a fresh process, clicked 30 controls, observed 200 streamed rows and scrolled for 10 seconds. The first interaction p95 had its fractional digits redacted by the log collector.
+
+| Pass | Connected (ms) | Interaction p95 (ms) | Log p95 (ms) | Frame p95 / max (ms) | FPS |
+|---|---:|---:|---:|---:|---:|
+| 1 | 1239 | <35 | 45 | 18 / 29 | 59.95 |
+| 2 | 1136 | 37 | 44 | 19 / 23 | 59.99 |
+| 3 | 1000 | 35 | 46 | 19 / 32 | 59.70 |
+| 4 | 1019 | 35 | 44 | 18 / 24 | 60.02 |
+| 5 | 1107 | 35 | 44 | 19 / 155 | 57.89 |
+
+The separate VelaE2E instance from the source tree of `35b450a` was idle on execution history for seven samples spaced ten seconds apart. Summed RSS in KiB was 128336, 128336, 128348, 128348, 128348, 128444 and 128384. The WebContent, Networking and GPU helpers were attributed by matching launch times within one second, without verified process ownership. The profiling harness was active separately. Repeat with verified ownership and no concurrent profiling for release sign-off.
 
 ## Headless measurements
 
