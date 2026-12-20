@@ -1,8 +1,8 @@
 # Vela backlog
 
-[Documentation](../docs/README.md) · [Current scope](../docs/product.md) · [Overview](overview.md)
+[Documentation](../docs/README.md) · [Current scope](../docs/product.md) · [Overview](overview.md) · [Roadmap](roadmap.md)
 
-These ideas are outside V1. They are not priorities or release promises. Promote an item only after defining its scope, dependencies, and acceptance checks. Each item file states the first question to resolve. The [overview](overview.md) groups the items by theme.
+These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them to a version. Promote an item only after defining its scope, dependencies, and acceptance checks. Each item file states the first question to resolve. The [overview](overview.md) groups the items by theme.
 
 | Candidate | Summary |
 |---|---|
