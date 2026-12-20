@@ -6,7 +6,7 @@ import { newStep, OutputSource, stepIssues, StepType, type Workflow } from './de
 const api = vi.hoisted(() => ({
   ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ValidateWorkflow: vi.fn(), SaveWorkflow: vi.fn(),
   DuplicateWorkflow: vi.fn(), RemoveWorkflow: vi.fn(), ImportWorkflow: vi.fn(), ExportWorkflow: vi.fn(),
-  ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(),
+  ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(), ListProfiles: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => ({}))
@@ -25,6 +25,7 @@ const summary = { id: saved.id, versionId: saved.versionId, name: saved.definiti
 beforeEach(() => {
   vi.resetAllMocks()
   api.ListWorkflows.mockResolvedValue([summary])
+  api.ListProfiles.mockResolvedValue([{ id: 'p1', name: 'Deep', agent: 'codex' }, { id: 'p2', name: 'Quick', agent: 'claude' }])
   api.GetWorkflow.mockResolvedValue(saved)
   api.SaveWorkflow.mockImplementation(async (w: Workflow) => ({ ...w, id: 'saved', versionId: 'v2' }))
 })
@@ -263,4 +264,18 @@ test('references in command arguments and prompts require an earlier enabled nam
     expect(stepIssues({ ...saved.definition, Steps: [{ ...plan, Outputs: null }, step] })[1][0]).toContain('Add output “spec”')
     expect(stepIssues({ ...saved.definition, Steps: [plan, step] })).toEqual([[], []])
   }
+})
+
+test('offers saved profiles of the step agent and keeps a value that matches none', async () => {
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition,
+    Steps: [{ ...plan, Agent: 'codex', Profile: 'missing' }] } })
+  await editor()
+  await screen.findByRole('option', { name: 'Deep' })
+  expect(screen.queryByRole('option', { name: 'Quick' })).toBeNull()
+  expect((screen.getByLabelText('Profile') as HTMLSelectElement).value).toBe('missing')
+  screen.getByRole('option', { name: 'missing (not found for this agent)' })
+  fill('Profile', 'Deep')
+  click('Save')
+  await screen.findByText('Saved locally')
+  expect(api.SaveWorkflow.mock.lastCall![0].definition.Steps[0].Profile).toBe('Deep')
 })

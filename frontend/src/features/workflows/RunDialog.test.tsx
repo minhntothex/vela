@@ -6,7 +6,7 @@ import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
   ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
-  ListWorkflows: vi.fn(), GetWorkflow: vi.fn(),
+  ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ListProfiles: vi.fn(),
   PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
@@ -28,6 +28,7 @@ const preview = { workspace: '/demo', token: 'ticket', steps: [
 beforeEach(() => {
   vi.resetAllMocks()
   api.ActiveProject.mockResolvedValue('p')
+  api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)
   api.ConfirmWorkflow.mockResolvedValue(undefined)
   api.PreviewRun.mockResolvedValue(preview)
@@ -78,6 +79,7 @@ test('a project switch or newer workflow prevents confirmation', async () => {
   expect(api.PreviewRun).not.toHaveBeenCalled()
   cleanup()
   api.ActiveProject.mockResolvedValue('p')
+  api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue({ ...review, workflow: { ...workflow, versionId: 'two' } })
   render(<RunDialog workflow={workflow} close={vi.fn()} />)
   await screen.findByRole('alert')

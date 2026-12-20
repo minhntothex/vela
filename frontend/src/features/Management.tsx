@@ -6,6 +6,7 @@ import type { CleanupPreview, Detection } from '../bindings/github.com/minhntoth
 import type { Profile, Project, Preferences as Settings } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
 import type { Theme } from './Screens'
+import { PROFILES_CHANGED } from './workflows/Fields'
 import './management.css'
 
 const changed = 'vela-projects-changed'
@@ -196,6 +197,27 @@ export function Projects() {
 
 const blankProfile: Profile = { id: '', name: '', agent: 'codex', executable: '', model: '', effort: '', permission: 'read-only', environmentRefs: [] }
 
+// Refresh from `codex debug models --bundled` (codex 0.179.0) and `claude --help` model aliases.
+const knownModels: Record<string, string[]> = {
+  codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra',
+    'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5'],
+  claude: ['fable', 'opus', 'sonnet', 'haiku'],
+}
+
+function ModelField({ agent, model }: { agent: string; model: string }) {
+  const known = knownModels[agent] ?? []
+  const [choice, choose] = useState(!model || known.includes(model) ? model : 'custom')
+  return <>
+    <label>Model<select name={choice === 'custom' ? undefined : 'model'} value={choice} onChange={e => choose(e.target.value)}>
+      <option value="">CLI default</option>
+      {known.map(id => <option key={id}>{id}</option>)}
+      <option value="custom">Custom…</option>
+    </select></label>
+    {choice === 'custom' && <label>Model ID<input name="model" required defaultValue={known.includes(model) ? '' : model}
+      pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._:\/\-]*(\[1m\])?`} title="Enter a model ID or alias without spaces or leading flags." /></label>}
+  </>
+}
+
 function ProfileForm({ profile, close }: { profile: Profile; close: () => void }) {
   const { busy, run, notice } = useAction()
   const [agent, select] = useState(profile.agent)
@@ -205,6 +227,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     run(async () => {
       await api.SaveProfile({ ...profile, name: data.name.trim(), agent, executable: data.path,
         environmentRefs: refs(data.env), model: data.model, effort: data.effort })
+      window.dispatchEvent(new Event(PROFILES_CHANGED))
       close()
     }, 'Check the unique name, absolute executable path and variable names.')
   }}>
@@ -218,8 +241,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     <label>Executable path<input name="path" defaultValue={profile.executable} placeholder={'Search PATH for ' + agent} />
       <small>Use an absolute path if Finder cannot locate the CLI.</small></label>
     <div className="fields" key={agent}>
-      <label>Model<input name="model" defaultValue={profile.model} placeholder="CLI default"
-        pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._:\/\-]*(\[1m\])?`} title="Enter a model ID or alias without spaces or leading flags." /></label>
+      <ModelField agent={agent} model={profile.model} />
       <label>Effort<select name="effort" defaultValue={profile.effort}>
         <option value="">CLI default</option>
         {['low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
@@ -248,6 +270,7 @@ function AgentCard({ profile, edit, refresh }: { profile: Profile; edit: () => v
         <button disabled={busy} onClick={edit}>Edit</button>
         <Remove name={profile.name} disabled={busy} remove={() => run(async () => {
           await api.RemoveProfile(profile.id)
+          window.dispatchEvent(new Event(PROFILES_CHANGED))
           refresh()
         }, 'Remove project references before deleting this profile.')} />
       </div>

@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
+import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { OutputSource, StepType, uniqueID, validID, type Definition, type Step, type Output } from './definition'
 
 function NamedFields<T extends { Required: boolean }>({ title, values, create, change, children }: {
@@ -56,6 +58,27 @@ function Items({ label, values, change }: { label: string; values: string[] | nu
   </div>
 }
 
+export const PROFILES_CHANGED = 'vela-profiles-changed'
+
+function ProfileField({ agent, value, change }: { agent: string; value: string; change: (next: string) => void }) {
+  const [profiles, set] = useState<Profile[]>()
+  useEffect(() => {
+    let current = true
+    const load = () => ListProfiles().then(v => { if (current) set(v ?? []) }, () => { if (current) set(undefined) })
+    load()
+    window.addEventListener(PROFILES_CHANGED, load)
+    return () => { current = false; window.removeEventListener(PROFILES_CHANGED, load) }
+  }, [])
+  const options = (profiles ?? []).filter(p => p.agent === agent)
+  // A workflow may name a profile by name or ID, so the matching option keeps the stored form.
+  const stored = options.some(p => p.name === value || p.id === value)
+  return <label>Profile<select value={value} onChange={e => change(e.target.value)}>
+    <option value="">Project default</option>
+    {options.map(p => <option key={p.id} value={p.id === value ? p.id : p.name}>{p.name}</option>)}
+    {value && !stored && <option value={value}>{value}{profiles && ' (not found for this agent)'}</option>}
+  </select></label>
+}
+
 export function Fields({ step, patch, file, switchSource }: {
   step: Step
   patch: (changes: Partial<Step>) => void
@@ -71,7 +94,7 @@ export function Fields({ step, patch, file, switchSource }: {
         <label>Agent<select value={step.Agent} onChange={e => patch({ Agent: e.target.value })}>
           <option value="claude">Claude Code</option><option value="codex">Codex</option>
         </select></label>
-        <label>Profile<input placeholder="Project default" value={step.Profile} onChange={e => patch({ Profile: e.target.value })} /></label>
+        <ProfileField agent={step.Agent} value={step.Profile} change={Profile => patch({ Profile })} />
       </>}
       {step.Type === StepType.Command && <label>Executable<input value={step.Executable}
         onChange={e => patch({ Executable: e.target.value })} /></label>}
