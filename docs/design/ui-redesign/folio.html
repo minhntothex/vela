@@ -4,7 +4,7 @@
 :root{--background:#f9f5ec;--foreground:#30211b;--card:#fffdf7;--muted:#f2ebdf;--muted-foreground:#655348;--primary:#82371f;--primary-foreground:#ffffff;--accent:#f9dfcb;--accent-foreground:#642b15;--border:#d6c6b5;--input:#937663;--destructive:#962236;--success:#245b45;--warning:#733b0d;--warning-background:#f9e7bf;--radius:6px;--ring:var(--primary);--card-foreground:var(--foreground);color-scheme:light}
 .dark{--background:#201a18;--foreground:#f8f0e4;--card:#29211d;--muted:#362b26;--muted-foreground:#cfbfb3;--primary:#ffb48c;--primary-foreground:#351a0d;--accent:#503323;--accent-foreground:#ffd9bf;--border:#5c473c;--input:#a38b79;--destructive:#ffabb6;--success:#97e6b6;--warning:#ffdb97;--warning-background:#483514;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--muted);color:var(--foreground);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+body{margin:0;background:var(--border);color:var(--foreground);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
 main{width:1200px;margin:auto}
 article{width:1200px;height:800px;display:grid;grid-template-rows:62px 108px 1fr 36px;background:var(--background);box-shadow:inset 0 0 0 1px var(--border)}
 article+article{margin-top:40px}
@@ -42,6 +42,7 @@ small,.quiet,footer,.meta{color:var(--muted-foreground);font-size:13px}
 .panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);min-width:0}
 .steps,.decision,.config,.output,.reader{display:flex;flex-direction:column}
 .steps{padding:18px 10px;gap:7px}
+.steps h2{font-size:15px}
 .steps>.row{padding:0 7px;margin-bottom:9px}
 ol{padding:0;list-style:none}
 .item{padding:12px 9px;position:relative;border-radius:var(--radius);gap:10px}
@@ -70,7 +71,7 @@ pre{white-space:pre-wrap}
 .logs time{color:var(--muted-foreground)}
 .logs em{font-style:normal;color:var(--primary)}
 .decision,.output,.config{padding:20px}
-.decision{border-top:3px solid var(--warning);gap:15px}
+.decision{gap:15px}
 .decision h2{font-size:21px;line-height:1.24;margin:10px 0}
 .rule{border-top:1px solid var(--border);padding-top:13px}
 .file{display:flex;gap:10px;align-items:center;margin-top:10px}
@@ -108,10 +109,10 @@ nav span{padding:8px 9px}
 .item b{font-size:18px}
 .item .mark{background:none;border:none;font-family:Georgia,serif;font-size:16px}
 .item.selected{box-shadow:none}
-.decision,.output{grid-column:1;grid-row:1;background:var(--muted);border:0;border-top:2px solid var(--primary);padding:20px 22px}
+.decision,.output{grid-column:1;grid-row:1;background:var(--muted);border:0;border-radius:0;border-top:2px solid var(--primary);padding:20px 22px}
 .decision h2{font-size:26px;margin:8px 0;line-height:1.14}
 .decision{gap:12px}
-.reader,.config{grid-column:2;grid-row:1;border:0;border-left:1px solid var(--border);background:transparent;border-radius:0;padding:0 0 0 26px}
+.reader,.config{grid-column:2;grid-row:1;border:0;border-left:1px solid var(--border);background:transparent;border-radius:0;padding:0 12px 12px 26px}
 .reader .pad{padding:22px 0;font-size:15px;line-height:1.6}
 .reader h2{font-size:28px}
 .tab{padding:0;height:42px}
@@ -125,7 +126,7 @@ nav span{padding:8px 9px}
 <article id="monitor" aria-label="Live monitor">
 
 <header>
-<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1024" height="1024" role="img" aria-hidden="true"><defs><filter id="wobmonitor" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
+<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="34" height="34" role="img" aria-hidden="true"><defs><filter id="wobmonitor" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
 <rect width="1254" height="1254" rx="282" fill="#4FC3D9"/>
 <g filter="url(#wobmonitor)" stroke="#4A2112" stroke-linejoin="round" stroke-linecap="round">
 <g transform="translate(62.7 62.7) scale(0.95)" stroke-width="24">
@@ -156,7 +157,7 @@ Vela</div>
 <div class="layout">
 <section class="panel steps">
 <div class="row">
-<h3>Run steps</h3><small class="push">4 of 6</small></div>
+<h2>Run steps</h2><small class="push">4 of 6</small></div>
 <ol>
 <li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Plan</b><small>Done · 24s</small></div></li>
 <li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Implement</b><small>Done · 1m 12s</small></div></li>
@@ -201,7 +202,7 @@ Vela</div>
 <article id="editor" aria-label="Workflows editor">
 
 <header>
-<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1024" height="1024" role="img" aria-hidden="true"><defs><filter id="wobeditor" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
+<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="34" height="34" role="img" aria-hidden="true"><defs><filter id="wobeditor" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
 <rect width="1254" height="1254" rx="282" fill="#4FC3D9"/>
 <g filter="url(#wobeditor)" stroke="#4A2112" stroke-linejoin="round" stroke-linecap="round">
 <g transform="translate(62.7 62.7) scale(0.95)" stroke-width="24">
@@ -232,7 +233,7 @@ Vela</div>
 <div class="layout">
 <section class="panel steps">
 <div class="row">
-<h3>Steps</h3><small class="push">06</small></div>
+<h2>Steps</h2><small class="push">06</small></div>
 <ol>
 <li class="item "><span class="mark ">01</span><div><b>Plan</b><small>Claude Code</small></div><span class="push quiet">⠿</span></li>
 <li class="item "><span class="mark ">02</span><div><b>Implement</b><small>Codex</small></div><span class="push quiet">⠿</span></li>
