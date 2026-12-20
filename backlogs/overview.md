@@ -19,8 +19,8 @@ The backlog holds work that V1 does not include. The groups below show how the i
 
 - [Workflow canvas](workflow-canvas.md): visual and YAML editing over one validated definition.
 - [Interactive terminal](interactive-terminal.md): a live terminal beyond V1 logs.
-- [UI redesign](ui-redesign.md): a new look on the current WebView frontend.
-- [GPUI native UI](gpui-native-ui.md): replace the WebView frontend. Measure against the M7.2 budgets first.
+- [UI redesign](ui-redesign.md): the approved new look, built on GPUI.
+- [GPUI native UI](gpui-native-ui.md): replace the WebView frontend.
 
 ## Integrations and analytics
 

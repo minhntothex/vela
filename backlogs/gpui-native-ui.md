@@ -2,9 +2,9 @@
 
 [Backlog](README.md)
 
-Replace the WebView and React frontend with a native Rust UI built on GPUI.
+Replace the WebView and React frontend with a native Rust UI built on GPUI. Planned for v2.0.0 as the base of the [UI redesign](ui-redesign.md).
 
-**First question:** Does the WebView miss the M7.2 budgets (launch, idle cost, 100,000-line log scrolling), and can the Go backend bridge to Rust without a rewrite or a new IPC layer? Measure with a spike under `spikes/gpui/` first.
+**First question:** How does the Rust UI reach the Go backend: FFI, a local IPC layer, or a backend rewrite? Build a spike under `spikes/gpui/` with one monitor screen and that bridge. Check accessibility and Vietnamese input, and compare launch, idle memory and 100,000-line log scrolling with the [budgets](../docs/testing.md).
 
 **Known trade-offs**
 

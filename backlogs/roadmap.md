@@ -14,7 +14,7 @@ The V1 scope in the [product document](../docs/product.md). Progress is tracked 
 
 ## v2.0.0
 
-- [UI redesign](ui-redesign.md).
+- [UI redesign](ui-redesign.md) in [GPUI](gpui-native-ui.md). Starts with the GPUI spike.
 
 ## Next
 
@@ -25,7 +25,6 @@ Not assigned to a version.
 - [Cloud sync](cloud-sync.md)
 - [Dependency graphs](dependency-graphs.md)
 - [Git and PR integrations](git-and-pr-integrations.md)
-- [GPUI native UI](gpui-native-ui.md)
 - [Interactive terminal](interactive-terminal.md)
 - [Multi-agent review](multi-agent-review.md)
 - [Prompt library and templates](prompt-library-templates.md)
