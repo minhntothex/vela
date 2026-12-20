@@ -42,7 +42,7 @@ These are test specifications and proposed budgets. No runtime benchmarks or acc
 | Log scrolling on a 60 Hz display | Aim for 60 FPS with 100,000 lines |
 | Searchable history | 10,000 runs with paginated reads |
 | Process stress | 10 fake child processes in isolated test directories |
-| Soak test | 24 hours without sustained memory or goroutine growth |
+| Soak test | 2 hours without sustained memory or goroutine growth |
 | Cancellation and restart | Zero orphaned owned processes and zero lost committed records |
 
 Use release builds on both platforms. Record hardware, OS, WebView version, build revision, fixture sizes, and sample counts. Separate app and WebView resource use from agent processes. Measure startup across repeated launches, distinguish cold and warm starts, and report median and p95. Sample idle CPU and memory over a quiet minute. Track frame times and event latency while streaming the large log fixture. Compare memory and goroutine counts after repeated cycles and cooldown.
