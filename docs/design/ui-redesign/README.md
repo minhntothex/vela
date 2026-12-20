@@ -1,5 +1,13 @@
 # Vela desktop design studies
 
+## [Harbor 4](harbor-v4.html)
+
+Harbor 3 extended to every screen: Overview, Projects, Workflows library and editor, Executions history and live monitor, Agents and Settings. Tokens, palette A, the Mochi ink wordmark and the collapsible sidebar are unchanged. The comparison strip is gone. The sidebar navigates, holds the light, dark and system switch and shows the version.
+
+Management screens use one scrolling column with hairline rows, without cards or badges. Fields and copy follow the React app as of v1.0.0, with sample data. The editor mock now shows Agent and Profile on a step; Model and Effort sit on the agent profile. The Run dialog is not drawn.
+
+Add `#settings` or `#agents-dark` to the file URL to open a screen directly. Behaviour was exercised in jsdom. Layout has not been checked in a browser yet.
+
 ## [Harbor 3](harbor-v3.html)
 
 **Palette A (Wave) is selected.** Harbor 3 keeps the neutral surfaces, status colors and [Wave tokens](#a--wave) from Harbor 2. Use the comparison strip to choose the live monitor or Workflows editor, a wordmark and light or dark appearance. Only the Vela lettering changes with the type choice. The controls and document text use the system font.
