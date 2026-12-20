@@ -76,9 +76,15 @@ Retina PNGs, 16 through 1024 pixels. Plist lint and strict signature verificatio
 passed both before and after copying the app directly to a temporary directory
 with spaces and Vietnamese characters.
 
-The host command policy blocked `hdiutil` and the isolated GUI launch was not
-approved. DMG creation, mounting, launch, first-run permissions and uninstall
-remain open. The direct copy does not establish Finder or Gatekeeper behavior.
+A later full build from `3237e8a` on the same Mac created `Vela.dmg`. The image
+opened in Finder with `Vela.app` and the Applications link, and the app launched
+from the mounted image with the user's existing, empty data. The sidebar showed
+the Mochi mark expanded and collapsed, the status bar showed `Vela 1.0.0`, and
+the image ejected after quitting. No permission or Gatekeeper prompt appeared
+for this locally built image.
+
+Still open: a clean Mac, a downloaded (quarantined) image, installing into
+Applications, uninstall and Apple silicon.
 
 On a permitted Mac, run the full build, then check the mounted copy in a
 disposable account. The shell check below launches the copied executable with
