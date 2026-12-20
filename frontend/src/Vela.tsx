@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as wailsRuntime from '@wailsio/runtime'
+import mochi from '../../build/appicon.png'
+import version from '../../build/version.txt?raw'
 import type { Info } from './bindings/github.com/minhntothex/vela/internal/desktop/models'
 import { Icon } from './components/Icon'
 import { moveSelection } from './components/navigation'
@@ -171,6 +173,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
   return <main data-theme={theme} className={compact ? 'compact' : ''}>
     <aside>
       <div className="brand">
+        <img src={mochi} width="32" height="32" alt="" />
         <h1>Vela</h1>
         <button className="icon" onClick={() => setCompact(!compact)} aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}>
           <Icon name="panel" />
@@ -234,6 +237,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     </div>}
     <footer>
       <Connection info={info} />
+      <span>Vela {version.trim()}</span>
     </footer>
   </main>
 }

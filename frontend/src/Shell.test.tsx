@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Vela } from './Vela'
+import version from '../../build/version.txt?raw'
 
 vi.mock('./bindings/github.com/minhntothex/vela/internal/app/management', () => ({
   ListWorkflows: async () => [],
@@ -47,6 +48,8 @@ test('keyboard navigation moves focus and keeps the theme across screens', async
     expect(screen.getAllByRole('button', { pressed: true, name: mode + ' theme' })).toHaveLength(2)
   }
   fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+  expect(document.querySelector('.compact .brand img')?.getAttribute('src')).toBeTruthy()
+  screen.getByText('Vela ' + version.trim())
   fireEvent.keyDown(window, { key: '3', metaKey: true })
   screen.getByRole('button', { name: 'Expand sidebar' })
   screen.getByRole('button', { pressed: true, name: 'System theme' })
