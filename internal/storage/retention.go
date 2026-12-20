@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"errors"
 )
@@ -50,10 +51,10 @@ const expired = `SELECT r.version_id FROM retired_versions r
  AND NOT EXISTS(SELECT 1 FROM workflow_catalog c WHERE c.version_id=v.id)
  AND NOT EXISTS(SELECT 1 FROM run_snapshots s WHERE s.workflow_version_id=v.id)`
 
-// Cleanup compares the exact eligible set under BEGIN IMMEDIATE. With no
+// Cleanup confirms the exact eligible set under BEGIN IMMEDIATE. With no
 // expected plan it only previews. No filesystem path participates in deletion.
 func (s *Store) Cleanup(ctx context.Context, expected *CleanupPlan) (CleanupPlan, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: expected == nil})
 	if err != nil {
 		return CleanupPlan{}, err
 	}

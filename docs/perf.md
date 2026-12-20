@@ -142,7 +142,31 @@ Test file: [LiveLog.perf.test.tsx](../frontend/src/features/monitor/LiveLog.perf
 | Scroll-offset update (`fireEvent.scroll` across 0..max) | 60 | `6.461 ms` | `11.091 ms` | `19.680 ms` | `28.331 ms` | Includes jsdom event dispatch + React re-render of 18 rows |
 | Live tail append (+20 entries on `100,000`, `follow=true`) | 30 | `4.946 ms` | `8.076 ms` | `13.333 ms` | `22.445 ms` | Array concat + React reconciliation |
 
-## Bottlenecks and follow-up for M7.3
+## M7.3 results on macOS
+
+On the same Intel Mac, using the changes based on `36c2319`, the production history test in section 3 returned one match for `run-05000`. The median fell from 178.002 to 74.903 ms. Each measurement used 5 warmups and 50 samples.
+
+| History operation | M7.2 p95 (ms) | M7.3 p95 (ms) |
+|---|---:|---:|
+| Rare substring | 184.757 | 80.569 |
+| Broad substring | 2.944 | 3.436 |
+| First page | 2.481 | 2.772 |
+| Page 50 | 2.541 | 2.879 |
+| Project and status | 2.531 | 2.909 |
+| Pending decisions | 35.505 | 37.757 |
+
+Text search scans the six searchable fields and computes the remaining summary fields only for returned rows in the same transaction. Go still handles Unicode lowercasing and literal substring matching. The rare scan remains linear. All six backend timings met the 100 ms budget at 10,000 runs. These measurements exclude IPC and rendering.
+
+History, replay, run detail, checkpoints and cleanup previews now use read-only transactions. The pinned SQLite driver starts these with `BEGIN`, leaving `BEGIN IMMEDIATE` in place for writes, including cleanup confirmation and recovery. The store lock and five-second busy timeout are unchanged. No schema or journal conversion is needed for existing databases. The fixture reported zero WAL bytes. For file backups, close all instances cleanly first. A long read can still delay a writer's commit.
+
+The M7.1 harness previously failed with `SQLITE_BUSY` under the race detector. On the revised code, 5 of 5 trials passed in 1.99–2.69 s each. Each trial committed 6 runs, 12 attempts and 36 events with zero reader errors and zero remaining descendants. The storage suite also verified reads during an uncommitted write, migration and reopen, stale cleanup rejection, history preservation and multi-instance exclusion.
+
+```sh
+GOPROXY=off go test -race -count=5 -v -run '^TestM71ConcurrencyHarness$' ./internal/app
+GOPROXY=off go test -count=1 ./internal/storage
+```
+
+## M7.2 bottlenecks and proposed follow-up
 
 Independent macOS Intel rerun on 2026-12-20 on the source tree of `310e1db` used the production-tagged 10,000-run history test above. Across 50 samples per operation, first-page p95 was 3.324 ms, pending decisions p95 was 35.436 ms, and searching for one exact ID through the substring filter reached 212.745 ms p95 (179.035 ms median). The rare-match miss reproduced. These are backend timings only.
 
