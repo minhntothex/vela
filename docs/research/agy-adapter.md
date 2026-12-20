@@ -1,8 +1,8 @@
 # Antigravity CLI adapter feasibility
 
-[v1.1.0 backlog](../../backlogs/agy-adapter.md) · [Product contract](../product.md)
+[v3.0.0 backlog](../../backlogs/agy-adapter.md) · [Product contract](../product.md)
 
-**No-go for enabling AGY runs in v1.1.0.** The stdin envelope is known and print mode can return a final answer. Quota prevented an end-to-end stdin success, a new write trial and live cancellation. Vela still cannot promise enforced restrictions or safe workspace release.
+**No-go for enabling AGY runs, planned for v3.0.0.** The stdin envelope is known and print mode can return a final answer. Quota prevented an end-to-end stdin success, a new write trial and live cancellation. Vela still cannot promise enforced restrictions or safe workspace release.
 
 ## Stdin and quota follow-up at `8901824`
 

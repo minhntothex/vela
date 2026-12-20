@@ -8,13 +8,14 @@ This file is the only place that assigns work to a version. Item files do not re
 
 The V1 scope in the [product document](../docs/product.md). Progress is tracked in the [step list](../docs/steps.md).
 
-## v1.1.0
-
-- [AGY adapter](agy-adapter.md).
-
 ## v2.0.0
 
 - [UI redesign](ui-redesign.md) in [GPUI](gpui-native-ui.md). Starts with the GPUI spike.
+
+## v3.0.0
+
+- [AGY adapter](agy-adapter.md).
+
 
 ## Next
 

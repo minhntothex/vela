@@ -237,7 +237,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     </div>}
     <footer>
       <Connection info={info} />
-      <span>Vela {version.trim()}</span>
+      <span>v{version.trim()}</span>
     </footer>
   </main>
 }

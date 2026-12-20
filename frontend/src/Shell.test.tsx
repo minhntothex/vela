@@ -49,7 +49,7 @@ test('keyboard navigation moves focus and keeps the theme across screens', async
   }
   fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
   expect(document.querySelector('.compact .brand img')?.getAttribute('src')).toBeTruthy()
-  screen.getByText('Vela ' + version.trim())
+  screen.getByText('v' + version.trim())
   fireEvent.keyDown(window, { key: '3', metaKey: true })
   screen.getByRole('button', { name: 'Expand sidebar' })
   screen.getByRole('button', { pressed: true, name: 'System theme' })
