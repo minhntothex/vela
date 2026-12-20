@@ -100,8 +100,8 @@ M6.8 and M6.9 were verified natively at `7b69019`: after a restart, an approval 
 
 | Step | Owner | After | Deliverable and acceptance check | Status |
 |---|---|---|---|---|
-| M7.1 | X1 | — | Run recovery, concurrency, process stress, and soak tests. Record memory, goroutines, descendants, and committed history before and after the run. Recover runs abandoned by a crash at startup so none stays Running, and refuse to continue in a workspace where another run may still have a survivor. | Active |
-| M7.2 | X2 | — | Profile release builds on both platforms. Record launch, idle cost, log latency, interaction latency, and scroll frame times against [the budgets](testing.md). macOS only for now; Windows is deferred. | Active |
+| M7.1 | X2 | — | Run recovery, concurrency, process stress, and soak tests. Record memory, goroutines, descendants, and committed history before and after the run. Recover runs abandoned by a crash at startup so none stays Running, and refuse to continue in a workspace where another run may still have a survivor. | Active |
+| M7.2 | X2 | — | Profile release builds on both platforms. Record launch, idle cost, log latency, interaction latency, and scroll frame times against [the budgets](testing.md). macOS only for now; Windows is deferred. | Review · headless part in `a6fcc5b`, GUI measurements pending |
 | M7.3 | X1 | M7.1, M7.2 | Resolve measured bottlenecks and reliability failures. Rerun affected checks and document before and after results and any remaining misses. | Planned |
 | M7.4 | X2 | M7.3 | Produce installers and verify first launch, paths, permissions, and cleanup on clean macOS and Windows systems. Record supported OS versions. | Planned |
 | M7.5 | X1 | M7.4 | Run the complete acceptance suite with both real agents on both systems. Deliver the evidence and unresolved risks for PM review. | Planned |
