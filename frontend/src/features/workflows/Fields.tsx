@@ -75,7 +75,7 @@ function ProfileField({ agent, value, change }: { agent: string; value: string; 
   return <label>Profile<select value={value} onChange={e => change(e.target.value)}>
     <option value="">Project default</option>
     {options.map(p => <option key={p.id} value={p.id === value ? p.id : p.name}>{p.name}</option>)}
-    {value && !stored && <option value={value}>{value}{profiles && ' (not found for this agent)'}</option>}
+    {value && !stored && <option value={value}>{value}{profiles && ' (not found)'}</option>}
   </select></label>
 }
 

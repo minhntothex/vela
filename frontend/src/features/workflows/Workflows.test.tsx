@@ -273,7 +273,7 @@ test('offers saved profiles of the step agent and keeps a value that matches non
   await screen.findByRole('option', { name: 'Deep' })
   expect(screen.queryByRole('option', { name: 'Quick' })).toBeNull()
   expect((screen.getByLabelText('Profile') as HTMLSelectElement).value).toBe('missing')
-  screen.getByRole('option', { name: 'missing (not found for this agent)' })
+  screen.getByRole('option', { name: 'missing (not found)' })
   fill('Profile', 'Deep')
   click('Save')
   await screen.findByText('Saved locally')
