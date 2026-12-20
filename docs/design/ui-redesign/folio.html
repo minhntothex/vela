@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vela · Folio</title>
+<style>
+:root{--background:#f9f5ec;--foreground:#30211b;--card:#fffdf7;--muted:#f2ebdf;--muted-foreground:#655348;--primary:#82371f;--primary-foreground:#ffffff;--accent:#f9dfcb;--accent-foreground:#642b15;--border:#d6c6b5;--input:#937663;--destructive:#962236;--success:#245b45;--warning:#733b0d;--warning-background:#f9e7bf;--radius:6px;--ring:var(--primary);--card-foreground:var(--foreground);color-scheme:light}
+.dark{--background:#201a18;--foreground:#f8f0e4;--card:#29211d;--muted:#362b26;--muted-foreground:#cfbfb3;--primary:#ffb48c;--primary-foreground:#351a0d;--accent:#503323;--accent-foreground:#ffd9bf;--border:#5c473c;--input:#a38b79;--destructive:#ffabb6;--success:#97e6b6;--warning:#ffdb97;--warning-background:#483514;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--border);color:var(--foreground);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+main{width:1200px;margin:auto}
+article{width:1200px;height:800px;display:grid;grid-template-rows:62px 108px 1fr 36px;background:var(--background);box-shadow:inset 0 0 0 1px var(--border)}
+article+article{margin-top:40px}
+a{color:var(--primary);text-underline-offset:4px}
+:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
+header,nav,.row,.tools,footer,.tab,.identity,.item,.actions,button,.btn,.flag,.brand{display:flex;align-items:center;gap:10px}
+header,footer{background:var(--card);padding:0 24px;border-bottom:1px solid var(--border)}
+footer{border-top:1px solid var(--border);border-bottom:none;font-size:12px}
+.push{margin-left:auto}
+.brand{font-size:19px;font-weight:750;letter-spacing:-.6px;gap:8px}
+.brand svg{width:34px;height:34px}
+svg{width:17px;height:17px;flex:none}
+nav{gap:3px}
+nav span{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:550;padding:9px 12px;border-radius:var(--radius);color:var(--muted-foreground)}
+.current,.selected{background:var(--accent);color:var(--accent-foreground)}
+button,.btn{background:var(--card);color:var(--foreground);line-height:1.2;font-family:inherit;font-size:13px;font-weight:600;border:1px solid var(--input);border-radius:var(--radius);height:36px;padding:0 13px;justify-content:center;white-space:nowrap;gap:7px}
+button{cursor:pointer}
+button:hover{background:var(--accent);color:var(--accent-foreground)}
+.dark .moon,html:not(.dark) .sun{display:none}
+.solid{border-color:var(--primary);background:var(--primary);color:var(--primary-foreground)}
+.reject{color:var(--destructive)}
+.tools{padding:0 24px;gap:12px}
+h1,h2,h3,p,ol,pre{margin:0}
+h1{font-size:26px;letter-spacing:-.8px;line-height:1.25}
+h2{font-size:18px;line-height:1.3;letter-spacing:-.35px}
+h3{font-size:15px;line-height:1.4}
+small,.quiet,footer,.meta{color:var(--muted-foreground);font-size:13px}
+.meta{margin-top:6px}
+.flag{background:var(--warning-background);color:var(--warning);padding:5px 10px;font-size:12px;border-radius:20px;font-weight:650;gap:6px;width:max-content}
+.ok{color:var(--success)}
+.link,.tab strong,.eyebrow{color:var(--primary)}
+.link{text-decoration:underline;text-underline-offset:3px}
+.eyebrow{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.3px}
+.layout{display:grid;grid-template-columns:210px minmax(0,1fr) 310px;gap:16px;margin:0 24px 20px;min-height:0}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);min-width:0}
+.steps,.decision,.config,.output,.reader{display:flex;flex-direction:column}
+.steps{padding:18px 10px;gap:7px}
+.steps h2{font-size:15px}
+.steps>.row{padding:0 7px;margin-bottom:9px}
+ol{padding:0;list-style:none}
+.item{padding:12px 9px;position:relative;border-radius:var(--radius);gap:10px}
+.item small{display:block;font-size:12px;margin-top:2px}
+.item b{font-size:14px}
+.item .mark{display:grid;place-items:center;width:27px;height:27px;background:var(--muted);border:1px solid var(--border);border-radius:50%;font:600 12px ui-monospace,monospace}
+.item .done{color:var(--success)}
+.item .wait{color:var(--warning);background:var(--warning-background)}
+.item.selected{box-shadow:inset 3px 0 var(--primary)}
+.steps>.bottom,.decision>.bottom,.output>.bottom{margin-top:auto}
+.track{height:5px;background:var(--muted);border-radius:4px;margin:10px 0}
+.track div{height:100%;width:66.66%;background:var(--success);border-radius:4px}
+.steps>.bottom{padding:6px 9px}
+.tab{padding:0 18px;border-bottom:1px solid var(--border);gap:18px;height:50px;font-size:13px;color:var(--muted-foreground)}
+.tab strong{height:100%;display:grid;align-items:center;border-bottom:2px solid var(--primary)}
+.pad{padding:20px}
+.reader .pad{flex:1}
+.reader h2{margin:10px 0}
+.reader p{margin:9px 0 16px}
+.result{display:flex;align-items:flex-start;gap:9px;margin:12px 0}
+.result svg{color:var(--success);margin-top:2px}
+pre,code,.mono{font:12px/1.7 ui-monospace,Menlo,Consolas,monospace}
+pre{white-space:pre-wrap}
+.logs{background:var(--muted);padding:15px 18px;border-radius:0 0 var(--radius) var(--radius)}
+.logs .row{margin-bottom:10px}
+.logs time{color:var(--muted-foreground)}
+.logs em{font-style:normal;color:var(--primary)}
+.decision,.output,.config{padding:20px}
+.decision{gap:15px}
+.decision h2{font-size:21px;line-height:1.24;margin:10px 0}
+.rule{border-top:1px solid var(--border);padding-top:13px}
+.file{display:flex;gap:10px;align-items:center;margin-top:10px}
+.file small{margin-left:auto;font-size:12px}
+.field{background:var(--background);border:1px solid var(--input);border-radius:calc(var(--radius) * .7);padding:9px 11px;margin-top:6px;font-size:14px;font-weight:400;color:var(--foreground)}
+.feedback{height:58px;color:var(--muted-foreground);font-size:13px}
+.actions{margin-top:14px;gap:8px}
+.actions .solid{flex:1}
+.actions .btn{padding:0 10px}
+.decision .bottom small{display:block;line-height:1.4}
+.config{gap:17px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.label{display:block;font-size:13px;font-weight:600}
+.prompt{min-height:142px;line-height:1.7}
+code{color:var(--primary);overflow-wrap:anywhere}
+.output{gap:18px}
+.output p{margin-top:8px}
+.output .field,.config .field{display:flex;align-items:center;justify-content:space-between}
+.config .prompt{display:block}
+.output .bottom{background:var(--muted);padding:14px;border-radius:var(--radius)}
+.output .bottom p{font-size:13px}
+article{grid-template-rows:70px 118px 1fr 42px}
+header,footer{padding:0 36px;background:var(--background)}
+.brand,h1,h2,.item b{font-family:Georgia,"Times New Roman",serif;font-weight:normal}
+.brand{font-size:26px;margin-right:22px}
+h1{font-size:35px;letter-spacing:-1.1px}
+h2{font-size:23px}
+nav{gap:9px}
+nav span{padding:8px 9px}
+.current{background:none;color:var(--primary);text-decoration:underline;text-underline-offset:9px}
+.tools{padding:0 36px}
+.layout{margin:0 36px 24px;grid-template-columns:335px minmax(0,1fr) 216px;gap:28px}
+.steps{grid-column:3;grid-row:1;border:none;background:transparent;padding:10px 0}
+.item{border-bottom:1px solid var(--border);padding:12px}
+.item b{font-size:18px}
+.item .mark{background:none;border:none;font-family:Georgia,serif;font-size:16px}
+.item.selected{box-shadow:none}
+.decision,.output{grid-column:1;grid-row:1;background:var(--muted);border:0;border-radius:0;border-top:2px solid var(--primary);padding:20px 22px}
+.decision h2{font-size:26px;margin:8px 0;line-height:1.14}
+.decision{gap:12px}
+.reader,.config{grid-column:2;grid-row:1;border:0;border-left:1px solid var(--border);background:transparent;border-radius:0;padding:0 12px 12px 26px}
+.reader .pad{padding:22px 0;font-size:15px;line-height:1.6}
+.reader h2{font-size:28px}
+.tab{padding:0;height:42px}
+.logs{border-radius:6px}
+.btn,button{border-radius:22px}
+.config{gap:19px;padding-top:8px}
+.field,.output .bottom{background:var(--card)}
+.config .prompt{min-height:168px}
+.steps>.bottom{padding-bottom:18px}
+</style></head><body><main>
+<article id="monitor" aria-label="Live monitor">
+
+<header>
+<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="34" height="34" role="img" aria-hidden="true"><defs><filter id="wobmonitor" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
+<rect width="1254" height="1254" rx="282" fill="#4FC3D9"/>
+<g filter="url(#wobmonitor)" stroke="#4A2112" stroke-linejoin="round" stroke-linecap="round">
+<g transform="translate(62.7 62.7) scale(0.95)" stroke-width="24">
+<path d="M362 1108C420 1085 470 1080 520 1100S600 1125 650 1100S740 1075 790 1100S850 1125 890 1095" fill="none" stroke="#0B6E86" stroke-width="34"/>
+<path d="M155 612L200 520L245 420L268 350L283 338L300 355L350 390L330 520L300 640Z" fill="#FF5416"/>
+<path d="M286 368L330 414" fill="none"/>
+<path d="M1000 650L1040 592L1096 601L1170 617L1140 630Z" fill="#FF5416"/>
+<path d="M288 655C310 600 320 520 335 440C350 370 430 300 520 235C580 195 680 190 760 225C850 262 920 340 950 430L968 480L985 650L900 760L500 770L300 720Z" fill="#FFF8EE"/>
+<path d="M985 648C1010 620 1030 600 1045 570C1060 530 1045 480 1005 462C960 450 920 490 900 530C890 555 880 570 875 580" fill="#FFF8EE"/>
+<path d="M85 630Q80 612 110 608L290 660L500 710L1140 630Q1165 615 1170 640L1130 720L1000 930L955 995Q940 1010 910 1008L330 1018Q300 1015 285 990L210 890L135 765Z" fill="#FF5416"/>
+<path d="M305 1000L610 740" fill="none"/>
+<path d="M335 690C340 650 380 612 440 610C510 605 560 650 552 700C545 710 520 705 505 710C490 745 440 775 395 775C350 765 335 725 335 690Z" fill="#FFF8EE"/>
+<circle cx="538" cy="470" r="30" fill="#4A2112" stroke="none"/><circle cx="787" cy="432" r="30" fill="#4A2112" stroke="none"/>
+<ellipse cx="480" cy="537" rx="36" ry="32" fill="#FFA383" stroke="none"/><ellipse cx="850" cy="490" rx="35" ry="33" fill="#FFA383" stroke="none"/>
+<ellipse cx="672" cy="466" rx="35" ry="22" fill="#4A2112" stroke="none"/>
+<path d="M632 490Q604 515 622 530Q650 545 672 505Q690 535 720 527Q748 515 740 488" fill="none" stroke-width="10"/>
+<path d="M1022 295L1002 368M1115 352L1058 408M1155 433L1088 458" fill="none" stroke-width="28"/>
+</g>
+<path d="M200 100H380A90 90 0 0 1 470 190V220A90 90 0 0 1 380 310L385 362L310 310H200A90 90 0 0 1 110 220V190A90 90 0 0 1 200 100Z" fill="#FFF8EE" stroke-width="22"/><path fill="none" stroke-width="28" d="M210 160L270 205L210 250M295 252H370"/>
+<g transform="translate(650 292) rotate(-16)"><ellipse rx="100" ry="66" fill="#FFF8EE" stroke-width="20"/><circle cx="14" cy="-4" r="9" fill="#4A2112" stroke="none"/><circle cx="62" cy="-8" r="7" fill="#4A2112" stroke="none"/><circle cx="30" cy="22" r="12" fill="#FFA383" stroke="none"/><circle cx="80" cy="16" r="9" fill="#FFA383" stroke="none"/><path d="M36 14Q43 24 50 16Q57 24 64 12" fill="none" stroke-width="7"/></g>
+</g></svg>
+Vela</div>
+<nav><span class="">Overview</span><span class="">Projects</span><span class="">Workflows</span><span class="current">Executions</span><span class="">Agents</span><span class="">Settings</span>
+</nav><div class="identity push"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V4h7l3 3h10v13H2z"/></svg> <b>Atlas</b> <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8v8m0 0q12 0 12-8M6 2a3 3 0 1 0 .01 0M6 16a3 3 0 1 0 .01 0M18 2a3 3 0 1 0 .01 0"/></svg> main</div><button type="button" onclick="document.documentElement.classList.toggle('dark')"><span class="moon">☾ &nbsp; Dark mode</span><span class="sun">☀ &nbsp; Light mode</span></button>
+</header>
+<div class="tools"><div>
+<h1>Feature review <span class="quiet">#128</span></h1><div class="meta">Live monitor &nbsp; · &nbsp; Fix cache expiry &nbsp; · &nbsp; 02:03 elapsed &nbsp; · &nbsp; 4 of 6 complete</div></div><span class="push"></span><span class="flag"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg> Awaiting approval</span><span class="btn ">Cancel run</span></div>
+<div class="layout">
+<section class="panel steps">
+<div class="row">
+<h2>Run steps</h2><small class="push">4 of 6</small></div>
+<ol>
+<li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Plan</b><small>Done · 24s</small></div></li>
+<li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Implement</b><small>Done · 1m 12s</small></div></li>
+<li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Test</b><small>Done · 09s</small></div></li>
+<li class="item selected"><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Review</b><small>Done · 18s</small></div></li>
+<li class="item "><span class="mark wait"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></span><div><b>Approve</b><small>Waiting</small></div></li>
+<li class="item "><span class="mark ">06</span><div><b>Summary</b><small>Blocked</small></div></li>
+</ol>
+<div class="bottom"><small>4 completed · 2 left</small><div class="track"><div></div></div></div>
+</section>
+<section class="reader panel">
+<div class="tab"><strong>Artifacts</strong> Inputs &nbsp; Log<span class="push">Review · Attempt 1</span></div>
+<div class="pad">
+<div class="row quiet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h4"/></svg> review.md <span class="push">Claude Code · Sonnet</span></div>
+<h2>Cache expiry review</h2><p>Expired entries refresh on the next read. A fresh entry returns immediately without a second request.</p>
+<h3>What changed</h3>
+<div class="result"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Added a check for stale entries.</span></div>
+<div class="result"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Covered empty keys and expiry at the exact time limit.</span></div>
+<div class="rule"><b class="ok">✓ No blocking issues</b><div class="meta">42 tests passed · 0 failed</div></div></div>
+<div class="logs">
+<div class="row"><b>Live log</b><small class="push">Copy &nbsp; Export</small></div><pre><time>10:42:15</time>  <em>stdout</em>  No blocking issues
+<time>10:42:19</time>  <em>stdout</em>  Saved review.md
+<time>10:42:20</time>  <em>exit  </em>  Completed (0)</pre></div>
+</section>
+<section class="decision panel"><div><div class="eyebrow">05 &nbsp; / &nbsp; Workflow approval</div>
+<h2>Show the local diff summary?</h2><p>Check the tests and review before finishing this run.</p></div>
+<div><small>Target &nbsp;·&nbsp; Summary</small>
+<div class="field"><code>git diff --stat</code></div></div>
+<div class="rule">
+<div class="row"><b>Evidence</b><small class="push mono">e7a29c</small></div>
+<div class="file"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h4"/></svg><span class="link">tests.txt</span><small>Test · #1</small></div>
+<div class="file"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h4"/></svg><span class="link">review.md</span><small>Review · #1</small></div></div>
+<div>
+<div class="label">Feedback <small>(optional)</small></div>
+<div class="field feedback">Add a note…</div></div>
+<div class="bottom"><small>Rejecting stops the run. Summary stays blocked.</small>
+<div class="actions"><span class="btn reject">Reject</span><span class="btn solid">Approve and continue</span></div></div>
+</section></div>
+<footer>Folio &nbsp; / &nbsp; Static study &nbsp; · &nbsp; Live monitor<a class="push" href="#editor">View Workflows editor ↓</a>
+</footer>
+</article>
+<article id="editor" aria-label="Workflows editor">
+
+<header>
+<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="34" height="34" role="img" aria-hidden="true"><defs><filter id="wobeditor" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
+<rect width="1254" height="1254" rx="282" fill="#4FC3D9"/>
+<g filter="url(#wobeditor)" stroke="#4A2112" stroke-linejoin="round" stroke-linecap="round">
+<g transform="translate(62.7 62.7) scale(0.95)" stroke-width="24">
+<path d="M362 1108C420 1085 470 1080 520 1100S600 1125 650 1100S740 1075 790 1100S850 1125 890 1095" fill="none" stroke="#0B6E86" stroke-width="34"/>
+<path d="M155 612L200 520L245 420L268 350L283 338L300 355L350 390L330 520L300 640Z" fill="#FF5416"/>
+<path d="M286 368L330 414" fill="none"/>
+<path d="M1000 650L1040 592L1096 601L1170 617L1140 630Z" fill="#FF5416"/>
+<path d="M288 655C310 600 320 520 335 440C350 370 430 300 520 235C580 195 680 190 760 225C850 262 920 340 950 430L968 480L985 650L900 760L500 770L300 720Z" fill="#FFF8EE"/>
+<path d="M985 648C1010 620 1030 600 1045 570C1060 530 1045 480 1005 462C960 450 920 490 900 530C890 555 880 570 875 580" fill="#FFF8EE"/>
+<path d="M85 630Q80 612 110 608L290 660L500 710L1140 630Q1165 615 1170 640L1130 720L1000 930L955 995Q940 1010 910 1008L330 1018Q300 1015 285 990L210 890L135 765Z" fill="#FF5416"/>
+<path d="M305 1000L610 740" fill="none"/>
+<path d="M335 690C340 650 380 612 440 610C510 605 560 650 552 700C545 710 520 705 505 710C490 745 440 775 395 775C350 765 335 725 335 690Z" fill="#FFF8EE"/>
+<circle cx="538" cy="470" r="30" fill="#4A2112" stroke="none"/><circle cx="787" cy="432" r="30" fill="#4A2112" stroke="none"/>
+<ellipse cx="480" cy="537" rx="36" ry="32" fill="#FFA383" stroke="none"/><ellipse cx="850" cy="490" rx="35" ry="33" fill="#FFA383" stroke="none"/>
+<ellipse cx="672" cy="466" rx="35" ry="22" fill="#4A2112" stroke="none"/>
+<path d="M632 490Q604 515 622 530Q650 545 672 505Q690 535 720 527Q748 515 740 488" fill="none" stroke-width="10"/>
+<path d="M1022 295L1002 368M1115 352L1058 408M1155 433L1088 458" fill="none" stroke-width="28"/>
+</g>
+<path d="M200 100H380A90 90 0 0 1 470 190V220A90 90 0 0 1 380 310L385 362L310 310H200A90 90 0 0 1 110 220V190A90 90 0 0 1 200 100Z" fill="#FFF8EE" stroke-width="22"/><path fill="none" stroke-width="28" d="M210 160L270 205L210 250M295 252H370"/>
+<g transform="translate(650 292) rotate(-16)"><ellipse rx="100" ry="66" fill="#FFF8EE" stroke-width="20"/><circle cx="14" cy="-4" r="9" fill="#4A2112" stroke="none"/><circle cx="62" cy="-8" r="7" fill="#4A2112" stroke="none"/><circle cx="30" cy="22" r="12" fill="#FFA383" stroke="none"/><circle cx="80" cy="16" r="9" fill="#FFA383" stroke="none"/><path d="M36 14Q43 24 50 16Q57 24 64 12" fill="none" stroke-width="7"/></g>
+</g></svg>
+Vela</div>
+<nav><span class="">Overview</span><span class="">Projects</span><span class="current">Workflows</span><span class="">Executions</span><span class="">Agents</span><span class="">Settings</span>
+</nav><div class="identity push"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V4h7l3 3h10v13H2z"/></svg> <b>Atlas</b> <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8v8m0 0q12 0 12-8M6 2a3 3 0 1 0 .01 0M6 16a3 3 0 1 0 .01 0M18 2a3 3 0 1 0 .01 0"/></svg> main</div><button type="button" onclick="document.documentElement.classList.toggle('dark')"><span class="moon">☾ &nbsp; Dark mode</span><span class="sun">☀ &nbsp; Light mode</span></button>
+</header>
+<div class="tools"><div>
+<h1>Feature review</h1><div class="meta">Workflows &nbsp; / &nbsp; Editor &nbsp; · &nbsp; 6 steps &nbsp; · &nbsp; Saved locally</div></div><span class="push"></span><b class="ok">✓ Valid</b><span class="btn ">Validate</span><span class="btn ">Save</span><span class="btn solid"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l13 8-13 8z"/></svg> Run…</span></div>
+<div class="layout">
+<section class="panel steps">
+<div class="row">
+<h2>Steps</h2><small class="push">06</small></div>
+<ol>
+<li class="item "><span class="mark ">01</span><div><b>Plan</b><small>Claude Code</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">02</span><div><b>Implement</b><small>Codex</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">03</span><div><b>Test</b><small>Command</small></div><span class="push quiet">⠿</span></li>
+<li class="item selected"><span class="mark ">04</span><div><b>Review</b><small>Claude Code</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">05</span><div><b>Approve</b><small>Approval</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">06</span><div><b>Summary</b><small>Command</small></div><span class="push quiet">⠿</span></li>
+</ol>
+<div class="bottom"><span class="btn "><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"/></svg> Add step</span></div>
+</section>
+<section class="config panel">
+<div class="row">
+<h2>04 &nbsp; Review</h2><small class="push">Duplicate &nbsp; · &nbsp; Disable</small></div>
+<div class="pair"><div>
+<div class="label">Step ID</div>
+<div class="field">review</div></div><div>
+<div class="label">Type</div>
+<div class="field">Agent<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div></div>
+<div class="pair"><div>
+<div class="label">Profile</div>
+<div class="field">Claude Code<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div><div>
+<div class="label">Model</div>
+<div class="field">Sonnet<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div></div>
+<div>
+<div class="row"><b>Prompt</b><small class="push">Inline &nbsp; / &nbsp; Markdown file</small></div>
+<div class="field prompt">Review the changes against the plan. Identify blocking issues and missing tests. Do not edit files.<br><br>Plan &nbsp; <code>{{ steps.plan.outputs.plan.content }}</code><br>Tests &nbsp; <code>{{ steps.test.outputs.results.content }}</code></div></div>
+<div class="pair"><div>
+<div class="label">Timeout</div>
+<div class="field">10m</div></div><div>
+<div class="label">Max attempts</div>
+<div class="field">1</div></div></div>
+<div class="row rule"><b>Context and permissions</b><span class="push">＋</span></div>
+</section>
+<section class="panel output">
+<div class="row">
+<h2>Outputs</h2><small class="push">1 &nbsp; ⌘J</small><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div><div>
+<div class="label">Output key</div>
+<div class="field">report</div></div><div>
+<div class="label">Source</div>
+<div class="field">Final response<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div><div>
+<div class="label">Filename</div>
+<div class="field">review.md</div></div>
+<div class="row"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg> Required for success</div>
+<div class="rule"><b class="link">+ Add output</b></div>
+<div class="bottom"><div class="eyebrow">Used by step 05</div><p>Approve uses <b>review.md</b> as evidence. Its contents are pending until Review finishes.</p></div>
+</section></div>
+<footer>Folio &nbsp; / &nbsp; Static study &nbsp; · &nbsp; Workflows editor<a class="push" href="#monitor">↑ View live monitor</a>
+</footer>
+</article>
+</main></body></html>
