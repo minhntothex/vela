@@ -97,18 +97,18 @@ type RunDetail struct {
 }
 
 type StepDetail struct {
-	StepID     string             `json:"stepId"`
-	Position   int                `json:"position"`
-	Kind       string             `json:"kind"`
-	Disabled   bool               `json:"disabled"`
-	Status     Status             `json:"status"`
-	Agent      string             `json:"agent,omitempty"`
-	Profile    string             `json:"profile,omitempty"`
-	Action     string             `json:"action,omitempty"`
-	Target     string             `json:"target,omitempty"`
-	ReusedFrom *ReusedAttemptRef  `json:"reusedFrom,omitempty"`
-	Attempts   []AttemptDetail    `json:"attempts"`
-	Artifacts  []ArtifactSummary  `json:"artifacts,omitempty"`
+	StepID     string            `json:"stepId"`
+	Position   int               `json:"position"`
+	Kind       string            `json:"kind"`
+	Disabled   bool              `json:"disabled"`
+	Status     Status            `json:"status"`
+	Agent      string            `json:"agent,omitempty"`
+	Profile    string            `json:"profile,omitempty"`
+	Action     string            `json:"action,omitempty"`
+	Target     string            `json:"target,omitempty"`
+	ReusedFrom *ReusedAttemptRef `json:"reusedFrom,omitempty"`
+	Attempts   []AttemptDetail   `json:"attempts"`
+	Artifacts  []ArtifactSummary `json:"artifacts,omitempty"`
 }
 
 type ReusedAttemptRef struct {
