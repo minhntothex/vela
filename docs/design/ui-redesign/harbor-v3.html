@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vela · Harbor 3</title>
+<style>
+body{color-scheme:light;--background:#ffffff;--foreground:#202020;--sidebar:#f1f1f1;--muted:#f8f8f8;--muted-foreground:#585858;--border:#dcdcdc;--input:#a3a3a3;--success:#196141;--warning:#785400;--destructive:#a42244;--primary-foreground:#ffffff;--radius:6px;}
+body{--primary:#0b6e86;--accent:#dceff4;--accent-foreground:#07475a;--ring:var(--primary);}
+body:has(#night:checked){color-scheme:dark;--background:#1e1e1e;--foreground:#ececec;--sidebar:#262626;--muted:#191919;--muted-foreground:#b7b7b7;--border:#404040;--input:#707070;--success:#86d6a2;--warning:#f5d263;--destructive:#ff90ab;--primary-foreground:#171717;--radius:6px;}
+body:has(#night:checked){--primary:#69d5eb;--accent:#173d47;--accent-foreground:#b6f3ff;--ring:var(--primary);}
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground);background:var(--sidebar);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:1200px;margin:auto}
+.preview,fieldset,label,header,.row,.brand,.tools,.flag,.identity,nav button,.item,.tab,.actions,.file,.btn,.result{display:flex;align-items:center;gap:8px}
+.preview{height:48px;justify-content:space-between;padding:0 16px;font-size:12px}
+fieldset{border:0;padding:0;margin:0;gap:2px}
+label{position:relative;cursor:pointer;padding:5px 12px;border-radius:5px;font-weight:500}
+input{appearance:none;position:absolute;inset:0;margin:0;width:100%;height:100%;cursor:pointer;border-radius:5px}
+label:hover{background:var(--muted)}
+label:has(:checked){background:var(--background);box-shadow:0 0 0 1px var(--border),0 1px 3px #0002;font-weight:600}
+label:has(:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
+
+body:has(#live:checked) #editor,body:has(#edit:checked) #monitor{display:none}
+aside{display:flex;flex-direction:column;background:var(--sidebar);padding:12px 9px;border-right:1px solid var(--border)}
+.brand{font-size:16px;letter-spacing:-.4px;font-weight:650;padding:0 9px;margin-bottom:24px}
+.brand>svg{width:28px;height:28px}
+svg{width:16px;height:16px;flex:none}
+nav button{height:32px;gap:10px;padding:0 10px;margin-bottom:2px;border-radius:5px}
+.current,.solid{background:var(--primary);color:var(--primary-foreground)}
+.current{font-weight:550}
+aside>.quiet{margin:auto 9px 5px}
+header,.tools{border-bottom:1px solid var(--border);gap:12px}
+header{background:var(--muted);padding:8px 20px 8px 54px}
+.tools{padding:8px 20px}
+.push{margin-left:auto}
+h1,h2,h3,ol,pre,p{margin:0}
+h1{font-size:20px;letter-spacing:-.45px;line-height:1.25}
+h2,h3,b,strong,.label{font-weight:600}
+h2,h3{font-size:13px}
+.meta,.quiet,small,time,.mark{font-size:12px;color:var(--muted-foreground);font-weight:400}
+.meta{margin-top:4px}
+.flag,.wait{color:var(--warning);font-weight:550}
+.ok,.done{color:var(--success)}
+.btn{height:28px;padding:0 11px;border:1px solid var(--input);border-radius:6px;justify-content:center;font-size:12px;font-weight:550;white-space:nowrap}
+.btn.solid{border-color:transparent}
+.reject{color:var(--destructive)}
+.layout{display:grid;grid-template-columns:190px minmax(0,1fr) 300px;min-height:0}
+.steps,.reader,.decision,.output,.config{display:flex;flex-direction:column;min-width:0}
+.steps{padding:0 8px 16px;border-right:1px solid var(--border)}
+.steps>.row,.tab,.config>.row:first-child,.output>.row:first-child,.decision>h2{min-height:42px}
+.steps>.row{padding:0 8px}
+ol{list-style:none;padding:0}
+.item{height:49px;padding:6px 8px;gap:9px;border-radius:4px}
+.mark{width:17px;text-align:center;font-variant-numeric:tabular-nums;display:grid;place-items:center}
+.item b{font-weight:500}
+.item small{display:block}
+.selected{background:var(--accent)}
+.selected b,.selected small,.selected .quiet{color:var(--accent-foreground);font-weight:600}
+.selected .done{color:var(--success)}
+.steps .bottom{margin-top:12px;padding:0 8px}
+.tab{gap:20px;padding:0 20px;border-bottom:1px solid var(--border);color:var(--muted-foreground);font-size:12px}
+.tab strong{color:var(--primary);display:grid;align-items:center;align-self:stretch;border-bottom:2px solid currentColor}
+.pad{padding:18px 22px;line-height:1.6;font-size:14px}
+.pad h2{font-size:20px;letter-spacing:-.4px;margin:18px 0 5px}
+.pad h3{margin:19px 0 6px;font-size:14px}
+.result{align-items:start;margin-bottom:5px}
+.result svg{margin-top:4px}
+.rule{border-top:1px solid var(--border);padding-top:13px}
+.pad .rule{margin-top:20px}
+.logs{margin-top:auto;padding:12px 18px 18px;border-top:1px solid var(--border);background:var(--muted)}
+.logs .row{margin-bottom:12px}
+pre,code,.mono{font:12px/1.75 ui-monospace,Menlo,Consolas,monospace}
+em{font-style:normal;color:var(--muted-foreground)}
+.decision,.output{border-left:1px solid var(--border);padding:0 18px 20px}
+.decision>h2,.output>.row:first-child,.config>.row:first-child{display:flex;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+.decision>div,.output>div+div{margin-top:18px}
+.decision h3{font-size:17px;line-height:1.3;letter-spacing:-.25px;margin-bottom:7px}
+.decision code{display:block;font-size:13px;margin-top:4px}
+.file{margin-top:10px}
+.file small{margin-left:auto}
+.link{color:var(--primary);font-weight:500}
+.decision .bottom{margin-top:auto}
+.actions{margin-top:12px}
+.actions .solid{flex:1}
+.config{padding:0 20px;gap:16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.field{border:1px solid var(--input);border-radius:4px;margin-top:5px;padding:5px 8px;display:flex;align-items:center;justify-content:space-between}
+.field svg{width:13px}
+.feedback,.prompt{display:block;line-height:1.65;padding:10px}
+.feedback{color:var(--muted-foreground);height:92px}
+.prompt{height:193px}
+.output .bottom{border-top:1px solid var(--border);padding-top:14px}
+.output p{color:var(--muted-foreground);margin-top:5px}
+@media(forced-colors:active){label:has(:checked){border:2px solid Highlight}.current,.selected{outline:1px solid Highlight}}
+.window{--rail:172px;position:relative;height:clamp(752px,100vh - 48px,800px);display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:var(--rail) minmax(0,1fr);border:1px solid var(--border)}
+article{display:grid;grid-template-rows:46px 76px minmax(0,1fr);min-width:0;min-height:0;background:var(--background)}
+button{font:inherit;background:none;border:0;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+button:hover:not(.current){background:var(--muted)}
+button[aria-disabled]{cursor:default}
+#toggle{position:absolute;left:calc(var(--rail) + 12px);top:8px;width:30px;height:30px;display:grid;place-items:center;border-radius:5px;z-index:1}
+#toggle:hover{background:var(--border)}
+#toggle svg{width:18px;height:18px}
+nav button{width:100%;position:relative}
+.word{display:flex;align-items:center;height:30px}
+.word svg{width:64px;height:26px}
+.word span,body:not(:has(#ink:checked)) .word svg{display:none}
+body:not(:has(#ink:checked)) .word span{display:block}
+body:has(#chalk:checked) .word{font:700 23px/1 "Chalkboard SE","Chalkboard",ui-rounded,sans-serif}
+body:has(#round:checked) .word{font:22px/1 "Arial Rounded MT Bold",ui-rounded,sans-serif}
+body:has(#hand:checked) .word{font:700 26px/1 "Bradley Hand","Bradley Hand ITC",cursive}
+.compact{--rail:56px}
+.compact .brand{justify-content:center;padding:0;height:30px}
+.compact .word,.compact nav span,.compact aside>.quiet{display:none}
+.compact nav button{justify-content:center;padding:0}
+.compact nav button:is(:hover,:focus-visible)::after{
+  content:attr(aria-label);position:absolute;left:calc(100% + 6px);z-index:2;
+  background:var(--foreground);color:var(--background);padding:5px 9px;border-radius:4px;
+  font-size:12px;white-space:nowrap;pointer-events:none
+}
+@media(max-height:847px){
+  .config{gap:12px}
+  .prompt{height:160px}
+  .pad{padding-block:12px}
+  .logs{padding-block:10px}
+  .decision>div{margin-top:14px}
+}
+.layout>section{min-height:0;overflow:auto}
+</style></head><body><main>
+<div class="preview">
+<fieldset aria-label="Screen"><label for="live"><input type="radio" id="live" name="Screen" checked>Live monitor</label><label for="edit"><input type="radio" id="edit" name="Screen">Workflows editor</label></fieldset>
+<fieldset aria-label="Wordmark"><label for="ink"><input type="radio" id="ink" name="Wordmark" checked>Mochi ink</label><label for="chalk"><input type="radio" id="chalk" name="Wordmark">Chalkboard SE</label><label for="round"><input type="radio" id="round" name="Wordmark">Arial Rounded</label><label for="hand"><input type="radio" id="hand" name="Wordmark">Bradley Hand</label></fieldset>
+<fieldset aria-label="Appearance"><label for="day"><input type="radio" id="day" name="Appearance" checked>Light</label><label for="night"><input type="radio" id="night" name="Appearance">Dark</label></fieldset>
+</div>
+<div class="window">
+<button type="button" id="toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse sidebar" aria-keyshortcuts="Meta+B Control+B" title="Collapse sidebar (⌘B / Ctrl+B)">
+<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M5 9h1M5 12h1M5 15h1"/></svg>
+</button>
+<aside id="sidebar" aria-label="Vela">
+<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="34" height="34" role="img" aria-hidden="true"><defs><filter id="wobmonitor" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
+<rect width="1254" height="1254" rx="282" fill="#4FC3D9"/>
+<g filter="url(#wobmonitor)" stroke="#4A2112" stroke-linejoin="round" stroke-linecap="round">
+<g transform="translate(62.7 62.7) scale(0.95)" stroke-width="24">
+<path d="M362 1108C420 1085 470 1080 520 1100S600 1125 650 1100S740 1075 790 1100S850 1125 890 1095" fill="none" stroke="#0B6E86" stroke-width="34"/>
+<path d="M155 612L200 520L245 420L268 350L283 338L300 355L350 390L330 520L300 640Z" fill="#FF5416"/>
+<path d="M286 368L330 414" fill="none"/>
+<path d="M1000 650L1040 592L1096 601L1170 617L1140 630Z" fill="#FF5416"/>
+<path d="M288 655C310 600 320 520 335 440C350 370 430 300 520 235C580 195 680 190 760 225C850 262 920 340 950 430L968 480L985 650L900 760L500 770L300 720Z" fill="#FFF8EE"/>
+<path d="M985 648C1010 620 1030 600 1045 570C1060 530 1045 480 1005 462C960 450 920 490 900 530C890 555 880 570 875 580" fill="#FFF8EE"/>
+<path d="M85 630Q80 612 110 608L290 660L500 710L1140 630Q1165 615 1170 640L1130 720L1000 930L955 995Q940 1010 910 1008L330 1018Q300 1015 285 990L210 890L135 765Z" fill="#FF5416"/>
+<path d="M305 1000L610 740" fill="none"/>
+<path d="M335 690C340 650 380 612 440 610C510 605 560 650 552 700C545 710 520 705 505 710C490 745 440 775 395 775C350 765 335 725 335 690Z" fill="#FFF8EE"/>
+<circle cx="538" cy="470" r="30" fill="#4A2112" stroke="none"/><circle cx="787" cy="432" r="30" fill="#4A2112" stroke="none"/>
+<ellipse cx="480" cy="537" rx="36" ry="32" fill="#FFA383" stroke="none"/><ellipse cx="850" cy="490" rx="35" ry="33" fill="#FFA383" stroke="none"/>
+<ellipse cx="672" cy="466" rx="35" ry="22" fill="#4A2112" stroke="none"/>
+<path d="M632 490Q604 515 622 530Q650 545 672 505Q690 535 720 527Q748 515 740 488" fill="none" stroke-width="10"/>
+<path d="M1022 295L1002 368M1115 352L1058 408M1155 433L1088 458" fill="none" stroke-width="28"/>
+</g>
+<path d="M200 100H380A90 90 0 0 1 470 190V220A90 90 0 0 1 380 310L385 362L310 310H200A90 90 0 0 1 110 220V190A90 90 0 0 1 200 100Z" fill="#FFF8EE" stroke-width="22"/><path fill="none" stroke-width="28" d="M210 160L270 205L210 250M295 252H370"/>
+<g transform="translate(650 292) rotate(-16)"><ellipse rx="100" ry="66" fill="#FFF8EE" stroke-width="20"/><circle cx="14" cy="-4" r="9" fill="#4A2112" stroke="none"/><circle cx="62" cy="-8" r="7" fill="#4A2112" stroke="none"/><circle cx="30" cy="22" r="12" fill="#FFA383" stroke="none"/><circle cx="80" cy="16" r="9" fill="#FFA383" stroke="none"/><path d="M36 14Q43 24 50 16Q57 24 64 12" fill="none" stroke-width="7"/></g>
+</g></svg>
+<span class="word" aria-hidden="true">
+<svg viewBox="0 0 100 40" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4 7C6 16 10 27 14 33Q16 36 18 32C21 25 25 12 30 5"/>
+  <path d="M30 25C36 26 50 23 46 17C42 11 29 16 30 26C31 35 42 36 49 30"/>
+  <path d="M55 25C61 19 68 4 62 4C56 4 51 34 59 34Q62 34 65 31"/>
+  <path d="M88 18C83 10 70 16 70 27C70 38 84 35 88 21M89 16C87 27 87 36 95 32"/>
+</svg>
+<span>Vela</span></span></div>
+<nav aria-label="Main navigation">
+<button type="button" aria-label="Overview" aria-disabled="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Overview</span></button>
+<button type="button" aria-label="Projects" aria-disabled="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V4h7l3 3h10v13H2z"/></svg><span>Projects</span></button>
+<button type="button" aria-label="Workflows" data-screen="edit"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h6v6H4zM14 15h6v6h-6zM7 9v9h7"/></svg><span>Workflows</span></button>
+<button type="button" aria-label="Executions" data-screen="live" aria-current="page" class="current"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a10 10 0 1 1-1 10M3 2v6h6M12 7v6l4 2"/></svg><span>Executions</span></button>
+<button type="button" aria-label="Agents" aria-disabled="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v13H4zM12 3v4M9 12v2M15 12v2M1 12v3M23 12v3"/></svg><span>Agents</span></button>
+<button type="button" aria-label="Settings" aria-disabled="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 4h4v6H8zM13 14h4v6h-4z"/></svg><span>Settings</span></button>
+
+</nav><div class="quiet">Connected locally</div>
+</aside>
+<article id="monitor" aria-label="Live monitor">
+<header><b>Executions</b> / Live monitor<div class="identity push"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V4h7l3 3h10v13H2z"/></svg> <b>Atlas</b> <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8v8m0 0q12 0 12-8M6 2a3 3 0 1 0 .01 0M6 16a3 3 0 1 0 .01 0M18 2a3 3 0 1 0 .01 0"/></svg> main</div>
+</header>
+<div class="tools"><div>
+<h1>Feature review <span class="quiet">#128</span></h1><div class="meta">Fix cache expiry &nbsp; · &nbsp; 02:03 elapsed</div></div><span class="push"></span><span class="flag"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg> Awaiting approval</span><span class="btn ">Cancel run</span></div>
+<div class="layout">
+<section class="panel steps">
+<div class="row">
+<h2>Run steps</h2><small class="push">4 of 6</small></div>
+<ol>
+<li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Plan</b><small>Done · 24s</small></div></li>
+<li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Implement</b><small>Done · 1m 12s</small></div></li>
+<li class="item "><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Test</b><small>Done · 09s</small></div></li>
+<li class="item selected"><span class="mark done"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg></span><div><b>Review</b><small>Done · 18s</small></div></li>
+<li class="item "><span class="mark wait"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></span><div><b>Approve</b><small>Waiting</small></div></li>
+<li class="item "><span class="mark ">–</span><div><b>Summary</b><small>Blocked</small></div></li>
+</ol>
+</section>
+<section class="reader panel">
+<div class="tab"><strong>Artifacts</strong> Inputs &nbsp; Log<span class="push">Review · Attempt 1</span></div>
+<div class="pad">
+<div class="row quiet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h4"/></svg> review.md <span class="push">Claude Code · Sonnet</span></div>
+<h2>Cache expiry review</h2><p>Expired entries refresh on the next read. A fresh entry returns immediately without a second request.</p>
+<h3>What changed</h3>
+<div class="result"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Added a check for stale entries.</span></div>
+<div class="result"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg><span>Covered empty keys and expiry at the exact time limit.</span></div>
+<div class="rule"><b class="ok">✓ No blocking issues</b><div class="meta">42 tests passed · 0 failed</div></div></div>
+<div class="logs">
+<div class="row"><b>Live log</b><small class="push">Auto-scroll on &nbsp; · &nbsp; Copy &nbsp; Export</small></div><pre><time>10:42:02</time>  <em>stdout</em>  Reading plan.md
+<time>10:42:03</time>  <em>stdout</em>  Loading tests.txt
+<time>10:42:05</time>  <em>stdout</em>  42 passed, 0 failed
+<time>10:42:08</time>  <em>stdout</em>  Checking cache expiry
+<time>10:42:15</time>  <em>stdout</em>  No blocking issues
+<time>10:42:19</time>  <em>stdout</em>  Saved review.md
+<time>10:42:20</time>  <em>exit  </em>  Completed (0)</pre></div>
+</section>
+<section class="decision panel"><h2>Workflow approval</h2><div>
+<h3>Show the local diff summary?</h3><p>Check the tests and review before finishing this run.</p></div>
+<div><small>Target &nbsp;·&nbsp; Summary</small>
+<code>git diff --stat</code></div>
+<div class="rule">
+<div class="row"><b>Evidence</b><small class="push mono">e7a29c</small></div>
+<div class="file"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h4"/></svg><span class="link">tests.txt</span><small>Test · #1</small></div>
+<div class="file"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h4"/></svg><span class="link">review.md</span><small>Review · #1</small></div></div>
+<div>
+<div class="label">Feedback <small>(optional)</small></div>
+<div class="field feedback">Add a note…</div></div>
+<div class="bottom"><small>Rejecting stops the run. Summary stays blocked.</small>
+<div class="actions"><span class="btn reject">Reject</span><span class="btn solid">Approve and continue</span></div></div>
+</section></div>
+
+</article>
+<article id="editor" aria-label="Workflows editor">
+<header><b>Workflows</b> / Editor<div class="identity push"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V4h7l3 3h10v13H2z"/></svg> <b>Atlas</b> <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8v8m0 0q12 0 12-8M6 2a3 3 0 1 0 .01 0M6 16a3 3 0 1 0 .01 0M18 2a3 3 0 1 0 .01 0"/></svg> main</div>
+</header>
+<div class="tools"><div>
+<h1>Feature review</h1><div class="meta">6 steps &nbsp; · &nbsp; Saved locally</div></div><span class="push"></span><b class="ok">✓ Valid</b><span class="btn ">Validate</span><span class="btn ">Save</span><span class="btn solid"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l13 8-13 8z"/></svg> Run…</span></div>
+<div class="layout">
+<section class="panel steps">
+<div class="row">
+<h2>Steps</h2><small class="push">6</small></div>
+<ol>
+<li class="item "><span class="mark ">01</span><div><b>Plan</b><small>Claude Code</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">02</span><div><b>Implement</b><small>Codex</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">03</span><div><b>Test</b><small>Command</small></div><span class="push quiet">⠿</span></li>
+<li class="item selected"><span class="mark ">04</span><div><b>Review</b><small>Claude Code</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">05</span><div><b>Approve</b><small>Approval</small></div><span class="push quiet">⠿</span></li>
+<li class="item "><span class="mark ">06</span><div><b>Summary</b><small>Command</small></div><span class="push quiet">⠿</span></li>
+</ol>
+<div class="bottom"><span class="btn "><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"/></svg> Add step</span></div>
+</section>
+<section class="config panel">
+<div class="row">
+<h2>Review</h2><small class="push">Duplicate &nbsp; · &nbsp; Disable</small></div>
+<div class="pair"><div>
+<div class="label">Step ID</div>
+<div class="field">review</div></div><div>
+<div class="label">Type</div>
+<div class="field">Agent<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div></div>
+<div class="pair"><div>
+<div class="label">Profile</div>
+<div class="field">Claude Code<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div><div>
+<div class="label">Model</div>
+<div class="field">Sonnet<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div></div>
+<div>
+<div class="row"><b>Prompt</b><small class="push">Inline &nbsp; / &nbsp; Markdown file</small></div>
+<div class="field prompt">Review the changes against the plan. Identify blocking issues and missing tests. Do not edit files.<br><br>Plan &nbsp; <code>{{ steps.plan.outputs.plan.content }}</code><br>Tests &nbsp; <code>{{ steps.test.outputs.results.content }}</code></div></div>
+<div class="pair"><div>
+<div class="label">Timeout</div>
+<div class="field">10m</div></div><div>
+<div class="label">Max attempts</div>
+<div class="field">1</div></div></div>
+<div class="row rule"><b>Context and permissions</b><span class="push">＋</span></div>
+<div class="row rule"><b>Working directory and environment</b><span class="push">＋</span></div>
+</section>
+<section class="panel output">
+<div class="row">
+<h2>Outputs</h2><small class="push">1 &nbsp; ⌘J</small><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div><div>
+<div class="label">Output key</div>
+<div class="field">report</div></div><div>
+<div class="label">Source</div>
+<div class="field">Final response<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></div></div><div>
+<div class="label">Filename</div>
+<div class="field">review.md</div></div>
+<div class="row"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 6"/></svg> Required for success</div>
+<div class="rule"><b class="link">+ Add output</b></div>
+<div class="bottom"><h3>Next step</h3><p>Approve uses <b>review.md</b> as evidence. Its contents are pending until Review finishes.</p></div>
+</section></div>
+
+</article>
+</div></main>
+<script>
+const sidebar = document.querySelector('#toggle')
+function toggleSidebar() {
+  const compact = document.querySelector('.window').classList.toggle('compact')
+  sidebar.setAttribute('aria-expanded', String(!compact))
+  sidebar.setAttribute('aria-label', compact ? 'Expand sidebar' : 'Collapse sidebar')
+  sidebar.title = sidebar.getAttribute('aria-label') + ' (⌘B / Ctrl+B)'
+}
+sidebar.addEventListener('click', toggleSidebar)
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'b') return
+  event.preventDefault()
+  if (!event.repeat) toggleSidebar()
+})
+
+const pages = document.querySelectorAll('nav [data-screen]')
+function syncSelection() {
+  for (const page of pages) {
+    const selected = document.getElementById(page.dataset.screen).checked
+    page.classList.toggle('current', selected)
+    if (selected) page.setAttribute('aria-current', 'page')
+    else page.removeAttribute('aria-current')
+  }
+}
+for (const page of pages) {
+  const radio = document.getElementById(page.dataset.screen)
+  page.addEventListener('click', () => radio.click())
+  radio.addEventListener('change', syncSelection)
+}
+syncSelection()
+</script></body></html>

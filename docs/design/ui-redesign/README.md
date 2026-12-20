@@ -1,5 +1,30 @@
 # Vela desktop design studies
 
+## [Harbor 3](harbor-v3.html)
+
+**Palette A (Wave) is selected.** Harbor 3 keeps the neutral surfaces, status colors and [Wave tokens](#a--wave) from Harbor 2. Use the comparison strip to choose the live monitor or Workflows editor, a wordmark and light or dark appearance. Only the Vela lettering changes with the type choice. The controls and document text use the system font.
+
+**Recommend Mochi ink.** The rounded tips, looped l and slightly uneven baseline echo the pen strokes around Mochi. Its shape stays consistent across machines. Compare the options with the sidebar expanded.
+
+| Wordmark | Character | Trade-off |
+| --- | --- | --- |
+| Mochi ink | Four hand-drawn SVG paths with rounded joins | Consistent without fonts. Editing a letter requires changing the drawing. |
+| Chalkboard SE | Friendly handwritten strokes with a sturdy weight | Matches the playful face, but looks more like classroom lettering. |
+| Arial Rounded MT Bold | Even weight and open, round forms | Reads clearly at small sizes, with less of the logo’s hand-drawn character. |
+| Bradley Hand | Loose, sloping pen strokes | The most casual choice. Thinner strokes can lose definition at sidebar size. |
+
+The three font options use local macOS faces. All three were present on the design machine. Other systems can substitute fallback fonts. No font files are included or requested.
+
+### Sidebar
+
+Use the panel button beside the breadcrumb, **⌘B** on macOS or **Ctrl+B** to alternate between the 172 px sidebar and 56 px rail. The button stays in place relative to the content, changes its accessible name and exposes the expanded state. The change is immediate in all motion settings.
+
+The rail keeps Mochi and all six navigation icons. Hover or focus an icon for its name. The selected screen retains the Wave fill and announces the current page. Workflows and Executions switch views. The other four destinations are disabled examples. Switching screens preserves the sidebar state and appearance.
+
+At 1200 × 800 the comparison strip uses 48 px. The steps and inspector keep their widths while the center pane grows from 536 to 652 px when collapsed. At 848 px of viewport height the app itself reaches 800 px. Panes scroll independently if text runs long.
+
+I checked the grid dimensions from CSS and exercised the controls in jsdom across both screens, four wordmarks, two appearances and both sidebar states. A browser check of font rendering, tooltip placement and fit at 1200 × 800 is still pending.
+
 ## [Harbor 2](harbor-v2.html)
 
 Open the file locally. Use the comparison strip above the 1200 × 800 window to switch screens, palettes and appearance. Tab between the three radio groups and use the arrow keys within each group. The controls inside the illustrated app are static. The comparison strip adds 48 px to the page height.
