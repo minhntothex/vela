@@ -2,7 +2,15 @@
 
 [Documentation](README.md) · [Sample YAML](examples/feature.yaml) · [Execution rules](technical.md)
 
-The sample describes a proposed V1 schema. It is a design fixture until the parser and adapters exist. Schema version 1 identifies the file format.
+Schema version 1 identifies the file format.
+
+## Editing saved YAML
+
+Open a saved workflow and choose **YAML** to edit the same text that **Export** produces. Save form changes first. **Validate** checks the draft without saving it. **Save** repeats the import and form checks, creates a new version of the same workflow and returns to the form. Review the new version before running it. Use **Import YAML** to create a separate copy.
+
+Comments and key order are not preserved. If validation fails, the text stays editable. If another save has advanced the workflow, copy your draft before reopening the latest version and reapply your changes. **Form** and **Workflows** ask before discarding unsaved YAML.
+
+Only the selected prompt source appears in YAML. The form keeps an inactive prompt draft across a YAML save if the agent step retains its ID and prompt source. Copy the inactive draft first if you plan to rename or remove the step or change its prompt source.
 
 ## Definition
 

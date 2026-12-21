@@ -96,6 +96,53 @@ func TestCatalogReopenAndRemoval(t *testing.T) {
 	}
 }
 
+func TestWorkflowYAMLEdit(t *testing.T) {
+	ctx := t.Context()
+	m := open(t, filepath.Join(t.TempDir(), "db"))
+	project, err := m.SaveProject(ctx, storage.Project{Name: "A", Root: t.TempDir()})
+	check(t, err)
+	w, err := m.ImportWorkflow(ctx, markWorkflow)
+	check(t, err)
+	review, err := m.ReviewWorkflow(ctx, project.ID, w.ID)
+	check(t, err)
+	check(t, m.ConfirmWorkflow(ctx, project.ID, w.ID, w.VersionID, review.Digest))
+	source, err := m.ExportWorkflow(ctx, w.ID)
+	check(t, err)
+	for _, invalid := range []string{
+		"version: 1\nunknown: opaque-private-marker",
+		strings.Replace(source, "inputs.task", "inputs.missing", 1),
+		strings.Replace(source, "type: command", "type: command\n      accepted_exit_codes: [256]", 1),
+		strings.Replace(source, "Synthetic", "opaque-private-marker", 1),
+	} {
+		_, want := m.ImportWorkflow(ctx, invalid)
+		_, save := m.SaveWorkflowYAML(ctx, w.ID, w.VersionID, invalid)
+		validate := m.ValidateWorkflowYAML(invalid)
+		if want == nil || validate == nil || save == nil || validate.Error() != want.Error() || save.Error() != want.Error() || strings.Contains(save.Error(), "opaque-private-marker") {
+			t.Fatalf("import %v, validate %v, save %v", want, validate, save)
+		}
+	}
+	edited := strings.Replace(source, "Synthetic", "Edited", 1)
+	check(t, m.ValidateWorkflowYAML(edited))
+	next, err := m.SaveWorkflowYAML(ctx, w.ID, w.VersionID, edited)
+	check(t, err)
+	if next.ID != w.ID || next.VersionID == w.VersionID || next.Definition.Name != "Edited" {
+		t.Fatal(next)
+	}
+	for _, key := range [][2]string{{w.ID, w.VersionID}, {"", ""}, {w.ID, ""}} {
+		if _, err := m.SaveWorkflowYAML(ctx, key[0], key[1], source); !errors.Is(err, errStaleWorkflow) {
+			t.Fatal(err)
+		}
+	}
+	heads, err := m.ListWorkflows(ctx)
+	check(t, err)
+	if len(heads) != 1 || heads[0].VersionID != next.VersionID {
+		t.Fatal(heads)
+	}
+	if _, err := PrepareSnapshot(ctx, m, "blocked", project.ID, w.ID, workflow.NonsecretInputs{"task": "test"}); !errors.Is(err, ErrReviewRequired) {
+		t.Fatal(err)
+	}
+}
+
 func TestImportedReviewAndVersioning(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "db")
@@ -337,7 +384,7 @@ func TestPrivacyAndSurface(t *testing.T) {
 	for i := 0; i < typ.NumMethod(); i++ {
 		names = append(names, typ.Method(i).Name)
 	}
-	if strings.Join(names, " ") != "ActiveProject ConfirmWorkflow DuplicateWorkflow ExportWorkflow GetWorkflow ImportWorkflow ListProfiles ListProjects ListWorkflows RemoveProfile RemoveProject RemoveWorkflow ReviewWorkflow RevokeWorkflow SaveProfile SaveProject SaveSettings SaveWorkflow SelectProject Settings ValidateWorkflow" {
+	if strings.Join(names, " ") != "ActiveProject ConfirmWorkflow DuplicateWorkflow ExportWorkflow GetWorkflow ImportWorkflow ListProfiles ListProjects ListWorkflows RemoveProfile RemoveProject RemoveWorkflow ReviewWorkflow RevokeWorkflow SaveProfile SaveProject SaveSettings SaveWorkflow SaveWorkflowYAML SelectProject Settings ValidateWorkflow ValidateWorkflowYAML" {
 		t.Fatal("review bound surface", names)
 	}
 }

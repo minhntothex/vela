@@ -93,6 +93,10 @@ export function SaveWorkflow(w: $models.Workflow): $CancellablePromise<$models.W
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SaveWorkflow", w);
 }
 
+export function SaveWorkflowYAML(id: string, versionID: string, source: string): $CancellablePromise<$models.Workflow> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SaveWorkflowYAML", id, versionID, source);
+}
+
 export function SelectProject(id: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SelectProject", id);
 }
@@ -106,4 +110,8 @@ export function Settings(): $CancellablePromise<storage$0.Preferences> {
  */
 export function ValidateWorkflow(d: workflow$0.Definition): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ValidateWorkflow", d);
+}
+
+export function ValidateWorkflowYAML(source: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ValidateWorkflowYAML", source);
 }

@@ -125,29 +125,59 @@ func (m *Management) ValidateWorkflow(d workflow.Definition) error {
 	return nil
 }
 
+var errStaleWorkflow = errors.New("This version is out of date. Reopen the saved workflow.")
+
 func (m *Management) SaveWorkflow(ctx context.Context, w Workflow) (Workflow, error) {
 	if err := m.ValidateWorkflow(w.Definition); err != nil {
 		return Workflow{}, err
 	}
 	v, err := m.db.PutWorkflow(ctx, w.ID, w.VersionID, w.Definition)
 	if errors.Is(err, storage.ErrStale) {
-		return Workflow{}, errors.New("This version is out of date. Reopen the saved workflow.")
+		return Workflow{}, errStaleWorkflow
 	}
 	return result(m, Workflow{ID: v.WorkflowID, VersionID: v.ID, Definition: v.Definition}, err)
 }
 
-func (m *Management) ImportWorkflow(ctx context.Context, source string) (Workflow, error) {
+func parseWorkflowYAML(source string) (workflow.Definition, error) {
 	if len(source) > 8<<20 {
-		return Workflow{}, errors.New("Choose a YAML file up to 8 MiB.")
+		return workflow.Definition{}, errors.New("Choose a YAML file up to 8 MiB.")
 	}
 	if !utf8.ValidString(source) {
-		return Workflow{}, errors.New("Save the YAML file as UTF-8.")
+		return workflow.Definition{}, errors.New("Save the YAML file as UTF-8.")
 	}
 	d, err := workflow.Parse(strings.NewReader(source))
 	if err != nil {
-		return Workflow{}, workflowProblem(err, false)
+		return workflow.Definition{}, workflowProblem(err, false)
 	}
-	return m.SaveWorkflow(ctx, Workflow{Definition: d})
+	return d, nil
+}
+
+func (m *Management) ValidateWorkflowYAML(source string) error {
+	d, err := parseWorkflowYAML(source)
+	if err != nil {
+		return err
+	}
+	return m.ValidateWorkflow(d)
+}
+
+func (m *Management) ImportWorkflow(ctx context.Context, source string) (Workflow, error) {
+	return m.saveYAML(ctx, Workflow{}, source)
+}
+
+func (m *Management) SaveWorkflowYAML(ctx context.Context, id, versionID, source string) (Workflow, error) {
+	if id == "" || versionID == "" {
+		return Workflow{}, errStaleWorkflow
+	}
+	return m.saveYAML(ctx, Workflow{ID: id, VersionID: versionID}, source)
+}
+
+func (m *Management) saveYAML(ctx context.Context, w Workflow, source string) (Workflow, error) {
+	d, err := parseWorkflowYAML(source)
+	if err != nil {
+		return Workflow{}, err
+	}
+	w.Definition = d
+	return m.SaveWorkflow(ctx, w)
 }
 
 func (m *Management) GetWorkflow(ctx context.Context, id string) (Workflow, error) {

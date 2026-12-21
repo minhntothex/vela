@@ -7,13 +7,14 @@ import { newStep, stepIssues, StepType, type Workflow, type WorkflowSummary } fr
 import './workflows.css'
 
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
-type Panel = 'import' | 'export' | 'duplicate' | 'delete' | 'discard'
+type Panel = 'import' | 'export' | 'duplicate' | 'delete' | 'discard' | 'discardYaml'
 const unavailable = 'Could not load local workflows. Check the desktop connection and refresh.'
 
 export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: (runId: string) => void }) {
   const [list, setList] = useState<WorkflowSummary[]>([])
   const [draft, setDraft] = useState<Workflow>()
   const [dirty, setDirty] = useState(false)
+  const [yaml, setYaml] = useState<{ original: string; value: string }>()
   const [panel, setPanel] = useState<Panel>()
   const [selected, setSelected] = useState<WorkflowSummary>()
   const [text, setText] = useState('')
@@ -23,7 +24,8 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
   const pending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const [run, setRun] = useState(false)
-  const editing = !run && active && !busy && panel !== 'discard'
+  const discarding = panel === 'discard' || panel === 'discardYaml'
+  const editing = !run && active && !busy && !discarding
 
   useEffect(() => {
     const focused = document.activeElement
@@ -32,7 +34,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
   }, [active, run])
 
   const issues = draft ? stepIssues(draft.definition) : []
-  const invalid = issues.some(row => row.length)
+  const invalid = !yaml && issues.some(row => row.length)
 
   function clear() {
     setPanel(undefined)
@@ -50,7 +52,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
     try {
       await operation()
     } catch (err) {
-      setError(safeBackendReason(err, draft?.definition.Steps) ?? failure)
+      setError(safeBackendReason(err, yaml || panel === 'import' ? 'yaml' : draft?.definition.Steps) ?? failure)
     } finally {
       pending.current = false
       setBusy(false)
@@ -64,6 +66,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
 
   function edit(workflow: Workflow, message = '') {
     clear()
+    setYaml(undefined)
     setDraft(workflow)
     setDirty(!workflow.id)
     setNotice(message)
@@ -71,15 +74,44 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
 
   function back() {
     clear()
+    setYaml(undefined)
     setDraft(undefined)
     setDirty(false)
     setList([])
     void refresh()
   }
 
+  function switchView() {
+    if (!draft?.id) return
+    if (yaml) {
+      if (dirty) show('discardYaml')
+      else edit(draft)
+    } else if (dirty) {
+      setError('Save form changes before opening YAML.')
+    } else {
+      void request('Could not load YAML. Reopen the saved workflow.', async () => {
+        const source = await api.ExportWorkflow(draft.id)
+        if ((await api.GetWorkflow(draft.id)).versionId !== draft.versionId) {
+          throw new Error('This version is out of date. Reopen the saved workflow.')
+        }
+        setYaml({ original: source, value: source })
+      })
+    }
+  }
+
   function check(save: boolean) {
     if (!draft || invalid) return
     void request('Could not save this version. Check the connection or reopen the latest version.', async () => {
+      if (yaml) {
+        if (save) {
+          const saved = await api.SaveWorkflowYAML(draft.id, draft.versionId, yaml.value)
+          edit(saved, 'Saved locally · Review before use')
+        } else {
+          await api.ValidateWorkflowYAML(yaml.value)
+          setNotice(dirty ? 'Valid · Unsaved' : 'Valid · Saved locally')
+        }
+        return
+      }
       try {
         await api.ValidateWorkflow(draft.definition)
       } catch (reason) {
@@ -117,6 +149,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
       <h2>{draft ? draft.definition.Name || 'Untitled workflow' : 'Workflows'}</h2>
       {draft ? <>
         <small aria-live="polite">{notice || (dirty ? 'Unsaved' : 'Saved locally')}</small>
+        {draft.id && <button className="link" disabled={!editing} onClick={switchView}>{yaml ? 'Form' : 'YAML'}</button>}
         <button className="link" disabled={!editing || invalid} onClick={() => check(false)}>Validate</button>
         <button className="action" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</button>
         <button className="action" disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}
@@ -130,13 +163,23 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
       </>}
     </header>
     {error && <div className="wf-alert" role="alert">{error}</div>}
-    {panel === 'discard' && <div className="wf-alert">
+    {discarding && draft && <div className="wf-alert">
       Discard unsaved edits?
       <button disabled={busy} onClick={clear}>Keep editing</button>
-      <button disabled={busy} onClick={back}>Discard changes</button>
+      <button disabled={busy} onClick={() => panel === 'discardYaml' ? edit(draft) : back()}>Discard changes</button>
     </div>}
     {draft ? <div className="editor-host" inert={!editing}>
-      <Editor active={editing} definition={draft.definition} issues={issues} update={definition => {
+      {yaml && <section className="wf-yaml">
+        <label htmlFor="workflow-source">Workflow YAML</label>
+        <small id="yaml-note">Comments and key order are not preserved. Saving creates a new version for review.</small>
+        <textarea id="workflow-source" aria-describedby="yaml-note" spellCheck={false} value={yaml.value}
+          onChange={event => {
+            clear()
+            setYaml({ ...yaml, value: event.target.value })
+            setDirty(event.target.value !== yaml.original)
+          }} />
+      </section>}
+      <Editor hidden={!!yaml} active={editing && !yaml} definition={draft.definition} issues={issues} update={definition => {
         clear()
         setDraft({ ...draft, definition })
         setDirty(true)

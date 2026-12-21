@@ -6,6 +6,7 @@ import { newStep, OutputSource, stepIssues, StepType, type Workflow } from './de
 const api = vi.hoisted(() => ({
   ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ValidateWorkflow: vi.fn(), SaveWorkflow: vi.fn(),
   DuplicateWorkflow: vi.fn(), RemoveWorkflow: vi.fn(), ImportWorkflow: vi.fn(), ExportWorkflow: vi.fn(),
+  ValidateWorkflowYAML: vi.fn(), SaveWorkflowYAML: vi.fn(),
   ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(), ListProfiles: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
@@ -200,6 +201,120 @@ test('step changes expose invalid references immediately and preserve unsaved te
   click('Workflows')
   click('Discard changes')
   await screen.findByText('Release')
+})
+
+const source = 'version: 1\nname: Release\nsteps: [{id: check, type: command, executable: check}]\n'
+
+test('switching views protects unsaved edits and preserves the inactive prompt', async () => {
+  api.ExportWorkflow.mockResolvedValue(source)
+  await editor()
+  fill('Prompt', 'Keep this draft')
+  click('YAML')
+  screen.getByText('Save form changes before opening YAML.')
+  expect(api.ExportWorkflow).not.toHaveBeenCalled()
+  screen.getByDisplayValue('Keep this draft')
+  fill('Prompt source', 'file')
+  fill('Project-relative path', 'plan.md')
+  click('Save')
+  await screen.findByText('Saved locally')
+  api.GetWorkflow.mockResolvedValue(await api.SaveWorkflow.mock.results[0].value)
+  click('YAML')
+  await screen.findByLabelText('Workflow YAML')
+  fill('Workflow YAML', 'bad: [')
+  click('Form')
+  click('Keep editing')
+  screen.getByDisplayValue('bad: [')
+  click('Workflows')
+  click('Keep editing')
+  screen.getByDisplayValue('bad: [')
+  click('Form')
+  click('Discard changes')
+  expect((screen.getByLabelText('Project-relative path') as HTMLInputElement).value).toBe('plan.md')
+  fill('Prompt source', 'inline')
+  screen.getByDisplayValue('Keep this draft')
+})
+
+test('a YAML save preserves inactive prompts by step ID after reordering', async () => {
+  api.ExportWorkflow.mockResolvedValue(source)
+  await editor()
+  fill('Prompt source', 'file')
+  fill('Project-relative path', 'inactive.md')
+  fill('Prompt source', 'inline')
+  click('Save')
+  await screen.findByText('Saved locally')
+  api.GetWorkflow.mockResolvedValue(await api.SaveWorkflow.mock.results[0].value)
+  click('YAML')
+  await screen.findByLabelText('Workflow YAML')
+  fill('Workflow YAML', 'reordered')
+  api.SaveWorkflowYAML.mockResolvedValue({ ...saved, versionId: 'v3',
+    definition: { ...saved.definition, Steps: [{ ...build, Args: [] }, plan] } })
+  click('Save')
+  await screen.findByText('Saved locally · Review before use')
+  fill('Selected step', '1')
+  fill('Prompt source', 'file')
+  screen.getByDisplayValue('inactive.md')
+})
+
+test('YAML uses Export, validates on demand and saves the existing version without granting review', async () => {
+  api.ExportWorkflow.mockResolvedValue(source)
+  const edited = source.replace('Release', 'Updated')
+  api.SaveWorkflowYAML.mockResolvedValue({ ...saved, versionId: 'v2',
+    definition: { ...saved.definition, Name: 'Updated', Steps: [{ ...build, ID: 'check', Args: [] }] } })
+  await editor()
+  fill('Selected step', '2')
+  click('YAML')
+  expect((await screen.findByLabelText('Workflow YAML') as HTMLTextAreaElement).value).toBe(source)
+  screen.getByText(/Comments and key order are not preserved/)
+  expect(api.ExportWorkflow).toHaveBeenCalledWith(saved.id)
+  fill('Workflow YAML', edited)
+  expect((screen.getByText('Run…') as HTMLButtonElement).disabled).toBe(true)
+  click('Validate')
+  await screen.findByText('Valid · Unsaved')
+  expect(api.ValidateWorkflowYAML).toHaveBeenCalledWith(edited)
+  expect(api.SaveWorkflowYAML).not.toHaveBeenCalled()
+  click('Save')
+  await screen.findByText('Saved locally · Review before use')
+  expect(api.SaveWorkflowYAML).toHaveBeenCalledWith(saved.id, saved.versionId, edited)
+  expect(api.ImportWorkflow).not.toHaveBeenCalled()
+  expect(api.DuplicateWorkflow).not.toHaveBeenCalled()
+  expect((screen.getByLabelText('Step ID') as HTMLInputElement).value).toBe('check')
+  expect(screen.queryByLabelText('Workflow YAML')).toBeNull()
+})
+
+test('invalid and stale YAML stays editable with only safe advice', async () => {
+  api.ExportWorkflow.mockResolvedValue(source)
+  await editor()
+  click('YAML')
+  await screen.findByLabelText('Workflow YAML')
+  fill('Workflow YAML', 'bad: [')
+  const message = 'YAML line 1: Check YAML syntax and indentation.'
+  api.ValidateWorkflowYAML.mockRejectedValueOnce(new Error(message))
+  click('Validate')
+  await screen.findByText(message)
+  expect(api.SaveWorkflowYAML).not.toHaveBeenCalled()
+  api.SaveWorkflowYAML.mockRejectedValueOnce(new Error(message))
+  click('Save')
+  await screen.findByText(message)
+  screen.getByDisplayValue('bad: [')
+  fill('Workflow YAML', 'edited')
+  api.ValidateWorkflowYAML.mockRejectedValueOnce('step private: Use exit codes from 0 to 255.')
+  click('Validate')
+  await screen.findByText('Use exit codes from 0 to 255.')
+  const stale = 'This version is out of date. Reopen the saved workflow.'
+  api.SaveWorkflowYAML.mockRejectedValueOnce(new Error(stale))
+  click('Save')
+  await screen.findByText(stale)
+  screen.getByDisplayValue('edited')
+  expect(api.ImportWorkflow).not.toHaveBeenCalled()
+})
+
+test('opening YAML refuses an export from a newer saved version', async () => {
+  await editor()
+  api.ExportWorkflow.mockResolvedValue(source)
+  api.GetWorkflow.mockResolvedValue({ ...saved, versionId: 'newer' })
+  click('YAML')
+  await screen.findByText('This version is out of date. Reopen the saved workflow.')
+  expect(screen.queryByLabelText('Workflow YAML')).toBeNull()
 })
 
 test('export and import preserve the exact YAML and never grant trust', async () => {

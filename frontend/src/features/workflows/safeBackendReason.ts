@@ -97,7 +97,7 @@ const safeReasons = new Set([
   'Check YAML syntax and indentation.',
 ])
 
-export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | null): string | null {
+export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | 'yaml' | null): string | null {
   let message = typeof err === 'object' && err && 'message' in err ? err.message : err
   if (typeof message !== 'string') return null
   if (message.trimStart().startsWith('{')) {
@@ -113,7 +113,10 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
     case 'check required inputs and workspace prompt files': return 'Check that prompt files are readable and contain valid text and references.'
   }
   const step = /^step ([\w-]+): /.exec(text)
-  if (step && !steps?.some(s => s.ID === step[1])) return null
   const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
-  return safeReasons.has(reason) ? text : null
+  if (!safeReasons.has(reason)) return null
+  // A YAML draft can introduce IDs that the saved form cannot verify.
+  if (step && steps === 'yaml') return reason
+  if (step && steps !== 'yaml' && !steps?.some(s => s.ID === step[1])) return null
+  return text
 }

@@ -16,13 +16,14 @@ function StepIcon({ step }: { step: Step }) {
 }
 
 interface Props {
+  hidden: boolean
   active: boolean
   definition: Definition
   issues: string[][]
   update: (definition: Definition) => void
 }
 
-export function Editor({ active, definition, issues, update }: Props) {
+export function Editor({ hidden, active, definition, issues, update }: Props) {
   const [index, select] = useState(0)
   const [width, setWidth] = useState(31)
   const [height, setHeight] = useState(25)
@@ -35,7 +36,9 @@ export function Editor({ active, definition, issues, update }: Props) {
   const [views, setViews] = useState(() => steps.map((item, key) => ({
     key, file: !!item.PromptFile, inactive: '',
   })))
-  const nextKey = useRef(steps.length)
+  // Insertions use negative keys so they cannot collide with a YAML reload.
+  const nextKey = useRef(-1)
+  const [beforeYAML, setBeforeYAML] = useState<Definition>()
   const rows = steps.map((item, i) => ({ item, view: views[i] }))
   const step = steps[index]
   const view = views[index]
@@ -57,6 +60,24 @@ export function Editor({ active, definition, issues, update }: Props) {
     return () => window.removeEventListener('keydown', shortcut)
   }, [active])
 
+  // YAML can reorder or replace steps. Only carry an inactive prompt across
+  // a save when the same agent step still uses the same prompt source.
+  if (hidden && !beforeYAML) setBeforeYAML(definition)
+  if (!hidden && beforeYAML) {
+    setBeforeYAML(undefined)
+    if (beforeYAML !== definition) {
+      const previous = new Map(beforeYAML.Steps?.map((item, i) => [item.ID, { item, view: views[i] }]))
+      setViews(steps.map((item, key) => {
+        const old = previous.get(item.ID)
+        const file = !!item.PromptFile
+        const keep = item.Type === StepType.Agent && old?.item.Type === StepType.Agent && old.view.file === file
+        return { key, file, inactive: keep ? old.view.inactive : '' }
+      }))
+      select(0)
+      return null
+    }
+  }
+
   function replace(nextRows: typeof rows, next: number) {
     setViews(nextRows.map(row => row.view))
     update({ ...definition, Steps: nextRows.map(row => row.item) })
@@ -76,7 +97,7 @@ export function Editor({ active, definition, issues, update }: Props) {
   function insert(item: Step, file = !!item.PromptFile) {
     const copy = rows.slice()
     const at = Math.min(index + 1, steps.length)
-    copy.splice(at, 0, { item, view: { key: nextKey.current++, file, inactive: '' } })
+    copy.splice(at, 0, { item, view: { key: nextKey.current--, file, inactive: '' } })
     replace(copy, at)
   }
   function move(from: number, to: number) {
@@ -87,7 +108,7 @@ export function Editor({ active, definition, issues, update }: Props) {
   }
 
   const first = issues.findIndex(row => row.length > 0)
-  return <div className="editor">
+  return <div className="editor" hidden={hidden}>
     <div className="step-list" id="steps" style={{ flexBasis: width + '%' }}>
       <div className="list-heading"><h3>Steps</h3><small>{steps.length}</small></div>
       <ol ref={list} className="scroll" aria-label="Workflow steps">
