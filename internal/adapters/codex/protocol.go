@@ -79,6 +79,7 @@ type state struct {
 	thread, turn       string
 	finalID, finalText string
 	serverRequests     map[string]struct{}
+	failure            string
 }
 
 func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, model string, write bool) error {
@@ -166,13 +167,22 @@ func (s *state) reply(ctx context.Context, id string, dst any) error {
 		}
 		got, _ := rpcID(f.ID)
 		if got == id {
-			return decodeReply(f, dst)
+			return s.decodeReply(f, dst)
 		}
 	}
 }
 
-func decodeReply(f frame, dst any) error {
+func providerMessage(raw json.RawMessage) string {
+	var detail struct{ Message string }
+	if object(raw, &detail) {
+		return strings.TrimSpace(detail.Message)
+	}
+	return ""
+}
+
+func (s *state) decodeReply(f frame, dst any) error {
 	if len(f.Error) != 0 {
+		s.failure = providerMessage(f.Error)
 		return errors.New("Codex App Server rejected request")
 	}
 	if !object(f.Result, dst) {
@@ -268,7 +278,7 @@ func (s *state) awaitTurn(ctx, startup context.Context) (executor.Result, error)
 			var started struct {
 				Turn turnState
 			}
-			if err := decodeReply(f, &started); err != nil {
+			if err := s.decodeReply(f, &started); err != nil {
 				return executor.Result{}, err
 			}
 			if strings.TrimSpace(started.Turn.ID) == "" || started.Turn.Status != "inProgress" {
@@ -286,7 +296,7 @@ func (s *state) awaitTurn(ctx, startup context.Context) (executor.Result, error)
 			early = nil
 		case id == "n:3" && interruptSent && !acknowledged:
 			var ack struct{}
-			if err := decodeReply(f, &ack); err != nil {
+			if err := s.decodeReply(f, &ack); err != nil {
 				return executor.Result{}, err
 			}
 			acknowledged = true
@@ -305,6 +315,7 @@ func tracked(f frame, permission bool) bool {
 }
 
 type turnState struct {
+	Error  json.RawMessage
 	ID     string
 	Status string
 }
@@ -315,6 +326,7 @@ func (s *state) event(f frame, permission bool, cause error) (executor.Result, b
 		TurnID   string
 		Turn     turnState
 		Item     json.RawMessage
+		Error    json.RawMessage
 	}
 	if !object(f.Params, &params) || strings.TrimSpace(params.ThreadID) == "" {
 		return executor.Result{}, false, errProtocol
@@ -339,6 +351,7 @@ func (s *state) event(f frame, permission bool, cause error) (executor.Result, b
 	}
 	switch *f.Method {
 	case "error":
+		s.failure = providerMessage(params.Error)
 		s.emit(executor.Event{Kind: executor.Diagnostic, Text: "Codex reported a turn error"})
 	case "item/completed":
 		var item struct {
@@ -376,6 +389,9 @@ func (s *state) event(f frame, permission bool, cause error) (executor.Result, b
 			}
 			return executor.Result{Status: executor.Completed, FinalResponse: s.finalText}, true, nil
 		case status == executor.Failed:
+			if msg := providerMessage(params.Turn.Error); msg != "" {
+				s.failure = msg
+			}
 			return executor.Result{Status: executor.Failed, Reason: "Codex turn failed"}, true, nil
 		default:
 			return executor.Result{Status: executor.Interrupted, Reason: "Codex turn interrupted"}, true, nil

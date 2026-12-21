@@ -32,6 +32,7 @@ type frame struct {
 		Delta struct{ Type, Text string }
 	}
 	Result  string
+	Errors  json.RawMessage
 	IsError *bool             `json:"is_error"`
 	Stop    string            `json:"stop_reason"`
 	Denials []json.RawMessage `json:"permission_denials"`
@@ -44,6 +45,7 @@ type turn struct {
 	send             func(executor.Event)
 	session          string
 	result           *executor.Result
+	failure          string
 	invalid          bool
 	blocked          bool
 	denied           bool
@@ -188,6 +190,13 @@ func (t *turn) decodeResult(f frame) executor.Result {
 	case *f.IsError && f.Subtype == "error_during_execution" && t.acknowledged:
 		return executor.Result{Status: executor.Interrupted, Reason: "Claude Code interrupted"}
 	case *f.IsError || f.Subtype != "success":
+		var messages []string
+		if json.Unmarshal(f.Errors, &messages) == nil && len(messages) > 0 {
+			t.failure = strings.TrimSpace(messages[0])
+		}
+		if t.failure == "" && *f.IsError {
+			t.failure = strings.TrimSpace(f.Result)
+		}
 		return executor.Result{Status: executor.Failed, Reason: "Claude Code reported failure"}
 	case strings.TrimSpace(f.Result) == "" || (f.Stop != "" && f.Stop != "end_turn"):
 		return executor.Result{Status: executor.Failed, Reason: "Claude Code returned an incomplete response"}
