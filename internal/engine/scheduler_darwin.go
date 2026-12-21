@@ -12,6 +12,7 @@ import (
 
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/redact"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 	"github.com/minhntothex/vela/internal/workspace"
@@ -391,6 +392,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		defer cancel()
 	}
 	var result executor.Result
+	var diagnostic redact.ProviderError
 	known := true
 	var input artifacts.Input
 	switch step.Type {
@@ -398,6 +400,8 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		if s.Adapter == nil {
 			return nil, Failed, errors.New("missing agent configuration")
 		}
+		secrets := append([]string{attempt.Prompt, attempt.Workspace}, s.LogSecrets...)
+		attempt.ProviderError = func(text string) { diagnostic = redact.Provider(text, secrets...) }
 		err = executor.RunAdapter(ctx, s.Adapter(step.Agent, step.Profile), attempt, func(e executor.Event) {
 			if e.Kind == executor.Terminal {
 				result = e.Result
@@ -413,7 +417,14 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			recordLogErr(logWriter.WriteEntry(string(e.Kind), e.Text))
 		})
 		if err != nil {
+			if diagnostic.Error() != "" {
+				err = fmt.Errorf("%w: %w", err, diagnostic)
+			}
 			return nil, errorStatus(err), err
+		}
+		if result.Status == executor.Failed && diagnostic.Error() == "" {
+			diagnostic = redact.Provider(result.Reason, secrets...)
+			result.Reason = "" // Never propagate the unsanitized fallback.
 		}
 		input.FinalResponse.Value = result.FinalResponse
 	case workflow.Command:
@@ -441,6 +452,9 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 	}
 	if result.Status != executor.Completed {
 		err = fmt.Errorf("%s: %s", result.Status, result.Reason)
+		if result.Status == executor.Failed && diagnostic.Error() != "" {
+			return nil, Failed, fmt.Errorf("%w: %w", errDefiniteFailure, diagnostic)
+		}
 		if result.Status == executor.Failed && known {
 			err = fmt.Errorf("%w: %s", errDefiniteFailure, result.Reason)
 		}

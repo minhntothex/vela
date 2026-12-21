@@ -125,6 +125,34 @@ func TestRetryBudgetAndPreservedAttempts(t *testing.T) {
 	}
 }
 
+func TestProviderReasonSurvivesRetry(t *testing.T) {
+	d := feature(t)
+	d.Steps = d.Steps[:1]
+	d.Steps[0].Retry = &workflow.Retry{MaxAttempts: 2}
+	s, _, _ := setupRun(t, d)
+	s.LogSecrets = []string{"private"}
+	s.Repeatable = func(string, string) bool { return true }
+	s.Adapter = terminalAgent(func(a executor.Attempt) executor.Status {
+		a.ProviderError("unsupported model private " + a.Workspace)
+		return executor.Failed
+	})
+	out, err := s.Run(t.Context(), "run")
+	if err == nil || strings.Contains(err.Error(), "private") {
+		t.Fatal(err)
+	}
+	detail, e := s.Snapshots.LoadRunDetail(t.Context(), "run")
+	check(t, e)
+	attempts := detail.Steps[0].Attempts
+	if len(attempts) != 2 {
+		t.Fatal(attempts)
+	}
+	for i, a := range attempts {
+		if a.Reason != "Agent: unsupported model [REDACTED] [REDACTED]" || a.Reason != out.Steps[0].Attempts[i].Reason {
+			t.Fatal(a)
+		}
+	}
+}
+
 func TestRetryBlockedByPolicyTimeEdit(t *testing.T) {
 	d := feature(t)
 	d.Steps = d.Steps[:1]

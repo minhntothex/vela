@@ -21,6 +21,8 @@ type Attempt struct {
 	Key       AttemptKey
 	Workspace string
 	Prompt    string
+	// ProviderError accepts untrusted diagnostics only for immediate redaction.
+	ProviderError func(string)
 }
 
 // Only Available satisfies a required capability.

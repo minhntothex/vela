@@ -213,6 +213,7 @@ function ModelField({ agent, model }: { agent: string; model: string }) {
       {known.map(id => <option key={id}>{id}</option>)}
       <option value="custom">Custom…</option>
     </select></label>
+    {agent === 'codex' && <small>Your account may not have access to every listed Codex model.</small>}
     {choice === 'custom' && <label>Model ID<input name="model" required defaultValue={known.includes(model) ? '' : model}
       pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._:\/\-]*(\[1m\])?`} title="Enter a model ID or alias without spaces or leading flags." /></label>}
   </>
@@ -315,18 +316,16 @@ function SettingsForm({ settings, theme, saved }: { settings: Settings; theme: T
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
       await persist(() => api.SaveSettings({ theme: theme.toLowerCase(), defaultWorkspace: workspace,
-        shell: data.shell, notifications: !!data.notify, maxConcurrentRuns: Number(data.concurrent),
-        maxAttempts: Number(data.attempts), timeoutSeconds: Number(data.timeout), retentionDays: Number(data.days) }))
+        shell: settings.shell, notifications: !!data.notify, maxConcurrentRuns: Number(data.concurrent),
+        maxAttempts: settings.maxAttempts, timeoutSeconds: Number(data.timeout), retentionDays: Number(data.days) }))
       saved()
       show('Settings saved.')
-    }, 'Check the workspace, shell path and run limits.')
+    }, 'Check the workspace and run limits.')
   }}>
     <h3>Run defaults</h3>
     <div className="fields">
       <Folder label="Default workspace" value={workspace} update={set} />
-      <label>Default shell<input name="shell" defaultValue={settings.shell} placeholder="Absolute path" /></label>
       <label>Concurrent runs<input name="concurrent" type="number" min={1} required defaultValue={settings.maxConcurrentRuns}/></label>
-      <label>Maximum attempts<input name="attempts" type="number" min={1} required defaultValue={settings.maxAttempts}/></label>
       <label>Timeout in seconds<input name="timeout" type="number" min={0} required defaultValue={settings.timeoutSeconds}/></label>
       <label>Retention in days<input name="days" type="number" min={0} required defaultValue={settings.retentionDays}/></label>
     </div>

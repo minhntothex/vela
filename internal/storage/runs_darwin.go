@@ -10,6 +10,7 @@ import (
 
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/redact"
 	"github.com/minhntothex/vela/internal/workflow"
 	"github.com/minhntothex/vela/internal/workspace"
 )
@@ -135,7 +136,7 @@ func (s *Store) FinishPending(ctx context.Context, runID, stepID string, status 
 	return err
 }
 
-// AttemptReason returns only fixed categories for in-memory and durable records.
+// AttemptReason accepts only fixed categories and redacted provider errors.
 func AttemptReason(status Status, cause error) string {
 	switch {
 	case status == Completed:
@@ -149,12 +150,16 @@ func AttemptReason(status Status, cause error) string {
 	case status == Interrupted:
 		return string(status)
 	default:
+		var provider redact.ProviderError
+		if status == Failed && errors.As(cause, &provider) && provider.Error() != "" {
+			return provider.Error()
+		}
 		return "failed"
 	}
 }
 
 // FinishAttempt accepts only a matching running attempt. Exact redelivery is
-// a no-op. Reasons are fixed categories, never arbitrary executor diagnostics.
+// a no-op. Arbitrary executor diagnostics are never persisted.
 func (s *Store) FinishAttempt(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata) error {
 	_, err := s.CommitAttempt(ctx, key, status, cause, outputs)
 	return err
@@ -326,7 +331,7 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		return "", err
 	}
 
-	if finishing && status == Failed && reason == "failed" && opt.AutoRetry && !opt.Uncertain && request == Running {
+	if finishing && status == Failed && reason != "cleanup failed" && reason != "timeout" && opt.AutoRetry && !opt.Uncertain && request == Running {
 		if err = resetFailed(ctx, tx, &emitted, k.RunID, k.StepID); err != nil {
 			return "", err
 		}

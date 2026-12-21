@@ -119,12 +119,37 @@ func run(ctx context.Context, a executor.Attempt, s *script) ([]executor.Event, 
 	return events, err
 }
 
+func TestProviderError(t *testing.T) {
+	const message = "model unavailable for this account"
+	notify := `{"method":"error","params":{"threadId":"T","turnId":"U","error":{"message":"model unavailable for this account"}}}`
+	for _, tc := range []struct {
+		frames   []string
+		want     string
+		rejected bool
+	}{
+		{[]string{started, strings.Replace(failed, "secret", message, 1)}, message, false},
+		{[]string{started, notify, strings.Replace(failed, "secret", "", 1)}, message, false},
+		{[]string{started, strings.Replace(notify, `"U"`, `"stale"`, 1), strings.Replace(failed, "secret", "", 1)}, "", false},
+		{[]string{started, notify, final, completed}, "", false},
+		{[]string{`{"id":2,"error":{"message":"model unavailable for this account"}}`}, message, true},
+	} {
+		a := attempt(t)
+		var got string
+		a.ProviderError = func(text string) { got = text }
+		_, err := run(t.Context(), a, &script{frames: append([]string{initialized, thread}, tc.frames...)})
+		if (err != nil) != tc.rejected || got != tc.want {
+			t.Fatal(err, got)
+		}
+	}
+}
+
 func TestDetect(t *testing.T) {
 	for _, tc := range []struct {
 		output, want string
 		interrupt    executor.Availability
 	}{
 		{"codex-cli 0.177.3\n", "0.177.3", executor.Available},
+		{"codex-cli 0.179.0\n", "0.179.0", executor.Available},
 		{"codex-cli 0.200.0-rc.1", "0.200.0-rc.1", executor.Unknown},
 		{"secret", "", executor.Unknown},
 	} {

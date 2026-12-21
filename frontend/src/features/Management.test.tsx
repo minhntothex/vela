@@ -97,10 +97,12 @@ test('switching agents resets model and effort and offers max only for Claude', 
   await start('Agents')
   await click('Add profile')
   change('Profile name', 'Planner')
+  screen.getByText(/access to every listed Codex model/)
   expect(screen.queryByRole('option', { name: 'max' })).toBeNull()
   custom('synthetic')
   change('Effort', 'xhigh')
   change('Agent', 'claude')
+  expect(screen.queryByText(/access to every listed Codex model/)).toBeNull()
   expect((screen.getByLabelText('Model') as HTMLSelectElement).value).toBe('')
   expect((screen.getByLabelText('Effort') as HTMLSelectElement).value).toBe('')
   change('Model', 'sonnet')
@@ -132,15 +134,18 @@ test('checks only a saved profile on an explicit action and displays unknown cap
 })
 
 test('restores settings, previews cleanup and requires a separate confirmation', async () => {
+  settings.shell = '/bin/zsh'
+  settings.maxAttempts = 4
   await start('Settings')
   await screen.findByText('Run defaults')
   expect(screen.getByRole('main').dataset.theme).toBe('Dark')
-  expect((screen.getByLabelText('Maximum attempts') as HTMLInputElement).value).toBe('1')
+  expect(screen.queryByLabelText('Maximum attempts')).toBeNull()
+  expect(screen.queryByLabelText('Default shell')).toBeNull()
   fireEvent.click(screen.getAllByRole('button', { name: 'Light theme' })[0])
   change('Retention in days', '7')
   await click('Save settings')
   await screen.findByText('Settings saved.')
-  expect(settings).toMatchObject({ theme: 'light', retentionDays: 7 })
+  expect(settings).toMatchObject({ theme: 'light', retentionDays: 7, shell: '/bin/zsh', maxAttempts: 4 })
   cleanup()
   await start('Settings')
   await screen.findByDisplayValue('7')
