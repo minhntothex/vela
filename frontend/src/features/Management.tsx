@@ -263,17 +263,21 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
   </form>
 }
 
-function AgentCard({ profile, edit, refresh }: { profile: Profile; edit: () => void; refresh: () => void }) {
-  const { busy, run, notice } = useAction()
-  const [caps, set] = useState<Detection>()
+function AgentCard({ profile, edit, refresh, caps, check, checking }: {
+  profile: Profile
+  edit: () => void
+  refresh: () => void
+  caps?: Detection
+  check: () => void
+  checking: boolean
+}) {
+  const { busy: removing, run, notice } = useAction()
+  const busy = removing || checking
   return <section>
     <article>
       <div><strong>{profile.name}</strong><small>{profile.agent === 'codex' ? 'Codex' : 'Claude Code'} · {profile.executable || 'Search PATH'}</small></div>
       <div className="actions">
-        <button className="link" disabled={busy} onClick={() => run(async () => {
-          set(undefined)
-          set(await local.DetectProfile(profile.id))
-        }, 'Check cancelled or CLI unavailable. Verify the executable path.')}>Check CLI</button>
+        <button className="link" disabled={busy} onClick={check}>Check CLI</button>
         <button disabled={busy} onClick={edit}>Edit</button>
         <Remove name={profile.name} disabled={busy} remove={() => run(async () => {
           await api.RemoveProfile(profile.id)
@@ -283,6 +287,7 @@ function AgentCard({ profile, edit, refresh }: { profile: Profile; edit: () => v
       </div>
     </article>
     {notice}
+    {(caps?.profileIds?.length ?? 0) > 1 && <small>Check shared with other profiles using this CLI.</small>}
     {caps ? <dl>
       <dt>Installation</dt><dd>{caps.path}</dd>
       <dt>Version</dt><dd>{caps.version}</dd>
@@ -299,13 +304,28 @@ async function profiles() { return (await api.ListProfiles()) ?? [] }
 export function Profiles() {
   const { data, failed, refresh } = useQuery(profiles)
   const [draft, edit] = useState<Profile>()
+  const [checks, setChecks] = useState<Detection[]>([])
+  const { busy, run, notice } = useAction()
+  function check(id: string) {
+    return run(async () => {
+      setChecks(previous => previous.filter(c => !c.profileIds?.includes(id)))
+      const result = await local.DetectProfile(id)
+      setChecks(previous => [result, ...previous.filter(c => !c.profileIds?.some(key => result.profileIds?.includes(key)))])
+    }, 'Check cancelled or CLI unavailable. Verify the executable path.')
+  }
+  function reloadProfiles() {
+    setChecks([])
+    refresh()
+  }
   if (!data) return <p>{failed ? 'Profiles unavailable.' : 'Loading profiles…'}</p>
   return <div className="management">
     <div className="label-line"><h3>Agent profiles</h3>
-      {!draft && <button className="action" onClick={() => edit(blankProfile)}>Add profile</button>}</div>
+      {!draft && <button className="action" disabled={busy} onClick={() => edit(blankProfile)}>Add profile</button>}</div>
+    {!draft && notice}
     {!draft && !data.length && <p>Save a Codex or Claude Code profile to check your installation.</p>}
-    {draft ? <ProfileForm profile={draft} close={() => { edit(undefined); refresh() }} /> :
-      data.map(p => <AgentCard key={p.id} profile={p} edit={() => edit(p)} refresh={refresh} />)}
+    {draft ? <ProfileForm profile={draft} close={() => { edit(undefined); reloadProfiles() }} /> :
+      data.map(p => <AgentCard key={p.id} profile={p} edit={() => edit(p)} refresh={reloadProfiles}
+        checking={busy} check={() => check(p.id)} caps={checks.find(c => c.profileIds?.includes(p.id))} />)}
   </div>
 }
 
