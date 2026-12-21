@@ -63,9 +63,9 @@ func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
 		return caps, errors.New("unrecognized Claude Code version")
 	}
 	caps.Executable, caps.Version = path, match[1]
-	// Only this build has an observed interrupt exchange. Receiving a
+	// Only these builds have observed interrupt exchanges. Receiving a
 	// permission request alone does not establish host approval support.
-	if caps.Version == "2.1.346" {
+	if caps.Version == "2.1.346" || caps.Version == "2.1.353" {
 		caps.Interrupt = executor.Available
 	}
 	var auth struct{ LoggedIn *bool }
@@ -160,7 +160,13 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		return errors.New("Claude Code exit unconfirmed")
 	}
 	if stream.result == nil {
+		stderr.ReportError(attempt.ProviderError)
 		return errors.New("Claude Code terminal result missing")
+	}
+	if stream.failure != "" && attempt.ProviderError != nil {
+		attempt.ProviderError(stream.failure)
+	} else if *code != 0 && !stream.denied && !stream.blocked {
+		stderr.ReportError(attempt.ProviderError)
 	}
 	send(executor.Event{Kind: executor.Terminal, Result: stream.outcome(*code)})
 	return nil

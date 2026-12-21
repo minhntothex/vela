@@ -1,6 +1,27 @@
 package redact
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestProvider(t *testing.T) {
+	if got := Provider("unsupported\nmodel private", "private").Error(); got != "Agent: unsupported model [REDACTED]" {
+		t.Fatal(got)
+	}
+	for _, msg := range []string{"token=private", "Bearer xyz", "sk-test1234", "  "} {
+		if got := Provider(msg).Error(); got != "" {
+			t.Fatal(got)
+		}
+	}
+	for _, msg := range []string{strings.Repeat("a", 287) + "private" + strings.Repeat("x", 20), strings.Repeat("界", 120)} {
+		got := Provider(msg, "private").Error()
+		if len(got) > 300 || !utf8.ValidString(got) || strings.Contains(got, "pri") || !strings.HasSuffix(got, "...") {
+			t.Fatal(got)
+		}
+	}
+}
 
 func TestText(t *testing.T) {
 	for _, tc := range []struct {

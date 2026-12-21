@@ -77,7 +77,7 @@ func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
 		return caps, errors.New("unrecognized Codex version")
 	}
 	caps.Executable, caps.Version = path, match[1]
-	if caps.Version == "0.177.3" {
+	if caps.Version == "0.177.3" || caps.Version == "0.179.0" {
 		caps.Interrupt = executor.Available
 	}
 	// The adapter can decline permissions. It does not offer host approval.
@@ -126,25 +126,33 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		return errors.New("Codex App Server startup failed")
 	}
 	var terminal *executor.Result
+	s := state{session: session, emit: func(event executor.Event) {
+		event.Key = key
+		emit(event)
+	}}
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
 		defer cancel()
 		closeErr := session.Close(closeCtx)
-		if text := session.StderrSummary().Text(); text != "" {
+		stderr := session.StderrSummary()
+		if text := stderr.Text(); text != "" {
 			emit(executor.Event{Key: key, Kind: executor.Diagnostic, Text: text})
 		}
 		if closeErr != nil {
 			runErr = errors.Join(runErr, ErrCleanup)
 			return
 		}
+		if ctx.Err() == nil && attempt.ProviderError != nil && (runErr != nil || terminal != nil && terminal.Status == executor.Failed) {
+			if s.failure != "" {
+				attempt.ProviderError(s.failure)
+			} else {
+				stderr.ReportError(attempt.ProviderError)
+			}
+		}
 		if terminal != nil {
 			emit(executor.Event{Key: key, Kind: executor.Terminal, Result: *terminal})
 		}
 	}()
-	s := state{session: session, emit: func(event executor.Event) {
-		event.Key = key
-		emit(event)
-	}}
 	if err := s.initialize(startup, attempt.Workspace, info, a.Model, a.WorkspaceWrite); err != nil {
 		return err
 	}

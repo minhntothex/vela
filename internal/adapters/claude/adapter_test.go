@@ -37,6 +37,7 @@ func TestDetect(t *testing.T) {
 	}{
 		{"2.1.346", `{"loggedIn":true}`, executor.Available, executor.Available},
 		{"2.1.346", `{"loggedIn":false}`, executor.Unavailable, executor.Available},
+		{"2.1.353", "invalid", executor.Unknown, executor.Available},
 		{"2.1.347", "invalid", executor.Unknown, executor.Unknown},
 	} {
 		a := Adapter{Transport: fakeTransport{probe: func(args ...string) (string, []byte, error) {
@@ -180,6 +181,22 @@ func terminal(t *testing.T, events []executor.Event, code int, status executor.S
 		t.Fatal("unsuccessful result must explain failure and withhold output")
 	}
 	return final.Result
+}
+
+func TestProviderError(t *testing.T) {
+	for _, line := range []string{
+		strings.Replace(failure, secret, "model unavailable", 1),
+		`{"type":"result","session_id":"s","subtype":"error_during_execution","is_error":true,"errors":["model unavailable"]}`,
+	} {
+		a := attempt
+		var got string
+		a.ProviderError = func(text string) { got = text }
+		code := 1
+		err := (Adapter{Transport: play(&code, nil, initLine, line)}).Run(t.Context(), a, func(executor.Event) {})
+		if err != nil || got != "model unavailable" {
+			t.Fatal(err, got)
+		}
+	}
 }
 
 func TestReplay(t *testing.T) {
