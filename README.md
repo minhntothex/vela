@@ -7,7 +7,7 @@
 
 Want Claude Code to write a plan, Codex to implement it, your test suite to check the result, and Claude Code to review it? Define those steps once. Vela passes each result to the next step, stops when a command fails, and asks you before it continues.
 
-> **Status:** v1.0.x runs on macOS 14 or later. It is not signed with a Developer ID, and Windows is deferred. See the [changelog](CHANGELOG.md) for known limits, the [roadmap](backlogs/roadmap.md) for what comes next, and the [step list](docs/steps.md) for the evidence.
+> **Status:** v1.1.x runs on macOS 14 or later. It is not signed with a Developer ID, and Windows is deferred. See the [changelog](CHANGELOG.md) for known limits, the [roadmap](backlogs/roadmap.md) for what comes next, and the [step list](docs/steps.md) for the evidence.
 
 ## Features
 

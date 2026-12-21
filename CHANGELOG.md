@@ -2,6 +2,15 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.1.0 (2026-12-21)
+
+Easier authoring. The engine did not change.
+
+- An **Insert** menu in the step prompt lists the workflow inputs, outputs of earlier enabled steps and project context files, and inserts the template reference at the cursor. With a prompt file it copies the reference instead. It offers `.content` only, because desktop prompts cannot read artifact paths.
+- A **YAML** view in the workflow editor edits the saved definition. Saving creates a new version of the same workflow and still needs review. Comments and key order are not kept.
+- Profiles of one agent that resolve to the same executable share one Check CLI result.
+- Test runs from `frontend/` work again. They had passed only because of a cache.
+
 ## v1.0.1 (2026-12-21)
 
 Fixes from the v1.0.0 audit and live checks.
