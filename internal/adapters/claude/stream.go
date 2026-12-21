@@ -26,7 +26,7 @@ type frame struct {
 		Subtype   string
 		RequestID string `json:"request_id"`
 	}
-	Message struct{ Content json.RawMessage }
+	Message json.RawMessage
 	Event   struct {
 		Type  string
 		Delta struct{ Type, Text string }
@@ -46,6 +46,7 @@ type turn struct {
 	result           *executor.Result
 	invalid          bool
 	blocked          bool
+	denied           bool
 	acknowledged     bool
 	streamed         string
 	streamedOverflow bool
@@ -63,6 +64,16 @@ func (t *turn) consume(line []byte) bool {
 	}
 	var f frame
 	if len(line) > MaxLineBytes || !utf8.Valid(line) || json.Unmarshal(line, &f) != nil || f.Type == "" {
+		return t.reject()
+	}
+	denial := f.Type == "system" && f.Subtype == "permission_denied"
+	var message struct{ Content json.RawMessage }
+	if denial {
+		var text string
+		if json.Unmarshal(f.Message, &text) != nil || strings.TrimSpace(text) == "" {
+			return t.reject()
+		}
+	} else if len(f.Message) > 0 && json.Unmarshal(f.Message, &message) != nil {
 		return t.reject()
 	}
 	if f.Type == "system" && f.Subtype == "init" {
@@ -83,12 +94,17 @@ func (t *turn) consume(line []byte) bool {
 	}
 	if t.result != nil {
 		// A permission request on this turn contradicts its final result.
-		if f.Type == "result" || (f.Type == "control_request" && f.Request.Subtype == "can_use_tool") {
+		if denial || f.Type == "result" || (f.Type == "control_request" && f.Request.Subtype == "can_use_tool") {
 			return t.reject()
 		}
 		return false
 	}
 	switch f.Type {
+	case "system":
+		if denial && !t.denied {
+			t.denied = true
+			t.send(executor.Event{Kind: executor.Diagnostic, Text: permissionDenied})
+		}
 	case "control_request":
 		if f.Request.Subtype != "can_use_tool" {
 			return t.reject()
@@ -106,7 +122,7 @@ func (t *turn) consume(line []byte) bool {
 		}
 	case "assistant":
 		var content []struct{ Type, Text string }
-		if f.SessionID == "" || json.Unmarshal(f.Message.Content, &content) != nil {
+		if f.SessionID == "" || json.Unmarshal(message.Content, &content) != nil {
 			return t.reject()
 		}
 		for _, block := range content {
@@ -159,8 +175,12 @@ func (t *turn) consume(line []byte) bool {
 	return !t.blocked
 }
 
+const permissionDenied = "Claude Code tool permission denied"
+
 func (t *turn) decodeResult(f frame) executor.Result {
 	switch {
+	case t.denied:
+		return executor.Result{Status: executor.Failed, Reason: permissionDenied}
 	case len(f.Denials) != 0 || t.blocked:
 		const reason = "Claude Code tool permission denied or unanswered"
 		t.send(executor.Event{Kind: executor.Diagnostic, Text: reason})

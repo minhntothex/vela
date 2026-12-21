@@ -34,3 +34,5 @@ Read-only disables Claude Code tools and selects the Codex read-only sandbox. Wi
 The sample uses a read-only `git diff --stat` command after approval so a first trial has no remote side effects. The implementation step can still modify local files. A failed test stops the run. A rejected gate prevents the final command. To fix a failure, start a linked rerun from implementation and review fresh evidence.
 
 The default failure policy is stop. `max_attempts` includes the first attempt. Automatic retries require a verified repeatable operation. See [execution rules](technical.md) for manual retries and recovery.
+
+Codex runs with your own Codex configuration. If it lists MCP servers, a Codex step can call them. They are outside the sandbox and Vela cannot confirm where they connect. Remove servers you do not want a workflow to reach from your Codex configuration before running.

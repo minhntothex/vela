@@ -71,6 +71,21 @@ func TestStreamDeltasFollowedByFullAssistantBlockDeduplicates(t *testing.T) {
 	}
 }
 
+// Redacted Claude 2.1.353 frame shape recorded in M7.10, section 4.
+const denied = `{"type":"system","subtype":"permission_denied","session_id":"s","message":"[redacted outside target]"}`
+
+func TestSystemPermissionDenied(t *testing.T) {
+	events, err := record(t, t.Context(), play(new(int), nil, initLine, denied, final))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := terminal(t, events, 0, executor.Failed)
+	if got.Reason != "Claude Code tool permission denied" || got.FinalResponse != "" ||
+		len(events) != 4 || events[1].Kind != executor.Diagnostic || events[1].Text != got.Reason {
+		t.Fatalf("unexpected denial events: %+v", events)
+	}
+}
+
 func TestPermissionAfterResult(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -78,6 +93,8 @@ func TestPermissionAfterResult(t *testing.T) {
 		reject bool
 	}{
 		{"sessionless request", request, true},
+		{"late denial", denied, true},
+		{"unrelated denial", strings.Replace(denied, `"s"`, `"old"`, 1), false},
 		{"matching session request", strings.Replace(request, "{", `{"session_id":"s",`, 1), true},
 		{"unrelated session request", strings.Replace(request, "{", `{"session_id":"old",`, 1), false},
 		{"trailing metadata", `{"type":"rate_limit_event","session_id":"s"}`, false},
@@ -113,18 +130,22 @@ func TestPermissionAfterResult(t *testing.T) {
 
 func TestUnresolvedStreams(t *testing.T) {
 	for name, transport := range map[string]fakeTransport{
-		"partial only":    play(new(int), nil, initLine, partial),
-		"missing init":    play(new(int), nil, final),
-		"wrong session":   play(new(int), nil, initLine, strings.ReplaceAll(final, `"s"`, `"old"`)),
-		"bad JSON":        play(new(int), nil, initLine, secret, final),
-		"oversize":        play(new(int), nil, initLine, strings.Repeat(" ", MaxLineBytes)+partial, final),
-		"no error flag":   play(new(int), nil, initLine, strings.Replace(final, `"is_error":false,`, "", 1)),
-		"missing session": play(new(int), nil, initLine, strings.Replace(final, `"session_id":"s",`, "", 1)),
-		"duplicate":       play(new(int), nil, initLine, final, final),
-		"conflict":        play(new(int), nil, initLine, final, failure),
-		"malformed tail":  play(new(int), nil, initLine, final, "{"),
-		"lost exit":       play(nil, nil, initLine, final),
-		"cleanup failure": play(new(int), errors.New(secret), initLine, final),
+		"partial only":          play(new(int), nil, initLine, partial),
+		"denial without result": play(new(int), nil, initLine, denied),
+		"malformed denial":      play(new(int), nil, initLine, `{"type":"system","subtype":"permission_denied","message":{}}`, final),
+		"other string message":  play(new(int), nil, initLine, strings.Replace(denied, "permission_denied", "other", 1), final),
+		"assistant string":      play(new(int), nil, initLine, strings.Replace(denied, "system", "assistant", 1), final),
+		"missing init":          play(new(int), nil, final),
+		"wrong session":         play(new(int), nil, initLine, strings.ReplaceAll(final, `"s"`, `"old"`)),
+		"bad JSON":              play(new(int), nil, initLine, secret, final),
+		"oversize":              play(new(int), nil, initLine, strings.Repeat(" ", MaxLineBytes)+partial, final),
+		"no error flag":         play(new(int), nil, initLine, strings.Replace(final, `"is_error":false,`, "", 1)),
+		"missing session":       play(new(int), nil, initLine, strings.Replace(final, `"session_id":"s",`, "", 1)),
+		"duplicate":             play(new(int), nil, initLine, final, final),
+		"conflict":              play(new(int), nil, initLine, final, failure),
+		"malformed tail":        play(new(int), nil, initLine, final, "{"),
+		"lost exit":             play(nil, nil, initLine, final),
+		"cleanup failure":       play(new(int), errors.New(secret), initLine, final),
 	} {
 		t.Run(name, func(t *testing.T) {
 			events, err := record(t, t.Context(), transport)
