@@ -2,7 +2,7 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
-## v1.0.0 (unreleased)
+## v1.0.0 (2026-12-21)
 
 First release for macOS 14 and later. The [disk image](docs/macos.md) includes
 Vela.app and an Applications shortcut. Vela uses the Mochi icon in Finder and
