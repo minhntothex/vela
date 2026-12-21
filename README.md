@@ -7,7 +7,7 @@
 
 Want Claude Code to write a plan, Codex to implement it, your test suite to check the result, and Claude Code to review it? Define those steps once. Vela passes each result to the next step, stops when a command fails, and asks you before it continues.
 
-> **Status:** V1 is in development. The desktop app builds and runs on macOS. Windows is in scope but not yet validated. Execution monitoring, run history, and notifications are not built yet. See the [plan](docs/plan.md) and [step list](docs/steps.md).
+> **Status:** v1.0.0 runs on macOS 14 or later. It is not signed with a Developer ID, and Windows is deferred. See the [changelog](CHANGELOG.md) for known limits, the [roadmap](backlogs/roadmap.md) for what comes next, and the [step list](docs/steps.md) for the evidence.
 
 ## Features
 
@@ -15,7 +15,7 @@ Want Claude Code to write a plan, Codex to implement it, your test suite to chec
 - **Command steps.** Run any executable, such as your tests. A nonzero exit stops the workflow.
 - **Approval steps.** Review the evidence, then approve or reject the next action. Rejecting prevents the protected action.
 - **Exact handoff.** Each step receives the saved output of the steps before it. You can inspect what the next step will get.
-- **Local workspaces.** Add a project folder, set its context files and environment references, and reuse workflows across projects. Removing a project never touches your source files.
+- **Local workspaces.** Add a project folder, set its context files, and reuse workflows across projects. Removing a project never touches your source files.
 - **Workflow editor.** Reorder steps, validate references as you edit, and import or export workflows as YAML.
 
 Vela does not bundle the agents. Install Claude Code and Codex yourself and sign in to each. Local storage does not make model execution offline.

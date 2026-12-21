@@ -34,7 +34,7 @@ These decisions use the observed macOS builds. They establish a starting point f
 
 **Codex 0.177.3.** The [Codex probe](../spikes/codex/README.md) observed out-of-order start replies. Track each outgoing request by ID, including integer zero. Bind its returned turn ID to the expected thread and local attempt. Retain early notifications within a bounded buffer until correlation is possible. Treat an overflow or lost connection before completion as unresolved. A command approval request is a separate inbound request and needs its own correlation.
 
-**Claude Code 2.1.346.** The [Claude probe](../spikes/claude/README.md) observed a successful exit with a denied Write. Require exactly one successful terminal result and a clean process exit. Surface denials and validate required effects independently. An unanswered permission request cannot authorize a write. Host approval remains unverified.
+**Claude Code 2.1.346.** The [Claude probe](../spikes/claude/README.md) observed a successful exit with a denied Write. Require exactly one successful terminal result and a clean process exit. Surface denials and validate required effects independently. An unanswered permission request cannot authorize a write. Host approval was exercised live on 2.1.353 for a workspace-write profile: Allow wrote the file and Deny left it unchanged ([M7.10](evidence/m7.10-write-path.md)).
 
 | Observation | Required engine behavior |
 |---|---|

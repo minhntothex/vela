@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Example workflow](workflow.md) · [Backlog](../backlogs/README.md)
 
-Vela helps a solo developer run a repeatable coding workflow in a local workspace. The developer chooses the agent for each step and can inspect the exact output that the next step will receive. Vela runs on macOS and Windows. The user installs and authenticates the agent CLIs. Local storage does not imply offline model execution.
+Vela helps a solo developer run a repeatable coding workflow in a local workspace. The developer chooses the agent for each step and can inspect the exact output that the next step will receive. v1.0.0 runs on macOS only; Windows is deferred. The user installs and authenticates the agent CLIs. Local storage does not imply offline model execution.
 
 ## A typical run
 
@@ -19,11 +19,11 @@ The example assigns roles for illustration. Either supported agent can run any a
 | Screen | V1 behavior |
 |---|---|
 | Overview | Show active runs, pending decisions, recent failures, recent projects, and quick run actions. |
-| Projects | Add, edit, remove, and switch workspaces. Use a native folder picker. Show the current Git branch when available. Set context files, working directory, environment references, and default profile. Removing a project leaves its source files intact. |
+| Projects | Add, edit, remove, and switch workspaces. Use a native folder picker. Show the current Git branch when available. Set context files, working directory, and default profile. Environment references can be stored but a run that uses them is refused in v1.0.x. Removing a project leaves its source files intact. |
 | Workflows | Create, edit, duplicate, delete, validate, import, export, and reuse workflows across projects. Show recent runs for each workflow. |
 | Executions | Filter and search paginated history by project, workflow, status, and time. Open the live monitor or revisit an earlier attempt and its saved inputs, outputs, logs, artifacts, and decisions. |
 | Agents | Detect Codex and Claude Code, override executable paths, inspect versions, test connectivity, and create named profiles. Show authentication as unknown when it cannot be verified. |
-| Settings | Configure appearance, shortcuts, notifications, data location, default workspace and shell, timeouts, concurrency, retry defaults, permissions, trust, retention, storage usage, and confirmed cleanup. |
+| Settings | Configure appearance, default workspace, timeouts, concurrency, retention, storage usage, and confirmed cleanup. Shortcuts, notification settings, data location, retry defaults and trust settings are not configurable in v1.0.x. |
 
 ## Workflow editor
 

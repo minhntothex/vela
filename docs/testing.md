@@ -21,7 +21,7 @@ These are test specifications and proposed budgets. No runtime benchmarks or acc
 | UI reconnect | Reload between reading a snapshot and receiving a live event. | Replay missed events once, preserve ordering, and agree with persisted state. |
 | Privacy | Use synthetic secret markers in output, prompts, diagnostics, and environment values. | Markers are absent from stored logs, previews, snapshots, and exports. |
 | Retention | Request cleanup while a run references an older artifact. | Show the effect before confirmation and preserve required data. |
-| Native integration | Launch installed builds from Finder and the Windows Start menu using paths with spaces and Unicode. | Both agents are discoverable or configurable. Dialogs, notifications, log viewing, and cancellation work. |
+| Native integration | Launch installed builds from Finder (and the Windows Start menu once Windows is verified) using paths with spaces and Unicode. | Both agents are discoverable or configurable. Dialogs, notifications, log viewing, and cancellation work. |
 
 ## Test layers
 
