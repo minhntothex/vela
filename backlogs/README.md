@@ -8,6 +8,7 @@ These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them t
 |---|---|
 | [AGY adapter](agy-adapter.md) | Antigravity (`agy`) agent adapter |
 | [OpenCode adapter](opencode-adapter.md) | OpenCode agent adapter |
+| [Insert variable menu](insert-variable-menu.md) | Prompt editor menu that inserts valid template references |
 | [Dependency graphs](dependency-graphs.md) | Dependency graphs, conditions, parallel steps, and transforms |
 | [Bounded loops](bounded-loops.md) | Bounded review and fix loops, reusable sub-workflows |
 | [Workflow canvas](workflow-canvas.md) | Visual workflow canvas, YAML editing mode, undo and redo |

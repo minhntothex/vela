@@ -18,6 +18,7 @@ The backlog holds work that V1 does not include. The groups below show how the i
 ## Editing and desktop experience
 
 - [Workflow canvas](workflow-canvas.md): visual and YAML editing over one validated definition.
+- [Insert variable menu](insert-variable-menu.md): insert valid template references from the prompt editor.
 - [Interactive terminal](interactive-terminal.md): a live terminal beyond V1 logs.
 - [UI redesign](ui-redesign.md): the approved new look, built on GPUI.
 - [GPUI native UI](gpui-native-ui.md): replace the WebView frontend.

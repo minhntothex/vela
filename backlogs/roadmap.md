@@ -22,6 +22,7 @@ The V1 scope in the [product document](../docs/product.md). Progress is tracked 
 Not assigned to a version.
 
 - [OpenCode adapter](opencode-adapter.md)
+- [Insert variable menu](insert-variable-menu.md)
 - [Bounded loops](bounded-loops.md)
 - [Cloud sync](cloud-sync.md)
 - [Dependency graphs](dependency-graphs.md)
