@@ -117,12 +117,13 @@ func (l *Local) ProjectBranch(ctx context.Context, id string) string {
 }
 
 type Detection struct {
-	Path           string `json:"path"`
-	Version        string `json:"version"`
-	Authentication string `json:"authentication"`
-	Interrupt      string `json:"interrupt"`
-	Permissions    string `json:"permissions"`
-	Questions      string `json:"questions"`
+	ProfileIDs     []string `json:"profileIds"`
+	Path           string   `json:"path"`
+	Version        string   `json:"version"`
+	Authentication string   `json:"authentication"`
+	Interrupt      string   `json:"interrupt"`
+	Permissions    string   `json:"permissions"`
+	Questions      string   `json:"questions"`
 }
 
 func availability(value executor.Availability) string {
@@ -137,6 +138,22 @@ func availability(value executor.Availability) string {
 }
 
 var release = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+
+func (l *Local) profilePath(p storage.Profile) (string, error) {
+	name := p.Executable
+	if name == "" {
+		name = p.Agent
+	}
+	path, err := process.Resolve(name)
+	if err != nil {
+		return "", errPath
+	}
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil || !l.m.public(path) || strings.ContainsAny(path, "\r\n") {
+		return "", errPath
+	}
+	return path, nil
+}
 
 // DetectProfile accepts only a saved identity. Pin the resolved executable
 // shown in the native confirmation and use only adapter discovery arguments.
@@ -155,17 +172,9 @@ func (l *Local) DetectProfile(ctx context.Context, id string) (Detection, error)
 	if p.Agent != "claude" && p.Agent != "codex" {
 		return Detection{}, errInvalid
 	}
-	name := p.Executable
-	if name == "" {
-		name = p.Agent
-	}
-	path, err := process.Resolve(name)
+	path, err := l.profilePath(p)
 	if err != nil {
-		return Detection{}, errPath
-	}
-	path, err = filepath.EvalSymlinks(path)
-	if err != nil || !l.m.public(path) || strings.ContainsAny(path, "\r\n") {
-		return Detection{}, errPath
+		return Detection{}, err
 	}
 	before, err := os.Stat(path)
 	if err != nil || !before.Mode().IsRegular() {
@@ -202,5 +211,14 @@ func (l *Local) DetectProfile(ctx context.Context, id string) (Detection, error)
 	if !release.MatchString(version) {
 		version = "Unknown"
 	}
-	return result(l.m, Detection{Path: path, Version: version, Authentication: availability(caps.Authentication), Interrupt: availability(caps.Interrupt), Permissions: availability(caps.Permissions), Questions: availability(caps.Questions)}, nil)
+	ids := []string{p.ID}
+	for _, other := range profiles {
+		if other.ID == p.ID || other.Agent != p.Agent {
+			continue
+		}
+		if resolved, err := l.profilePath(other); err == nil && resolved == path {
+			ids = append(ids, other.ID)
+		}
+	}
+	return result(l.m, Detection{ProfileIDs: ids, Path: path, Version: version, Authentication: availability(caps.Authentication), Interrupt: availability(caps.Interrupt), Permissions: availability(caps.Permissions), Questions: availability(caps.Questions)}, nil)
 }

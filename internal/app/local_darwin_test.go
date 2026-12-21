@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,6 +24,17 @@ func TestLocalDetection(t *testing.T) {
 	// verification does not consume process.Probe's 5s timeout under load.
 	check(t, exec.CommandContext(ctx, binary, "--version").Run())
 	m := open(t, filepath.Join(dir, "db"))
+	alias := filepath.Join(dir, "alias")
+	check(t, os.Symlink(binary, alias))
+	save := func(name, agent, path string) string {
+		p, err := m.SaveProfile(ctx, storage.Profile{Name: name, Agent: agent, Executable: path})
+		check(t, err)
+		return p.ID
+	}
+	explicit := save("Explicit", "codex", binary)
+	linked := save("Linked", "codex", alias)
+	save("Different", "codex", "/usr/bin/true")
+	save("Missing", "codex", filepath.Join(dir, "missing"))
 	for _, agent := range []string{"codex", "claude"} {
 		t.Run(agent, func(t *testing.T) {
 			t.Setenv("VELA_FIXTURE_MODE", agent+"-success")
@@ -53,6 +65,13 @@ func TestLocalDetection(t *testing.T) {
 			approved = true
 			d, err := l.DetectProfile(ctx, p.ID)
 			check(t, err)
+			want := []string{p.ID}
+			if agent == "codex" {
+				want = append(want, explicit, linked)
+			}
+			if !slices.Equal(d.ProfileIDs, want) {
+				t.Fatalf("wrong profiles for %s: got %v, want %v", agent, d.ProfileIDs, want)
+			}
 			if d.Interrupt != "Available" || d.Questions != "Unknown" {
 				t.Fatal(d)
 			}

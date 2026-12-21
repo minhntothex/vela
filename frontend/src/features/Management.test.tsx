@@ -29,7 +29,7 @@ beforeEach(() => {
       case 'RemoveProject': projects = []; active = ''; return
       case 'ListProfiles': return profiles
       case 'SaveProfile': profiles = [{ ...value as Profile, id: 'c1' }]; return profiles[0]
-      case 'DetectProfile': return { path: '/demo/codex', version: '0.177.3', interrupt: 'Available',
+      case 'DetectProfile': return { profileIds: [value], path: '/demo/codex', version: '0.177.3', interrupt: 'Available',
         authentication: 'Unknown', questions: 'Unknown', permissions: 'Unavailable' }
       case 'Settings': return settings
       case 'SaveSettings': settings = value as Preferences; return
@@ -132,6 +132,38 @@ test('switching agents resets model and effort and offers max only for Claude', 
   await click('Save profile')
   await screen.findByText('Planner')
   expect(profiles[0]).toMatchObject({ agent: 'claude', model: 'sonnet', effort: 'max', permission: 'workspace-write' })
+})
+
+test('one Check CLI updates matching profiles and a failed recheck clears only that group', async () => {
+  const base = { agent: 'codex', executable: '', model: '', effort: '', permission: 'read-only', environmentRefs: [] }
+  profiles = [
+    { ...base, id: 'a', name: 'Default' },
+    { ...base, id: 'b', name: 'Explicit', executable: '/demo/codex', model: 'synthetic' },
+    { ...base, id: 'c', name: 'Separate', executable: '/demo/other' },
+    { ...base, id: 'd', name: 'Different agent', agent: 'claude', executable: '/demo/codex' },
+  ]
+  await start('Agents')
+  const buttons = await screen.findAllByRole('button', { name: 'Check CLI' })
+  const shared = { profileIds: ['a', 'b'], path: '/demo/codex', version: '1.0.0', authentication: 'Available' }
+  invoke.mockResolvedValueOnce(shared)
+  fireEvent.click(buttons[0])
+  expect(await screen.findAllByText('1.0.0')).toHaveLength(2)
+  expect(screen.getAllByText(/Check shared/)).toHaveLength(2)
+  expect(screen.getAllByText(/Capabilities unknown/)).toHaveLength(2)
+  expect(invoke.mock.calls.filter(([method]) => method.endsWith('.DetectProfile'))).toHaveLength(1)
+  invoke.mockResolvedValueOnce({ ...shared, profileIds: ['c'], path: '/demo/other', version: '2.0.0' })
+  fireEvent.click(buttons[2])
+  await screen.findByText('2.0.0')
+  invoke.mockResolvedValueOnce({ ...shared, version: '1.1.0' })
+  fireEvent.click(buttons[1])
+  expect(await screen.findAllByText('1.1.0')).toHaveLength(2)
+  expect(screen.queryByText('1.0.0')).toBeNull()
+  invoke.mockRejectedValueOnce(new Error('cancelled'))
+  fireEvent.click(buttons[0])
+  await screen.findByText(/Check cancelled/)
+  expect(screen.queryByText('1.1.0')).toBeNull()
+  expect(screen.queryByText(/Check shared/)).toBeNull()
+  screen.getByText('2.0.0')
 })
 
 test('checks only a saved profile on an explicit action and displays unknown capabilities', async () => {

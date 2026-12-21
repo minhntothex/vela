@@ -84,6 +84,7 @@ export interface ControlPreviewRequest {
 }
 
 export interface Detection {
+    "profileIds": string[] | null;
     "path": string;
     "version": string;
     "authentication": string;
