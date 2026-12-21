@@ -8,6 +8,10 @@ The backlog holds work that V1 does not include. The groups below show how the i
 
 - [AGY adapter](agy-adapter.md) and [OpenCode adapter](opencode-adapter.md): more CLIs behind the same adapter contract.
 - [Multi-agent review](multi-agent-review.md): agents that talk to each other and agree on a result.
+- [Agent capability profiles](agent-capability-profiles.md): what each profile's agent may do, from read-only up to editing and running commands.
+- [Session continuity](session-continuity.md): a later step continues an earlier session.
+- [Agent questions](agent-questions.md): answer an agent's question mid-step.
+- [Team workflow parity](team-workflow-parity.md): which of the items above and below a multi-role team chain needs.
 
 ## Workflow model
 
@@ -37,6 +41,7 @@ The backlog holds work that V1 does not include. The groups below show how the i
 
 ## Likely dependencies
 
+- Team workflow parity needs agent capability profiles first.
 - Scheduling and remote execution both need the standalone runner.
 - Bounded loops and multi-agent review build on dependency graphs.
 - Git and PR integrations build on the V1 workspace ownership checks.

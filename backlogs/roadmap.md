@@ -23,6 +23,10 @@ Not assigned to a version.
 
 - [OpenCode adapter](opencode-adapter.md)
 - [Insert variable menu](insert-variable-menu.md)
+- [Team workflow parity](team-workflow-parity.md)
+- [Agent capability profiles](agent-capability-profiles.md)
+- [Session continuity](session-continuity.md)
+- [Agent questions](agent-questions.md)
 - [Bounded loops](bounded-loops.md)
 - [Cloud sync](cloud-sync.md)
 - [Dependency graphs](dependency-graphs.md)

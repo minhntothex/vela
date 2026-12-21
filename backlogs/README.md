@@ -8,6 +8,10 @@ These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them t
 |---|---|
 | [AGY adapter](agy-adapter.md) | Antigravity (`agy`) agent adapter |
 | [OpenCode adapter](opencode-adapter.md) | OpenCode agent adapter |
+| [Team workflow parity](team-workflow-parity.md) | Map from a multi-role team chain to the items that make it runnable |
+| [Agent capability profiles](agent-capability-profiles.md) | Per-profile permission levels, skills, project instructions, MCP and shell access |
+| [Session continuity](session-continuity.md) | Resume an earlier agent session in a later step |
+| [Agent questions](agent-questions.md) | Let an agent ask the user a question mid-step |
 | [Insert variable menu](insert-variable-menu.md) | Prompt editor menu that inserts valid template references |
 | [Dependency graphs](dependency-graphs.md) | Dependency graphs, conditions, parallel steps, and transforms |
 | [Bounded loops](bounded-loops.md) | Bounded review and fix loops, reusable sub-workflows |
