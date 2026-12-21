@@ -16,6 +16,7 @@ import (
 	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/events"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/redact"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 	"github.com/minhntothex/vela/internal/workspace"
@@ -29,10 +30,11 @@ var (
 )
 
 type livePermissionEntry struct {
-	runID   string
-	session *engine.RuntimePermissions
-	req     engine.PermissionRequest
-	deliver func(allow bool) error
+	description string
+	runID       string
+	session     *engine.RuntimePermissions
+	req         engine.PermissionRequest
+	deliver     func(allow bool) error
 }
 
 // ControlPreviewRequest asks which steps an execution control would run or invalidate.
@@ -101,7 +103,7 @@ type PermissionResponseRequest struct {
 
 // RegisterLivePermission attaches an interactive runtime permission responder for a live session.
 // Call the returned unregister function when the request closes or the adapter disconnects.
-func RegisterLivePermission(r *Runs, session *engine.RuntimePermissions, req engine.PermissionRequest, deliver func(allow bool) error) func() {
+func RegisterLivePermission(r *Runs, session *engine.RuntimePermissions, req engine.PermissionRequest, description string, deliver func(allow bool) error) func() {
 	if r == nil || session == nil || req.ID == "" {
 		return func() {}
 	}
@@ -110,10 +112,11 @@ func RegisterLivePermission(r *Runs, session *engine.RuntimePermissions, req eng
 		r.livePermissions = make(map[string]*livePermissionEntry)
 	}
 	r.livePermissions[req.ID] = &livePermissionEntry{
-		runID:   req.Key.RunID,
-		session: session,
-		req:     req,
-		deliver: deliver,
+		description: description,
+		runID:       req.Key.RunID,
+		session:     session,
+		req:         req,
+		deliver:     deliver,
 	}
 	r.mu.Unlock()
 	return func() {
@@ -1097,6 +1100,29 @@ func (r *Runs) DecideApproval(ctx context.Context, req ApprovalDecisionRequest) 
 	)
 }
 
+func (r *Runs) askClaude(ctx context.Context, key executor.AttemptKey, id, description string) bool {
+	session := engine.NewRuntimePermissions(ctx, r.m.db, key, "claude")
+	until := time.Now().Add(5 * time.Minute)
+	req, err := session.Open(id, until)
+	if err != nil {
+		return false
+	}
+	answer := make(chan bool, 1)
+	unregister := RegisterLivePermission(r, session, req, description, func(allow bool) error {
+		answer <- allow
+		return nil
+	})
+	defer unregister()
+	select {
+	case allow := <-answer:
+		return allow
+	case <-ctx.Done():
+	case <-time.After(time.Until(until)):
+	}
+	_ = session.Close(req)
+	return false
+}
+
 // PermissionInteractions reports pending runtime tool permission requests and whether interactive replies are supported.
 func (r *Runs) PermissionInteractions(ctx context.Context, runID string) ([]PermissionInteraction, error) {
 	runID = strings.TrimSpace(runID)
@@ -1122,7 +1148,9 @@ func (r *Runs) PermissionInteractions(ctx context.Context, runID string) ([]Perm
 			ExpiresMS:   p.ExpiresMS,
 			Interactive: interactive,
 		}
-		if !interactive {
+		if interactive {
+			item.Reason = redact.Text(entry.description, r.m.secrets...)
+		} else {
 			item.Reason = "Interactive tool permission responses are not supported by this adapter session."
 		}
 		out = append(out, item)

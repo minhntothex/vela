@@ -105,9 +105,10 @@ test('switching agents resets model and effort and offers max only for Claude', 
   expect((screen.getByLabelText('Effort') as HTMLSelectElement).value).toBe('')
   change('Model', 'sonnet')
   change('Effort', 'max')
+  change('Permission', 'workspace-write')
   await click('Save profile')
   await screen.findByText('Planner')
-  expect(profiles[0]).toMatchObject({ agent: 'claude', model: 'sonnet', effort: 'max' })
+  expect(profiles[0]).toMatchObject({ agent: 'claude', model: 'sonnet', effort: 'max', permission: 'workspace-write' })
 })
 
 test('checks only a saved profile on an explicit action and displays unknown capabilities', async () => {

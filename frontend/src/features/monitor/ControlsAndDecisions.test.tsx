@@ -434,6 +434,7 @@ test('distinguishes workflow approvals from agent tool permissions and gates int
   first.unmount()
 
   // When adapter supports interactive replies, Allow/Deny buttons appear and submit RespondPermission.
+  execApi.GetRunSnapshot.mockResolvedValue({ ...detail, pendingPermissions: [] })
   runsApi.PermissionInteractions.mockResolvedValueOnce([{
     id: 'perm-1',
     stepId: 'plan',
@@ -442,11 +443,13 @@ test('distinguishes workflow approvals from agent tool permissions and gates int
     requestId: 'req-42',
     expiresMs: Date.now() + 60_000,
     interactive: true,
+    reason: 'Edit demo.txt',
   } satisfies PermissionInteraction])
   runsApi.RespondPermission.mockResolvedValue(undefined)
 
   render(<LiveMonitor runId="run-perm" onBack={vi.fn()} />)
   const interactivePanel = await screen.findByRole('region', { name: 'Agent tool requests' })
+  within(interactivePanel).getByText('Edit demo.txt')
   fireEvent.click(within(interactivePanel).getByRole('button', { name: 'Allow tool' }))
 
   await waitFor(() => {

@@ -11,6 +11,10 @@ type BatchHandler = (ev: { name: string; data: unknown }) => void
 
 const listeners = new Map<string, Set<BatchHandler>>()
 
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => ({
+  PermissionInteractions: async () => [],
+}))
+
 vi.mock('@wailsio/runtime', () => ({
   Events: {
     On: vi.fn((name: string, cb: BatchHandler) => {

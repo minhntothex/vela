@@ -59,6 +59,7 @@ func TestLeaseAliasesAndCleanup(t *testing.T) {
 	}
 	a := take(root, "first", agent, safe)
 	b := take(alias, "second", agent, safe)
+	busy(root, agent, map[string]bool{"a": false})
 	if stale.Release(true) != ErrReleased {
 		t.Fatal("stale release succeeded")
 	}

@@ -34,9 +34,11 @@ func (t *ProcessTransport) Probe(ctx context.Context, args ...string) (string, [
 
 func (t *ProcessTransport) Run(ctx context.Context, req Request, stdout func([]byte) bool) (code *int, stderr process.StderrSummary, runErr error) {
 	args := req.Args
-	if t.NoTools {
-		args = append(append([]string(nil), args...), "--tools", "")
+	tools := ""
+	if !t.NoTools && req.Reply != nil {
+		tools = "Read,Edit,Write,Glob,Grep"
 	}
+	args = append(append([]string(nil), args...), "--tools", tools)
 	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	pipe, err := process.OpenStdio(startup, t.path, req.Workspace, MaxLineBytes, args...)
@@ -81,6 +83,12 @@ func (t *ProcessTransport) Run(ctx context.Context, req Request, stdout func([]b
 		if !stdout(line) && inputOpen {
 			inputOpen = false
 			pipe.EndInput()
+		} else if inputOpen && !stopping && req.Reply != nil {
+			if reply := req.Reply(); reply != nil {
+				if err := pipe.Send(ctx, reply); err != nil {
+					return nil, stderr, err
+				}
+			}
 		}
 	}
 }

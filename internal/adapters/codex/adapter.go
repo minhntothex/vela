@@ -46,9 +46,10 @@ type Session interface {
 }
 
 type Adapter struct {
-	Transport Transport
-	Model     string
-	Effort    string
+	WorkspaceWrite bool
+	Transport      Transport
+	Model          string
+	Effort         string
 }
 
 var _ executor.Adapter = Adapter{}
@@ -144,11 +145,17 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		event.Key = key
 		emit(event)
 	}}
-	if err := s.initialize(startup, attempt.Workspace, info, a.Model); err != nil {
+	if err := s.initialize(startup, attempt.Workspace, info, a.Model, a.WorkspaceWrite); err != nil {
 		return err
 	}
 	prompt := map[string]any{"type": "text", "text": attempt.Prompt, "text_elements": []any{}}
 	params := map[string]any{"threadId": s.thread, "input": []any{prompt}}
+	if a.WorkspaceWrite {
+		params["sandboxPolicy"] = map[string]any{
+			"type": "workspaceWrite", "networkAccess": false, "writableRoots": []string{},
+			"excludeTmpdirEnvVar": true, "excludeSlashTmp": true,
+		}
+	}
 	if a.Effort != "" {
 		params["effort"] = a.Effort
 	}

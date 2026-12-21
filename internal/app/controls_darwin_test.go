@@ -21,6 +21,101 @@ import (
 	"github.com/minhntothex/vela/internal/workspace"
 )
 
+func TestWorkspaceWritePreviewAndClaudePermission(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	r, execs, req := executionFixture(t, `version: 1
+name: Permissions
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: implement
+    type: agent
+    agent: claude
+    profile: Writer
+    prompt: "{{ inputs.task }}"
+`, events.HubConfig{})
+	bin := filepath.Join(t.TempDir(), "claude")
+	check(t, os.WriteFile(bin, []byte(`#!/bin/sh
+set -eu
+read -r input
+case "$*" in
+  *"--safe-mode --restricted --strict-mcp-config --disable-slash-commands --no-session-persistence"*"--permission-mode manual --permission-prompts host --permission-prompt-tool stdio"*) ;;
+  *) exit 5;;
+esac
+echo '{"type":"system","subtype":"init","session_id":"s"}'
+case "$*" in
+  *"--tools Read,Edit,Write,Glob,Grep") ;;
+  *"--tools ")
+    echo '{"type":"control_request","request_id":"blocked","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"demo"}}}'
+    if read -r response; then exit 1; fi
+    echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"blocked"}'
+    exit 0;;
+  *) exit 2;;
+esac
+echo '{"type":"control_request","request_id":"unsafe","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":".git/config"}}}'
+read -r reply
+case "$reply" in *'"behavior":"deny"'*) ;; *) exit 6;; esac
+for id in deny allow; do
+  echo '{"type":"control_request","request_id":"'"$id"'","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"demo","content":"sample"}}}'
+  read -r reply
+  case "$reply" in *'"behavior":"'"$id"'"'*) ;; *) exit 3;; esac
+  case "$reply" in *'"request_id":"'"$id"'"'*) ;; *) exit 4;; esac
+done
+echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"done"}'
+`), 0700))
+	profile, err := r.m.SaveProfile(ctx, storage.Profile{Name: "Writer", Agent: "claude", Executable: bin})
+	check(t, err)
+	start := func(policy string) RunResult {
+		t.Helper()
+		review, err := r.m.ReviewWorkflow(ctx, req.ProjectID, req.WorkflowID)
+		check(t, err)
+		req.Digest = review.Digest
+		check(t, r.m.ConfirmWorkflow(ctx, req.ProjectID, req.WorkflowID, req.VersionID, req.Digest))
+		p, err := r.PreviewRun(ctx, req)
+		check(t, err)
+		if !strings.Contains(p.Steps[0].Policy, policy) {
+			t.Fatal(p.Steps[0].Policy)
+		}
+		run, err := r.StartRun(ctx, p.Token)
+		check(t, err)
+		return run
+	}
+	ro := start("read-only")
+	if waitRunSettled(t, ctx, r, execs, ro.ID).Status != storage.Failed {
+		t.Fatal("read-only write accepted")
+	}
+	profile.Permission = "workspace-write"
+	_, err = r.m.SaveProfile(ctx, profile)
+	check(t, err)
+	run := start("workspace-write")
+	for _, id := range []string{"deny", "allow"} {
+		for {
+			items, err := r.PermissionInteractions(ctx, run.ID)
+			check(t, err)
+			if len(items) == 1 && items[0].Interactive && items[0].RequestID == id {
+				snap, err := r.m.db.LoadRunSnapshot(ctx, run.ID)
+				check(t, err)
+				if l, err := workspace.Acquire(snap.Frozen.Workspace, "reader", snap.Version.Definition.Steps, map[string]bool{"implement": true}); !errors.Is(err, workspace.ErrBusy) {
+					if l != nil {
+						_ = l.Release(true)
+					}
+					t.Fatal("workspace write overlapped a reader")
+				}
+				if items[0].Reason != "Write demo" {
+					t.Fatal("missing target")
+				}
+				check(t, r.RespondPermission(ctx, PermissionResponseRequest{RunID: run.ID, PermissionID: items[0].ID, Allow: id == "allow"}))
+				break
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+	if waitRunSettled(t, ctx, r, execs, run.ID).Status != storage.Completed {
+		t.Fatal("permission replies failed")
+	}
+}
+
 func waitRunSettled(t *testing.T, ctx context.Context, r *Runs, execs *Executions, runID string) storage.RunDetail {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -372,7 +467,7 @@ steps:
 
 	// With live registration, adapter interactive capability is true and answer is delivered once.
 	delivered := false
-	unregister := RegisterLivePermission(r2, session, permReq, func(allow bool) error {
+	unregister := RegisterLivePermission(r2, session, permReq, "Edit sample.txt", func(allow bool) error {
 		delivered = allow
 		return nil
 	})

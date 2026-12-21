@@ -132,7 +132,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
       setPreview(next)
     } catch (err) {
       const reason = safeBackendReason(err)
-      setError(reason ?? 'Preview unavailable. Check the project, files, inputs and executable paths. Use read-only profiles without environment overrides. Reopen to review changes.')
+      setError(reason ?? 'Preview unavailable. Check the project, files, inputs and executable paths. Remove project and profile environment references. Reopen to review changes.')
     } finally { setBusy(false) }
   }
   async function start() {

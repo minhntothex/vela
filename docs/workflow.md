@@ -27,7 +27,9 @@ An output declares a source and an artifact filename. `final_response` captures 
 
 ## Running the example
 
-Use a disposable Go module with a test suite, Git, and both agents available. Review commands, project instructions, and CLI permission settings before starting. The plan and review should use read-only profiles when available. The implementation step needs workspace write access.
+Use a disposable Go module with a test suite, Git, and both agents available. Review commands, project instructions, and CLI permission settings before starting. Keep plan and review on the default read-only policy. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each step's policy in Run preview. Remove environment references from the project and profiles before running.
+
+Read-only disables Claude Code tools and selects the Codex read-only sandbox. With `workspace-write`, Codex can edit inside the sandbox without network access. Vela declines every Codex approval request. Claude Code gets only Read, Edit, Write, Glob and Grep. For Write and Edit, check the relative target in the monitor and choose Allow or Deny. Vela rejects paths outside the workspace, Git metadata, symbolic links and unresolved parents without prompting. Only Write can create a missing file. Write runs hold the workspace exclusively. Local commands retain their usual permissions.
 
 The sample uses a read-only `git diff --stat` command after approval so a first trial has no remote side effects. The implementation step can still modify local files. A failed test stops the run. A rejected gate prevents the final command. To fix a failure, start a linked rerun from implementation and review fresh evidence.
 

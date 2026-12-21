@@ -45,13 +45,14 @@ type RunPreview struct {
 }
 
 var (
-	errPolicy  = errors.New("check executable availability, profile and supported read-only settings")
+	errPolicy  = errors.New("check executable and profile settings, and remove environment references")
 	errPreview = errors.New("check required inputs, configured context, prompt files and output references")
 )
 
 type adapterKey struct{ agent, profile string }
 type launchPlan struct {
 	prepared
+	ask      claude.AskPermission
 	preview  RunPreview
 	adapters map[adapterKey]executor.Adapter
 	binaries map[string]os.FileInfo
@@ -87,7 +88,7 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	if s.Type == workflow.Agent {
 		var err error
 		profile, err = profileFor(s, l.review.Project, profiles)
-		if err != nil || profile.Permission != "read-only" || len(profile.EnvironmentRefs) > 0 {
+		if err != nil || (profile.Permission != "read-only" && profile.Permission != "workspace-write") || len(profile.EnvironmentRefs) > 0 {
 			return row, errPolicy
 		}
 		if err := adapters.ValidateOptions(s.Agent, profile.Model, profile.Effort); err != nil {
@@ -114,22 +115,28 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	l.binaries[path] = info
 	row.Executable = path
 	key := adapterKey{s.Agent, s.Profile}
+	write := profile.Permission == "workspace-write"
 	switch s.Agent {
 	case "claude":
 		t, err := claude.NewProcessTransport(path)
 		if err != nil {
 			return row, errPolicy
 		}
-		t.NoTools = true
-		l.adapters[key] = claude.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort}
-		row.Policy = "Claude Code · tools disabled"
+		t.NoTools = !write
+		a := claude.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort}
+		row.Policy = "Claude Code · read-only · tools disabled"
+		if write {
+			a.Ask = l.ask
+			row.Policy = "Claude Code · workspace-write · read and edit tools, asks before writing"
+		}
+		l.adapters[key] = a
 	case "codex":
 		t, err := codex.NewProcessTransport(path)
 		if err != nil {
 			return row, errPolicy
 		}
-		l.adapters[key] = codex.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort}
-		row.Policy = "Codex · read-only"
+		l.adapters[key] = codex.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort, WorkspaceWrite: write}
+		row.Policy = "Codex · " + profile.Permission
 	default:
 		row.Policy = "Local command · may modify files"
 	}
@@ -168,6 +175,7 @@ func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 	}
 	v.frozen.UIStart = true
 	l := &launchPlan{prepared: v, settings: settings, adapters: make(map[adapterKey]executor.Adapter), binaries: make(map[string]os.FileInfo)}
+	l.ask = r.askClaude
 	l.preview.Workspace = v.frozen.Workspace
 	d := v.review.Workflow.Definition
 	for _, s := range d.Steps {

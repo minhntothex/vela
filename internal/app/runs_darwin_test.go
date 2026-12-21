@@ -61,18 +61,27 @@ steps:
 			confirm()
 			plan, err := r.plan(ctx, req)
 			check(t, err)
-			if !strings.Contains(plan.preview.Steps[0].Policy, "Model: CLI default · Effort: CLI default") {
+			if !strings.Contains(plan.preview.Steps[0].Policy, "read-only") || !strings.Contains(plan.preview.Steps[0].Policy, "Model: CLI default · Effort: CLI default") {
 				t.Fatal(plan.preview)
 			}
 			p.Model, p.Effort = "synthetic", effort
+			p.Permission = "workspace-write"
 			_, err = r.m.SaveProfile(ctx, p)
 			check(t, err)
 			confirm()
 			plan, err = r.plan(ctx, req)
 			check(t, err)
-			if !strings.Contains(plan.preview.Steps[0].Policy, "Model: synthetic · Effort: "+effort) {
+			if !strings.Contains(plan.preview.Steps[0].Policy, "workspace-write") || !strings.Contains(plan.preview.Steps[0].Policy, "Model: synthetic · Effort: "+effort) {
 				t.Fatal(plan.preview)
 			}
+			p.EnvironmentRefs = []string{"DEMO"}
+			_, err = r.m.SaveProfile(ctx, p)
+			check(t, err)
+			confirm()
+			if _, err := r.PreviewRun(ctx, req); err == nil {
+				t.Fatal("environment override accepted")
+			}
+			p.EnvironmentRefs = nil
 			p.Effort = "unsupported"
 			if _, err := r.m.SaveProfile(ctx, p); err == nil {
 				t.Fatal("saved unsupported effort")

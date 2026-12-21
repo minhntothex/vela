@@ -81,7 +81,7 @@ type state struct {
 	serverRequests     map[string]struct{}
 }
 
-func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, model string) error {
+func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, model string, write bool) error {
 	if err := s.send(ctx, request(0, "initialize", map[string]any{
 		"clientInfo": map[string]string{"name": "vela", "title": "Vela", "version": "0.1"},
 	})); err != nil {
@@ -100,6 +100,11 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 		return err
 	}
 	params := map[string]any{"cwd": cwd, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "on-request"}
+	want := "readOnly"
+	if write {
+		params["sandbox"] = "workspace-write"
+		want = "workspaceWrite"
+	}
 	if model != "" {
 		params["model"] = model
 	}
@@ -111,14 +116,18 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 			ID  string
 			Cwd json.RawMessage
 		}
-		Cwd            json.RawMessage
-		Sandbox        struct{ Type string }
+		Cwd     json.RawMessage
+		Sandbox struct {
+			Type          string
+			NetworkAccess bool
+		}
 		ApprovalPolicy string
 	}
 	if err := s.reply(ctx, "n:1", &started); err != nil {
 		return err
 	}
-	if strings.TrimSpace(started.Thread.ID) == "" || started.Sandbox.Type != "readOnly" ||
+	if strings.TrimSpace(started.Thread.ID) == "" || started.Sandbox.Type != want ||
+		(write && started.Sandbox.NetworkAccess) ||
 		started.ApprovalPolicy != "on-request" {
 		return errors.New("Codex did not confirm thread and requested sandbox policy")
 	}

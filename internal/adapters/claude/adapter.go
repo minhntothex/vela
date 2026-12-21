@@ -29,13 +29,17 @@ type Transport interface {
 }
 
 type Request struct {
+	Reply     func() []byte
 	Workspace string
 	Args      []string
 	Input     []byte
 	Interrupt []byte
 }
 
+type AskPermission func(context.Context, executor.AttemptKey, string, string) bool
+
 type Adapter struct {
+	Ask       AskPermission
 	Transport Transport
 	Model     string
 	Effort    string
@@ -119,6 +123,16 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		emit(e)
 	}
 	stream := turn{ctx: ctx, send: send}
+	if a.Ask != nil {
+		stream.permission = func(f frame) []byte {
+			return permissionReply(ctx, attempt, f, a.Ask)
+		}
+		req.Reply = func() []byte {
+			reply := stream.reply
+			stream.reply = nil
+			return reply
+		}
+	}
 	code, stderr, err := a.Transport.Run(ctx, req, stream.consume)
 	if text := stderr.Text(); text != "" {
 		send(executor.Event{Kind: executor.Diagnostic, Text: text})

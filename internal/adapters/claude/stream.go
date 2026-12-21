@@ -17,8 +17,12 @@ type frame struct {
 	Subtype   string
 	SessionID string `json:"session_id"`
 	RequestID string `json:"request_id"`
-	Request   struct{ Subtype string }
-	Response  struct {
+	Request   struct {
+		Subtype string
+		Tool    string `json:"tool_name"`
+		Input   json.RawMessage
+	}
+	Response struct {
 		Subtype   string
 		RequestID string `json:"request_id"`
 	}
@@ -34,6 +38,8 @@ type frame struct {
 }
 
 type turn struct {
+	permission       func(frame) []byte
+	reply            []byte
 	ctx              context.Context
 	send             func(executor.Event)
 	session          string
@@ -87,7 +93,10 @@ func (t *turn) consume(line []byte) bool {
 		if f.Request.Subtype != "can_use_tool" {
 			return t.reject()
 		}
-		// The executor has no approval response channel. Close stdin without granting.
+		if t.permission != nil && strings.TrimSpace(f.RequestID) != "" {
+			t.reply = t.permission(f)
+			return true
+		}
 		t.blocked = true
 		t.send(executor.Event{Kind: executor.PermissionRequested, RequestID: f.RequestID, Text: "Claude Code requested tool permission"})
 	case "control_response":

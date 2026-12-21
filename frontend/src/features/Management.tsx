@@ -226,7 +226,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
       await api.SaveProfile({ ...profile, name: data.name.trim(), agent, executable: data.path,
-        environmentRefs: refs(data.env), model: data.model, effort: data.effort })
+        environmentRefs: refs(data.env), model: data.model, effort: data.effort, permission: data.permission })
       window.dispatchEvent(new Event(PROFILES_CHANGED))
       close()
     }, 'Check the unique name, absolute executable path and variable names.')
@@ -248,8 +248,13 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
         {agent === 'claude' && <option>max</option>}
       </select></label>
     </div>
+    <label>Permission<select name="permission" defaultValue={profile.permission || 'read-only'}>
+      <option value="read-only">Read-only</option>
+      <option value="workspace-write">Workspace write</option>
+    </select></label>
+    <small>Workspace write allows local edits. Claude asks for each edit. Codex writes inside its sandbox without network access.</small>
     <Environment names={profile.environmentRefs} />
-    <small>Saved permission preference · {profile.permission}. The installation check sends no prompt.</small>
+    <small>The installation check sends no prompt.</small>
     {notice}
     <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
       <button className="action" disabled={busy}>Save profile</button></div>

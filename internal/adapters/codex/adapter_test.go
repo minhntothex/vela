@@ -14,6 +14,36 @@ import (
 	"github.com/minhntothex/vela/internal/process"
 )
 
+func TestWorkspaceWritePolicy(t *testing.T) {
+	write := strings.Replace(thread, "readOnly", "workspaceWrite", 1)
+	for _, reply := range []string{thread, strings.Replace(write, `"workspaceWrite"`, `"workspaceWrite","networkAccess":true`, 1), write} {
+		s := &script{frames: []string{initialized, reply, started, approval, final, completed}}
+		a := Adapter{Transport: &transport{session: s}, WorkspaceWrite: true}
+		err := a.Run(t.Context(), attempt(t), func(executor.Event) {})
+		if reply != write {
+			if err == nil || len(s.sent) != 3 {
+				t.Fatal("accepted unsafe thread")
+			}
+			continue
+		}
+		if err != nil || len(s.sent) != 5 {
+			t.Fatalf("write turn: %v", err)
+		}
+		for i, want := range map[int][]string{
+			2: {`"sandbox":"workspace-write"`, `"approvalPolicy":"on-request"`},
+			3: {`"sandboxPolicy":{"excludeSlashTmp":true,"excludeTmpdirEnvVar":true,"networkAccess":false,"type":"workspaceWrite","writableRoots":[]}`},
+			4: {`"decision":"decline"`},
+		} {
+			data, _ := json.Marshal(s.sent[i])
+			for _, part := range want {
+				if !strings.Contains(string(data), part) {
+					t.Fatalf("missing %s in %s", part, data)
+				}
+			}
+		}
+	}
+}
+
 type transport struct {
 	session   *script
 	probe     string

@@ -45,6 +45,7 @@ export function DecisionPanel({
     ? (detail.steps ?? []).find(s => s.status === Status.AwaitingApproval)
     : undefined
   const pendingPermCount = detail.pendingPermissions?.length ?? 0
+  const runningClaude = detail.steps?.some(step => step.agent === 'claude' && step.status === Status.Running)
 
   useEffect(() => {
     setFeedback('')
@@ -52,13 +53,14 @@ export function DecisionPanel({
   }, [detail.runId, pendingApproval?.id])
 
   useEffect(() => {
-    if (!pendingPermCount) {
+    if (!pendingPermCount && !runningClaude) {
       setPermissions([])
       setPermError('')
       return
     }
     let cancelled = false
-    PermissionInteractions(detail.runId).then(
+    // Opening a runtime permission does not advance the run event sequence.
+    const refresh = () => PermissionInteractions(detail.runId).then(
       items => {
         if (!cancelled) setPermissions(items ?? [])
       },
@@ -78,8 +80,10 @@ export function DecisionPanel({
         }
       },
     )
-    return () => { cancelled = true }
-  }, [detail.runId, detail.lastSequence, pendingPermCount, detail.pendingPermissions])
+    void refresh()
+    const timer = runningClaude ? window.setInterval(refresh, 1500) : undefined
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [detail.runId, runningClaude, detail.lastSequence, pendingPermCount, detail.pendingPermissions])
 
   async function submitApproval(decision: 'approved' | 'rejected') {
     if (!pendingApproval) return
@@ -236,6 +240,7 @@ export function DecisionPanel({
         {permissions.map(item => <li key={item.id}>
           <div className="em-tool-meta">
             <strong>{item.provider}</strong>
+            {item.interactive && <strong>{item.reason}</strong>}
             <small>Step {item.stepId} · Attempt {item.attemptId} · Request {item.requestId}</small>
           </div>
           {item.interactive ? <div className="em-confirm-actions">

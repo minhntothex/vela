@@ -11,7 +11,7 @@ Want Claude Code to write a plan, Codex to implement it, your test suite to chec
 
 ## Features
 
-- **Agent steps.** Pick Claude Code or Codex for each step, with its own profile, model, permission mode, and prompt.
+- **Agent steps.** Profiles default to read-only. For implementation, choose **Workspace write** in Agents and select that profile on the step. Claude Code asks before each write or edit. Codex can edit inside its workspace sandbox with network access disabled and all escalation requests declined.
 - **Command steps.** Run any executable, such as your tests. A nonzero exit stops the workflow.
 - **Approval steps.** Review the evidence, then approve or reject the next action. Rejecting prevents the protected action.
 - **Exact handoff.** Each step receives the saved output of the steps before it. You can inspect what the next step will get.
