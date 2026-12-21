@@ -7,6 +7,7 @@ import type { Profile, Project, Preferences as Settings } from '../bindings/gith
 import { Icon } from '../components/Icon'
 import type { Theme } from './Screens'
 import { PROFILES_CHANGED } from './workflows/Fields'
+import { safeBackendReason } from './workflows/safeBackendReason'
 import './management.css'
 
 const changed = 'vela-projects-changed'
@@ -29,10 +30,10 @@ function useQuery<T>(read: () => Promise<T>) {
 function useAction() {
   const [busy, setBusy] = useState(false)
   const [message, show] = useState('')
-  async function run(action: () => Promise<void>, error: string) {
+  async function run(action: () => Promise<void>, error: string | ((err: unknown) => string)) {
     setBusy(true)
     show('')
-    try { await action() } catch { show(error) } finally { setBusy(false) }
+    try { await action() } catch (err) { show(typeof error === 'string' ? error : error(err)) } finally { setBusy(false) }
   }
   return { busy, run, show, notice: message && <p role="alert">{message}</p> }
 }
@@ -229,7 +230,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
         environmentRefs: refs(data.env), model: data.model, effort: data.effort, permission: data.permission })
       window.dispatchEvent(new Event(PROFILES_CHANGED))
       close()
-    }, 'Check the unique name, absolute executable path and variable names.')
+    }, err => safeBackendReason(err) ?? 'Could not save the profile. Reopen Agents and try again.')
   }}>
     <h3>{profile.id ? 'Edit profile' : 'Add profile'}</h3>
     <div className="fields">

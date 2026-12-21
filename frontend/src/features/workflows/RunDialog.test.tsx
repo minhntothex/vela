@@ -43,10 +43,35 @@ async function open() {
   render(<RunDialog workflow={workflow} close={close} />)
   const input = await screen.findByLabelText('task')
   fireEvent.change(input, { target: { value: '  ' } })
+  screen.getByText('Fill in every required run input.')
   expect((screen.getByRole('button', { name: /preview/i }) as HTMLButtonElement).disabled).toBe(true)
   fireEvent.change(input, { target: { value: 'Test' } })
   return close
 }
+
+test('preview shows safe causes without exposing unexpected diagnostics', async () => {
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true })
+  await open()
+  for (const message of [
+    'Executable missing or not runnable. Check its path and execute permission.',
+    'Profile not found. Select an existing profile or use the CLI default.',
+    'Remove environment references from the agent profile. Vela cannot apply them.',
+    'Remove environment references from the project. Vela cannot apply them.',
+    'Run inputs must be UTF-8 text without NUL characters.',
+    'Remove credentials from run inputs.',
+    'Project settings, context or prompt files changed. Reopen and review the workflow.',
+    'Enter a model ID or alias without spaces or leading flags.',
+    'Unsupported effort for this agent. Edit the profile or use the CLI default.',
+  ]) {
+    api.PreviewRun.mockRejectedValueOnce(new Error(JSON.stringify({ message })))
+    click('Preview run')
+    await screen.findByText(message)
+  }
+  api.PreviewRun.mockRejectedValueOnce('private diagnostic')
+  click('Preview run')
+  await screen.findByText(/Preview unavailable/)
+  expect(screen.queryByText(/private diagnostic/)).toBeNull()
+})
 
 test('trust, preview and dispatch require separate actions on the reviewed project version', async () => {
   await open()
@@ -74,7 +99,7 @@ test('a project switch or newer workflow prevents confirmation', async () => {
   await open()
   api.ActiveProject.mockResolvedValue('other')
   click('Trust this version and preview')
-  await screen.findByRole('alert')
+  await screen.findByText('The active project changed. Reopen the run dialog.')
   expect(api.ConfirmWorkflow).not.toHaveBeenCalled()
   expect(api.PreviewRun).not.toHaveBeenCalled()
   cleanup()
@@ -82,7 +107,7 @@ test('a project switch or newer workflow prevents confirmation', async () => {
   api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue({ ...review, workflow: { ...workflow, versionId: 'two' } })
   render(<RunDialog workflow={workflow} close={vi.fn()} />)
-  await screen.findByRole('alert')
+  await screen.findByText('The workflow version changed. Reopen the saved workflow.')
   expect(screen.queryByText('Trust this version and preview')).toBeNull()
 })
 

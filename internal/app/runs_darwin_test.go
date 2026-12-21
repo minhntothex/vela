@@ -34,6 +34,41 @@ steps:
     args: ["{{ inputs.task }}"]
 `
 
+func TestPreviewAdvice(t *testing.T) {
+	ctx := t.Context()
+	r, q := runFixture(t, markWorkflow, storage.Project{})
+	for value, want := range map[string]string{
+		"  ": "required run input", "bad\x00text": "UTF-8", "\xff": "UTF-8",
+		"opaque-private-marker": "credentials", strings.Repeat("x", workflow.MaxInlineBytes+1): "1 MiB",
+	} {
+		q.Inputs = map[string]string{"task": value}
+		if _, err := r.PreviewRun(ctx, q); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %s, got %v", want, err)
+		}
+	}
+	q.Inputs = map[string]string{"extra": "opaque"}
+	if _, err := r.PreviewRun(ctx, q); err == nil || !strings.Contains(err.Error(), "no longer defined") {
+		t.Fatal(err)
+	}
+	r, q = runFixture(t, strings.Replace(markWorkflow, "required: true", "required: false", 1), storage.Project{})
+	q.Inputs = nil
+	if _, err := r.PreviewRun(ctx, q); err == nil || !strings.Contains(err.Error(), "template") {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ executable, want string }{
+		{"./relative", "absolute executable"}, {"missing-executable-vela-demo", "Executable missing"},
+	} {
+		r, q := runFixture(t, strings.Replace(markWorkflow, "/usr/bin/touch", tc.executable, 1), storage.Project{})
+		if _, err := r.PreviewRun(ctx, q); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), tc.executable) {
+			t.Fatal(err)
+		}
+	}
+	r, q = runFixture(t, markWorkflow, storage.Project{EnvironmentRefs: []string{"DEMO"}})
+	if _, err := r.PreviewRun(ctx, q); err == nil || !strings.Contains(err.Error(), "references from the project") {
+		t.Fatal(err)
+	}
+}
+
 func TestProfileLaunchPreview(t *testing.T) {
 	for agent, effort := range map[string]string{"claude": "max", "codex": "xhigh"} {
 		t.Run(agent, func(t *testing.T) {
@@ -50,6 +85,9 @@ steps:
     prompt: "{{ inputs.task }}"
 `
 			r, req := runFixtureAt(t, ctx, source, storage.Project{}, t.TempDir())
+			if _, err := r.PreviewRun(ctx, req); err == nil || !strings.Contains(err.Error(), "Profile not found") {
+				t.Fatal(err)
+			}
 			confirm := func() {
 				review, err := r.m.ReviewWorkflow(ctx, req.ProjectID, req.WorkflowID)
 				check(t, err)
@@ -75,13 +113,24 @@ steps:
 				t.Fatal(plan.preview)
 			}
 			p.EnvironmentRefs = []string{"DEMO"}
-			_, err = r.m.SaveProfile(ctx, p)
+			if _, err := r.m.SaveProfile(ctx, p); !errors.Is(err, errProfileEnvironment) {
+				t.Fatal("profile accepted environment references")
+			}
+			_, err = r.m.db.PutProfile(ctx, p)
 			check(t, err)
 			confirm()
-			if _, err := r.PreviewRun(ctx, req); err == nil {
+			if _, err := r.PreviewRun(ctx, req); !errors.Is(err, errProfileEnvironment) {
 				t.Fatal("environment override accepted")
 			}
 			p.EnvironmentRefs = nil
+			p.Model = "--invalid"
+			_, err = r.m.db.PutProfile(ctx, p)
+			check(t, err)
+			confirm()
+			if _, err := r.PreviewRun(ctx, req); err == nil || !strings.Contains(err.Error(), "model ID") {
+				t.Fatal(err)
+			}
+			p.Model = "synthetic"
 			p.Effort = "unsupported"
 			if _, err := r.m.SaveProfile(ctx, p); err == nil {
 				t.Fatal("saved unsupported effort")
@@ -336,6 +385,9 @@ func TestContextPreviewAndRevalidation(t *testing.T) {
 		t.Fatal("context was not literal")
 	}
 	check(t, os.WriteFile(file, []byte("changed"), 0600))
+	if _, err := r.PreviewRun(ctx, q); !errors.Is(err, ErrReviewRequired) || !strings.Contains(err.Error(), "context") {
+		t.Fatal(err)
+	}
 	if _, err := r.StartRun(ctx, p.Token); err == nil {
 		t.Fatal("changed context accepted")
 	}

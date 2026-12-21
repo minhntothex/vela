@@ -199,11 +199,19 @@ func (m *Management) ActiveProject(ctx context.Context) (string, error) {
 }
 
 func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storage.Profile, error) {
-	if !validName(p.Name) || !refs(p.EnvironmentRefs) || !m.public(p) ||
-		!slices.Contains([]string{"codex", "claude"}, p.Agent) ||
-		!slices.Contains([]string{"", "read-only", "workspace-write"}, p.Permission) ||
-		(p.Executable != "" && !filepath.IsAbs(p.Executable)) {
+	switch {
+	case len(p.EnvironmentRefs) > 0:
+		return storage.Profile{}, errProfileEnvironment
+	case !validName(p.Name):
+		return storage.Profile{}, errors.New("Enter a single-line profile name of up to 200 bytes.")
+	case !m.public(p):
 		return storage.Profile{}, errInvalid
+	case !slices.Contains([]string{"codex", "claude"}, p.Agent):
+		return storage.Profile{}, errors.New("Choose Claude Code or Codex.")
+	case !slices.Contains([]string{"", "read-only", "workspace-write"}, p.Permission):
+		return storage.Profile{}, errPermission
+	case p.Executable != "" && (!filepath.IsAbs(p.Executable) || strings.ContainsAny(p.Executable, "\r\n")):
+		return storage.Profile{}, errors.New("Enter an absolute executable path or leave it blank to search PATH.")
 	}
 	if err := adapters.ValidateOptions(p.Agent, p.Model, p.Effort); err != nil {
 		return storage.Profile{}, err
@@ -212,6 +220,12 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 		p.Permission = "read-only"
 	}
 	v, err := m.db.PutProfile(ctx, p)
+	if errors.Is(err, storage.ErrStale) {
+		return storage.Profile{}, errors.New("This profile no longer exists. Reopen Agents.")
+	}
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: agent_profiles.name") {
+		return storage.Profile{}, errors.New("That profile name is already in use. Choose another name.")
+	}
 	return result(m, v, err)
 }
 

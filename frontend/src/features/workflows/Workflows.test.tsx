@@ -220,6 +220,31 @@ test('export and import preserve the exact YAML and never grant trust', async ()
   expect(api.SaveWorkflow).not.toHaveBeenCalled()
 })
 
+test('Import shows the first YAML problem and keeps the source editable', async () => {
+  await library()
+  click('Import YAML')
+  fill('Workflow YAML', 'version: 1\nunknown: value')
+  const message = 'YAML line 2: Remove or correct the unknown YAML field.'
+  api.ImportWorkflow.mockRejectedValueOnce({ message })
+  click('Import copy')
+  await screen.findByText(message)
+  expect((screen.getByLabelText('Workflow YAML') as HTMLTextAreaElement).value).toContain('unknown: value')
+})
+
+test('validation and Save show the specific safe advice', async () => {
+  await editor()
+  fill('Prompt', 'Updated')
+  for (const message of ['Give each step a unique ID.', 'step plan: Add a prompt or prompt file.', 'Enter a workflow name.']) {
+    api.ValidateWorkflow.mockRejectedValueOnce(new Error(message))
+    click('Save')
+    await screen.findByText(message)
+  }
+  const message = 'This version is out of date. Reopen the saved workflow.'
+  api.SaveWorkflow.mockRejectedValueOnce(message)
+  click('Save')
+  await screen.findByText(message)
+})
+
 test('invalid imports stay editable and rejected validation never saves or leaks service errors', async () => {
   await library()
   api.ImportWorkflow.mockRejectedValue(new Error('sensitive source'))

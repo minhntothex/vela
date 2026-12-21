@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 )
 
@@ -23,26 +24,101 @@ type WorkflowSummary struct {
 }
 
 var stepError = regexp.MustCompile(`^step "([a-zA-Z0-9_-]+)":`)
+var yamlLine = regexp.MustCompile(`^(?:yaml: )?line ([0-9]+):`)
+
+// Parser errors may contain the rejected YAML value. Only return fixed advice.
+func workflowProblem(err error, editing bool) error {
+	first := strings.TrimPrefix(err.Error(), "decode workflow: ")
+	first = strings.TrimPrefix(first, "decode trailing YAML: ")
+	first = strings.TrimPrefix(first, "yaml: unmarshal errors:\n")
+	first, _, _ = strings.Cut(strings.TrimSpace(first), "\n")
+	if first == "EOF" {
+		return errors.New("Enter a YAML workflow before importing.")
+	}
+	prefix := ""
+	if line := yamlLine.FindStringSubmatch(first); line != nil {
+		prefix = "YAML line " + line[1] + ": "
+	} else if step := stepError.FindStringSubmatch(first); editing && step != nil {
+		prefix = "step " + step[1] + ": "
+	}
+	for _, rule := range []struct{ match, advice string }{
+		{"unsupported workflow version", "Use workflow version 1."},
+		{"workflow version must", "Set version to the integer 1."},
+		{"workflow requires", "Add a workflow name and at least one step."},
+		{"invalid input name", "Use letters, digits, underscores or non-leading hyphens for input names."},
+		{"requires type string", "Set the input type to string."},
+		{"invalid ID", "Use letters, digits, underscores or non-leading hyphens for step IDs."},
+		{"duplicate step ID", "Give each step a unique ID."},
+		{"timeout cannot", "Use a nonnegative timeout and at least one attempt."},
+		{"agent step cannot", "Remove command and approval fields from the agent step."},
+		{"unknown agent", "Choose Claude Code or Codex."},
+		{"prompt_file must", "Use a relative prompt file path and remove the inline prompt."},
+		{"agent requires", "Add a prompt or prompt file."},
+		{"command step cannot", "Remove agent and approval fields from the command step."},
+		{"command requires", "Enter a command executable."},
+		{"approval cannot declare", "Remove execution settings and outputs from the approval."},
+		{"unknown step type", "Choose agent, command or approval as the step type."},
+		{"approval requires", "Enter an approval action."},
+		{"must identify a later", "Choose a later step as the approval target."},
+		{"must be an enabled", "Choose an enabled agent or command as the approval target."},
+		{"approval cannot be disabled", "Enable the approval or disable its target."},
+		{"invalid output name", "Use a valid identifier for each output."},
+		{"unique relative filename", "Give each output a unique relative filename."},
+		{"requires an agent", "Use final_response only on an agent."},
+		{"requires a command", "Use stdout only on a command."},
+		{"relative workspace path", "Set a workspace-relative path for the file output."},
+		{"unknown source", "Choose stdout, final_response or file as the output source."},
+		{"specify path only", "Remove the path from non-file outputs."},
+		{"malformed reference", "Check the template reference syntax."},
+		{"unclosed template", "Close the template reference with }}."},
+		{"unknown input", "Reference a declared workflow input."},
+		{"unknown producer", "Reference an existing producer step."},
+		{"must precede", "Move the producer before the step that uses its output."},
+		{"is disabled", "Enable the referenced producer step."},
+		{"unknown output", "Reference an output declared by the producer."},
+		{"expected one workflow", "Import one YAML document at a time."},
+		{"cannot be null", "Replace the null list entry with a value."},
+		{"requires a YAML integer", "Use an integer instead of a quoted or fractional number."},
+		{"already defined", "Remove the duplicate YAML key."},
+		{"not found in type", "Remove or correct the unknown YAML field."},
+		{"cannot unmarshal", "Use the expected YAML value type."},
+		{"expected key", "Check YAML indentation and mapping keys."},
+		{"expected ':'", "Add the missing colon after the YAML key."},
+		{"mapping values", "Check YAML indentation and quote values containing colons."},
+		{"expected node", "Supply a YAML value and close any open lists or mappings."},
+	} {
+		if strings.Contains(first, rule.match) {
+			return errors.New(prefix + rule.advice)
+		}
+	}
+	return errors.New(prefix + "Check YAML syntax and indentation.")
+}
 
 // Avoid echoing invalid YAML, template expressions or arguments in errors.
 func (m *Management) ValidateWorkflow(d workflow.Definition) error {
 	if !m.public(d) {
 		return errInvalid
 	}
+	if strings.TrimSpace(d.Name) == "" {
+		return errors.New("Enter a workflow name.")
+	}
+	if len(d.Steps) == 0 {
+		return errors.New("Add at least one workflow step.")
+	}
 	if err := d.Validate(); err != nil {
-		if matches := stepError.FindStringSubmatch(err.Error()); matches != nil {
-			return fmt.Errorf("step %s: check its configuration and references to earlier enabled steps", matches[1])
-		}
-		return errors.New("check workflow name, version, inputs and unique step IDs")
+		return workflowProblem(err, true)
 	}
 	for _, step := range d.Steps {
 		// Wails transfers durations as integer nanoseconds through JS numbers.
-		if step.Timeout > 1<<53-1 || step.Retry != nil && step.Retry.MaxAttempts > 1<<53-1 {
-			return errInvalid
+		if step.Timeout > 1<<53-1 {
+			return fmt.Errorf("step %s: Reduce the step timeout.", step.ID)
+		}
+		if step.Retry != nil && step.Retry.MaxAttempts > 1<<53-1 {
+			return fmt.Errorf("step %s: Reduce the number of attempts.", step.ID)
 		}
 		for _, code := range step.AcceptedExitCodes {
 			if code < 0 || code > 255 {
-				return errInvalid
+				return fmt.Errorf("step %s: Use exit codes from 0 to 255.", step.ID)
 			}
 		}
 	}
@@ -54,16 +130,22 @@ func (m *Management) SaveWorkflow(ctx context.Context, w Workflow) (Workflow, er
 		return Workflow{}, err
 	}
 	v, err := m.db.PutWorkflow(ctx, w.ID, w.VersionID, w.Definition)
+	if errors.Is(err, storage.ErrStale) {
+		return Workflow{}, errors.New("This version is out of date. Reopen the saved workflow.")
+	}
 	return result(m, Workflow{ID: v.WorkflowID, VersionID: v.ID, Definition: v.Definition}, err)
 }
 
 func (m *Management) ImportWorkflow(ctx context.Context, source string) (Workflow, error) {
-	if len(source) > 8<<20 || !utf8.ValidString(source) {
-		return Workflow{}, errInvalid
+	if len(source) > 8<<20 {
+		return Workflow{}, errors.New("Choose a YAML file up to 8 MiB.")
+	}
+	if !utf8.ValidString(source) {
+		return Workflow{}, errors.New("Save the YAML file as UTF-8.")
 	}
 	d, err := workflow.Parse(strings.NewReader(source))
 	if err != nil {
-		return Workflow{}, errors.New("invalid V1 workflow YAML")
+		return Workflow{}, workflowProblem(err, false)
 	}
 	return m.SaveWorkflow(ctx, Workflow{Definition: d})
 }

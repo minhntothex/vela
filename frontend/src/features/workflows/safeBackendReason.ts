@@ -1,0 +1,119 @@
+const safeReasons = new Set([
+  'Select a project before previewing a run.',
+  'The active project changed. Reopen the run dialog.',
+  'Enter a model ID or alias without spaces or leading flags.',
+  'Unsupported effort for this agent. Edit the profile or use the CLI default.',
+  'Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run.',
+  'Workspace is busy with another active run.',
+  'Workspace state could not be verified. Check the folder and Git repository.',
+  'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
+  'This run belongs to another project. Select the run\'s project before continuing.',
+  'Workflow review is required before continuing.',
+  'Approval review is required before continuing.',
+  'Confirmation was cancelled.',
+  'Maximum concurrent runs reached. Wait for an active run to finish.',
+  'Execution state changed; refresh before repeating this action.',
+  'Enter a workflow name.',
+  'Add at least one workflow step.',
+  'Reduce the step timeout.',
+  'Reduce the number of attempts.',
+  'Use exit codes from 0 to 255.',
+  'This version is out of date. Reopen the saved workflow.',
+  'Choose a YAML file up to 8 MiB.',
+  'Save the YAML file as UTF-8.',
+  'Executable missing or not runnable. Check its path and execute permission.',
+  'Check the step references and available outputs.',
+  'Choose read-only or workspace-write permission.',
+  'Remove environment references from the agent profile. Vela cannot apply them.',
+  'Profile not found. Select an existing profile or use the CLI default.',
+  'More than one profile matches. Rename the conflicting profile.',
+  'Choose a profile for the agent selected on this step.',
+  'Use an absolute executable path or a command name on PATH.',
+  'Run inputs must be UTF-8 text without NUL characters.',
+  'Remove credentials from run inputs.',
+  'An input is no longer defined. Reopen the workflow.',
+  'Fill in every required run input.',
+  'Check prompt files for missing, blank or invalid text and references.',
+  'The workflow version changed. Reopen the saved workflow.',
+  'Project settings, context or prompt files changed. Reopen and review the workflow.',
+  'Remove environment references from the project. Vela cannot apply them.',
+  'A context file changed. Review the workflow again.',
+  'Supply a value for the input used in the template.',
+  'This step cannot read artifact paths. Reference the output content instead.',
+  'Check that each referenced context file is configured and readable.',
+  'Resolved text exceeds 1 MiB. Shorten inputs or use an output path.',
+  'Keep shell options and scripts static. Pass inputs as separate arguments.',
+  'The resolved prompt is blank. Add text or fill in its inputs.',
+  'Enable an agent or command step before running.',
+  'Enter a single-line profile name of up to 200 bytes.',
+  'Choose Claude Code or Codex.',
+  'Enter an absolute executable path or leave it blank to search PATH.',
+  'This profile no longer exists. Reopen Agents.',
+  'That profile name is already in use. Choose another name.',
+  'Use workflow version 1.',
+  'Set version to the integer 1.',
+  'Add a workflow name and at least one step.',
+  'Use letters, digits, underscores or non-leading hyphens for input names.',
+  'Set the input type to string.',
+  'Use letters, digits, underscores or non-leading hyphens for step IDs.',
+  'Give each step a unique ID.',
+  'Use a nonnegative timeout and at least one attempt.',
+  'Remove command and approval fields from the agent step.',
+  'Use a relative prompt file path and remove the inline prompt.',
+  'Add a prompt or prompt file.',
+  'Remove agent and approval fields from the command step.',
+  'Enter a command executable.',
+  'Remove execution settings and outputs from the approval.',
+  'Choose agent, command or approval as the step type.',
+  'Enter an approval action.',
+  'Choose a later step as the approval target.',
+  'Choose an enabled agent or command as the approval target.',
+  'Enable the approval or disable its target.',
+  'Use a valid identifier for each output.',
+  'Give each output a unique relative filename.',
+  'Use final_response only on an agent.',
+  'Use stdout only on a command.',
+  'Set a workspace-relative path for the file output.',
+  'Choose stdout, final_response or file as the output source.',
+  'Remove the path from non-file outputs.',
+  'Check the template reference syntax.',
+  'Close the template reference with }}.',
+  'Reference a declared workflow input.',
+  'Reference an existing producer step.',
+  'Move the producer before the step that uses its output.',
+  'Enable the referenced producer step.',
+  'Reference an output declared by the producer.',
+  'Import one YAML document at a time.',
+  'Replace the null list entry with a value.',
+  'Use an integer instead of a quoted or fractional number.',
+  'Remove the duplicate YAML key.',
+  'Remove or correct the unknown YAML field.',
+  'Use the expected YAML value type.',
+  'Check YAML indentation and mapping keys.',
+  'Add the missing colon after the YAML key.',
+  'Check YAML indentation and quote values containing colons.',
+  'Supply a YAML value and close any open lists or mappings.',
+  'Enter a YAML workflow before importing.',
+  'Check YAML syntax and indentation.',
+])
+
+export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | null): string | null {
+  let message = typeof err === 'object' && err && 'message' in err ? err.message : err
+  if (typeof message !== 'string') return null
+  if (message.trimStart().startsWith('{')) {
+    try { message = JSON.parse(message).message } catch { return null }
+  }
+  if (typeof message !== 'string') return null
+  const text = message.trim()
+  switch (text) {
+    case 'invalid or sensitive configuration': return 'Remove sensitive values and check the configuration.'
+    case 'record unavailable, changed or in use': return 'The saved record is unavailable. Refresh and try again.'
+    case 'check the workspace and project-relative paths': return 'Check the workspace folder and configured context files.'
+    case 'review this workflow and project before starting': return 'Reopen and review the project, context files and workflow before starting.'
+    case 'check required inputs and workspace prompt files': return 'Check that prompt files are readable and contain valid text and references.'
+  }
+  const step = /^step ([\w-]+): /.exec(text)
+  if (step && !steps?.some(s => s.ID === step[1])) return null
+  const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
+  return safeReasons.has(reason) ? text : null
+}

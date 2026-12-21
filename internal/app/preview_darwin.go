@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/adapters/claude"
@@ -45,8 +46,10 @@ type RunPreview struct {
 }
 
 var (
-	errPolicy  = errors.New("check executable and profile settings, and remove environment references")
-	errPreview = errors.New("check required inputs, configured context, prompt files and output references")
+	errPolicy             = errors.New("Executable missing or not runnable. Check its path and execute permission.")
+	errPreview            = errors.New("Check the step references and available outputs.")
+	errPermission         = errors.New("Choose read-only or workspace-write permission.")
+	errProfileEnvironment = errors.New("Remove environment references from the agent profile. Vela cannot apply them.")
 )
 
 type adapterKey struct{ agent, profile string }
@@ -75,8 +78,13 @@ func profileFor(s workflow.Step, p storage.Project, profiles []storage.Profile) 
 			matches = append(matches, profile)
 		}
 	}
-	if len(matches) != 1 || matches[0].Agent != s.Agent {
-		return storage.Profile{}, errPolicy
+	switch {
+	case len(matches) == 0:
+		return storage.Profile{}, errors.New("Profile not found. Select an existing profile or use the CLI default.")
+	case len(matches) > 1:
+		return storage.Profile{}, errors.New("More than one profile matches. Rename the conflicting profile.")
+	case matches[0].Agent != s.Agent:
+		return storage.Profile{}, errors.New("Choose a profile for the agent selected on this step.")
 	}
 	return matches[0], nil
 }
@@ -88,8 +96,14 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	if s.Type == workflow.Agent {
 		var err error
 		profile, err = profileFor(s, l.review.Project, profiles)
-		if err != nil || (profile.Permission != "read-only" && profile.Permission != "workspace-write") || len(profile.EnvironmentRefs) > 0 {
-			return row, errPolicy
+		if err != nil {
+			return row, err
+		}
+		if len(profile.EnvironmentRefs) > 0 {
+			return row, errProfileEnvironment
+		}
+		if profile.Permission != "read-only" && profile.Permission != "workspace-write" {
+			return row, errPermission
 		}
 		if err := adapters.ValidateOptions(s.Agent, profile.Model, profile.Effort); err != nil {
 			return row, err
@@ -102,7 +116,7 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	}
 	// A slash-containing relative name could resolve differently after chdir.
 	if strings.Contains(name, "/") && !filepath.IsAbs(name) {
-		return row, errPolicy
+		return row, errors.New("Use an absolute executable path or a command name on PATH.")
 	}
 	path, err := process.Resolve(name)
 	if err != nil || strings.ContainsAny(path, "\r\n") {
@@ -158,20 +172,54 @@ func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 	if req.VersionID == "" || req.Digest == "" {
 		return nil, ErrReviewRequired
 	}
+	for _, value := range req.Inputs {
+		if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+			return nil, errors.New("Run inputs must be UTF-8 text without NUL characters.")
+		}
+	}
+	if !m.public(req.Inputs) {
+		return nil, errors.New("Remove credentials from run inputs.")
+	}
 	v, err := m.prepare(ctx, active, req.WorkflowID, req.Inputs, false)
 	if err != nil {
-		return nil, errPreview
+		if err.Error() == "check required inputs and workspace prompt files" {
+			w, readErr := m.GetWorkflow(ctx, req.WorkflowID)
+			if readErr != nil {
+				return nil, readErr
+			}
+			for name := range req.Inputs {
+				if _, ok := w.Definition.Inputs[name]; !ok {
+					return nil, errors.New("An input is no longer defined. Reopen the workflow.")
+				}
+			}
+			for name, input := range w.Definition.Inputs {
+				if input.Required && strings.TrimSpace(req.Inputs[name]) == "" {
+					return nil, errors.New("Fill in every required run input.")
+				}
+			}
+			return nil, errors.New("Check prompt files for missing, blank or invalid text and references.")
+		}
+		return nil, err
 	}
-	if !v.review.Trusted || req.VersionID != v.key.VersionID || req.Digest != v.key.Digest {
+	if req.VersionID != v.key.VersionID {
+		return nil, safeError{ErrReviewRequired, "The workflow version changed. Reopen the saved workflow."}
+	}
+	if req.Digest != v.key.Digest {
+		return nil, safeError{ErrReviewRequired, "Project settings, context or prompt files changed. Reopen and review the workflow."}
+	}
+	if !v.review.Trusted {
 		return nil, ErrReviewRequired
 	}
 	profiles, err := m.ListProfiles(ctx)
-	if err != nil || len(v.review.Project.EnvironmentRefs) > 0 {
-		return nil, errPolicy
+	if err != nil {
+		return nil, err
+	}
+	if len(v.review.Project.EnvironmentRefs) > 0 {
+		return nil, errors.New("Remove environment references from the project. Vela cannot apply them.")
 	}
 	settings, err := m.Settings(ctx)
 	if err != nil {
-		return nil, errPolicy
+		return nil, err
 	}
 	v.frozen.UIStart = true
 	l := &launchPlan{prepared: v, settings: settings, adapters: make(map[adapterKey]executor.Adapter), binaries: make(map[string]os.FileInfo)}
@@ -194,13 +242,32 @@ func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 			},
 		})
 		if err != nil {
+			switch {
+			case strings.Contains(err.Error(), "missing template input"):
+				return nil, errors.New("Supply a value for the input used in the template.")
+			case strings.Contains(err.Error(), "artifact path access"):
+				return nil, errors.New("This step cannot read artifact paths. Reference the output content instead.")
+			case strings.Contains(err.Error(), "project context has changed"):
+				return nil, errors.New("A context file changed. Review the workflow again.")
+			case strings.Contains(err.Error(), "project context"):
+				return nil, errors.New("Check that each referenced context file is configured and readable.")
+			case strings.Contains(err.Error(), "byte limit"):
+				return nil, errors.New("Resolved text exceeds 1 MiB. Shorten inputs or use an output path.")
+			case strings.Contains(err.Error(), "shell options"):
+				return nil, errors.New("Keep shell options and scripts static. Pass inputs as separate arguments.")
+			case strings.Contains(err.Error(), "prompt is blank"):
+				return nil, errors.New("The resolved prompt is blank. Add text or fill in its inputs.")
+			}
 			return nil, errPreview
 		}
 		row.Prompt, row.Args = resolved.Prompt, resolved.Args
 		l.preview.Steps = append(l.preview.Steps, row)
 	}
-	if len(l.preview.Steps) == 0 || !m.public(l.preview) {
-		return nil, errPreview
+	if len(l.preview.Steps) == 0 {
+		return nil, errors.New("Enable an agent or command step before running.")
+	}
+	if !m.public(l.preview) {
+		return nil, errInvalid
 	}
 	return l, nil
 }

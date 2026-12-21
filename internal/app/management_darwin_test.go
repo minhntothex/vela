@@ -49,7 +49,7 @@ func TestCatalogReopenAndRemoval(t *testing.T) {
 	settings.Notifications = true
 	settings.MaxConcurrentRuns = 3
 	check(t, m.SaveSettings(ctx, settings))
-	profile, err := m.SaveProfile(ctx, storage.Profile{Name: "writer", Agent: "codex", EnvironmentRefs: []string{"CODEX_API_KEY"}})
+	profile, err := m.SaveProfile(ctx, storage.Profile{Name: "writer", Agent: "codex"})
 	check(t, err)
 	if profile.Permission != "read-only" {
 		t.Fatal(profile)
@@ -235,6 +235,73 @@ func TestValidationIdentifiesReorderedStep(t *testing.T) {
 	check(t, err)
 	if original.VersionID != w.VersionID || original.Definition.Steps[0].ID != "plan" {
 		t.Fatal("invalid edit changed current version")
+	}
+}
+
+func TestProfileSaveAdvice(t *testing.T) {
+	m := open(t, filepath.Join(t.TempDir(), "test.db"))
+	ctx := t.Context()
+	p := storage.Profile{Name: "reader", Agent: "codex"}
+	_, err := m.SaveProfile(ctx, p)
+	check(t, err)
+	for want, mutate := range map[string]func(*storage.Profile){
+		"already in use":         func(*storage.Profile) {},
+		"profile name":           func(p *storage.Profile) { p.Name = "" },
+		"Claude Code or Codex":   func(p *storage.Profile) { p.Agent = "other" },
+		"permission":             func(p *storage.Profile) { p.Permission = "other" },
+		"absolute executable":    func(p *storage.Profile) { p.Executable = "relative" },
+		"environment references": func(p *storage.Profile) { p.EnvironmentRefs = []string{"DEMO"} },
+		"model ID":               func(p *storage.Profile) { p.Model = "bad model" },
+		"Unsupported effort":     func(p *storage.Profile) { p.Effort = "other" },
+	} {
+		v := p
+		mutate(&v)
+		if _, err := m.SaveProfile(ctx, v); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %s, got %v", want, err)
+		}
+	}
+}
+
+func TestWorkflowAdvice(t *testing.T) {
+	m := open(t, filepath.Join(t.TempDir(), "test.db"))
+	ctx := t.Context()
+	w, err := m.ImportWorkflow(ctx, markWorkflow)
+	check(t, err)
+	w.Definition.Name = "Next"
+	_, err = m.SaveWorkflow(ctx, w)
+	check(t, err)
+	if _, err = m.SaveWorkflow(ctx, w); err == nil || !strings.Contains(err.Error(), "out of date") {
+		t.Fatal("stale workflow version", err)
+	}
+	for source, want := range map[string]string{
+		"version: 1\nprivate_field: opaque-private-marker\nother: bad": "YAML line 2: Remove or correct the unknown YAML field.",
+		"version: 1\nname: first\nname: second":                        "duplicate YAML key",
+		"version: 1\nsteps: [":                                         "YAML line",
+		"version: 3":                                                   "version 1",
+		"version: 1\n---\nname: other":                                 "one YAML document",
+		"\xff":                                                         "UTF-8",
+		"":                                                             "Enter a YAML workflow",
+		strings.Replace(markWorkflow, "inputs.task", "inputs.missing", 1): "declared workflow input",
+		strings.Repeat("x", (8<<20)+1):                                    "8 MiB",
+	} {
+		if _, err := m.ImportWorkflow(ctx, source); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "opaque-private-marker") {
+			t.Errorf("want %s, got %v", want, err)
+		}
+	}
+	for want, mutate := range map[string]func(*workflow.Definition){
+		"workflow name":      func(d *workflow.Definition) { d.Name = "" },
+		"at least one":       func(d *workflow.Definition) { d.Steps = nil },
+		"unique ID":          func(d *workflow.Definition) { d.Steps = append(d.Steps, d.Steps[0]) },
+		"command executable": func(d *workflow.Definition) { d.Steps[0].Executable = "" },
+		"exit codes":         func(d *workflow.Definition) { d.Steps[0].AcceptedExitCodes = []int{256} },
+		"timeout":            func(d *workflow.Definition) { d.Steps[0].Timeout = 1 << 53 },
+	} {
+		d, err := workflow.Parse(strings.NewReader(markWorkflow))
+		check(t, err)
+		mutate(&d)
+		if _, err := m.SaveWorkflow(ctx, Workflow{Definition: d}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %s, got %v", want, err)
+		}
 	}
 }
 

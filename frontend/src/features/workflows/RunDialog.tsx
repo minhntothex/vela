@@ -2,46 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { Review, RunPreview, RunResult, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import { safeBackendReason } from './safeBackendReason'
 import './run.css'
-
-const SAFE_START_REASONS = new Set([
-  'Enter a model ID or alias without spaces or leading flags.',
-  'Unsupported effort for this agent. Edit the profile or use the CLI default.',
-  'Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run.',
-  'Workspace is busy with another active run.',
-  'Workspace state could not be verified. Check the folder and Git repository.',
-  'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
-  'This run belongs to another project. Select the run\'s project before continuing.',
-  'Workflow review is required before continuing.',
-  'Approval review is required before continuing.',
-  'Confirmation was cancelled.',
-  'Maximum concurrent runs reached. Wait for an active run to finish.',
-  'Execution state changed; refresh before repeating this action.',
-])
-
-function safeBackendReason(err: unknown): string | null {
-  let raw = ''
-  if (err instanceof Error) raw = err.message
-  else if (typeof err === 'string') raw = err
-  else if (err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string') {
-    raw = (err as { message: string }).message
-  }
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  if (SAFE_START_REASONS.has(trimmed)) return trimmed
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    try {
-      const parsed = JSON.parse(trimmed) as { message?: unknown }
-      if (typeof parsed.message === 'string') {
-        const inner = parsed.message.trim()
-        if (SAFE_START_REASONS.has(inner)) return inner
-      }
-    } catch {
-      return null
-    }
-  }
-  return null
-}
 
 function Scope({ review }: { review: Review }) {
   return <>
@@ -100,12 +62,13 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
     let current = true
     async function load() {
       const project = await api.ActiveProject()
-      if (!project) throw new Error()
+      if (!project) throw new Error('Select a project before previewing a run.')
       const value = await api.ReviewWorkflow(project, workflow.id)
-      if (value.project.id !== project || value.workflow.id !== workflow.id || value.workflow.versionId !== workflow.versionId) throw new Error()
+      if (value.project.id !== project) throw new Error('The active project changed. Reopen the run dialog.')
+      if (value.workflow.id !== workflow.id || value.workflow.versionId !== workflow.versionId) throw new Error('The workflow version changed. Reopen the saved workflow.')
       if (current) setReview(value)
     }
-    load().catch(() => { if (current) setError('Select a project, check its files and reopen the saved workflow.') })
+    load().catch(err => { if (current) setError(safeBackendReason(err) ?? 'Select a project, check its files and reopen the saved workflow.') })
     return () => { current = false; mounted.current = false; el.close?.() }
   }, [workflow])
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0 }, [preview, result, running])
@@ -121,7 +84,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
     setError('')
     try {
       const project = await api.ActiveProject()
-      if (project !== review.project.id) throw new Error()
+      if (project !== review.project.id) throw new Error('The active project changed. Reopen the run dialog.')
       if (!review.trusted) {
         await api.ConfirmWorkflow(project, workflow.id, workflow.versionId, review.digest)
         setReview({ ...review, trusted: true })
@@ -132,7 +95,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
       setPreview(next)
     } catch (err) {
       const reason = safeBackendReason(err)
-      setError(reason ?? 'Preview unavailable. Check the project, files, inputs and executable paths. Remove project and profile environment references. Reopen to review changes.')
+      setError(reason ?? 'Preview unavailable. Reopen the workflow and try again.')
     } finally { setBusy(false) }
   }
   async function start() {
@@ -177,6 +140,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
         : preview ? <Preview preview={preview} /> : review ? <>
           <h3>Run inputs</h3>
           <p>Use nonsecret values. Vela stores them with this run.</p>
+          {missing && <p>Fill in every required run input.</p>}
           {Object.keys(inputs).map(name => <label key={name}>{name}{workflow.definition.Inputs?.[name]?.Required && ' · Required'}
             <textarea aria-label={name} required={workflow.definition.Inputs?.[name]?.Required} disabled={busy} rows={2}
               value={inputs[name]} onChange={e => setInputs({ ...inputs, [name]: e.target.value })} /></label>)}

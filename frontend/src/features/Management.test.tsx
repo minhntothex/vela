@@ -52,6 +52,27 @@ async function start(page: string) {
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
 const change = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
+test('profile Save displays approved causes and hides arbitrary service errors', async () => {
+  await start('Agents')
+  await click('Add profile')
+  change('Profile name', 'Reader')
+  for (const message of [
+    'Remove environment references from the agent profile. Vela cannot apply them.',
+    'That profile name is already in use. Choose another name.',
+    'Enter an absolute executable path or leave it blank to search PATH.',
+    'Enter a model ID or alias without spaces or leading flags.',
+    'Unsupported effort for this agent. Edit the profile or use the CLI default.',
+  ]) {
+    invoke.mockRejectedValueOnce(new Error(message))
+    await click('Save profile')
+    await screen.findByText(message)
+  }
+  invoke.mockRejectedValueOnce(new Error('private diagnostic'))
+  await click('Save profile')
+  await screen.findByText(/Could not save the profile/)
+  expect(screen.queryByText(/private diagnostic/)).toBeNull()
+})
+
 test('selects a picked workspace and reflects removal in the sidebar', async () => {
   await start('Projects')
   await click('Add project')

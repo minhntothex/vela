@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { RunDialog } from './RunDialog'
+import { safeBackendReason } from './safeBackendReason'
 import { Editor } from '../Editor'
 import { newStep, stepIssues, StepType, type Workflow, type WorkflowSummary } from './definition'
 import './workflows.css'
@@ -48,8 +49,8 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
     setNotice('')
     try {
       await operation()
-    } catch {
-      setError(failure)
+    } catch (err) {
+      setError(safeBackendReason(err, draft?.definition.Steps) ?? failure)
     } finally {
       pending.current = false
       setBusy(false)
@@ -83,8 +84,9 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
         await api.ValidateWorkflow(draft.definition)
       } catch (reason) {
         const step = reason instanceof Error && /^step ([\w-]+):/.exec(reason.message)
-        setError(step ? 'Check “' + step[1] + '” for missing fields, invalid paths or execution settings.'
-          : 'Could not validate. Check the name, step IDs, required fields and desktop connection.')
+        setError(safeBackendReason(reason, draft.definition.Steps) ?? (step && draft.definition.Steps?.some(s => s.ID === step[1])
+          ? 'Check the configuration of step ' + step[1] + '.'
+          : 'Could not validate. Check the name, step IDs, required fields and desktop connection.'))
         return
       }
       if (save) edit(await api.SaveWorkflow(draft), 'Saved locally')
