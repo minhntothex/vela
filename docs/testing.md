@@ -30,6 +30,19 @@ These are test specifications and proposed budgets. No runtime benchmarks or acc
 3. Use component tests for forms, controls, event reduction, and virtualized logs. Run browser flows with a test bridge.
 4. Run the [sample workflow](examples/feature.yaml) with real Codex and Claude Code on both target systems before release. Record versions, OS, observed results, and any skipped capabilities. Browser tests cannot validate native process cleanup.
 
+## Live agent turns
+
+Set by the user on 2026-12-21. Every step that spends real agent turns uses these profiles unless the step says otherwise:
+
+| Agent | Model | Effort |
+|---|---|---|
+| Claude Code | Haiku 5.5, ID `claude-haiku-5-5` (alias `haiku`) | `medium` |
+| Codex | `gpt-6-luna` | `medium` |
+
+- Set the model and effort on the saved profile, not in a prompt. Record the model the CLI actually reports next to each result. If the CLI rejects a value, record the provider message, change nothing else, and report it before trying another model.
+- Earlier evidence used other models (Claude `sonnet`, Codex CLI default `gpt-6.3-astra`). Do not compare turn counts or behaviour across models without saying so.
+- The turn cap of each step still applies. Count failed turns. Stop at a quota or authentication error.
+
 ## Proposed budgets
 
 | Measurement | Initial target |

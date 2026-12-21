@@ -18,3 +18,4 @@ Use English for repository content. Read the [V1 plan](docs/plan.md) and the [st
 - Only velaX0 updates the shared step list on `main`. Use the latest accepted base for dependent steps. Do not overwrite another agent's branch or discard work to synchronize it.
 - Before opening the next milestone, verify the current milestone's exit check in the plan. Keep missing evidence visible. A cross-compile alone cannot establish native behavior.
 - Keep backlog work out of V1 unless the user changes the scope.
+- Live agent turns use the models and effort in [Live agent turns](docs/testing.md#live-agent-turns). Do not substitute others.
