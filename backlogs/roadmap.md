@@ -21,13 +21,25 @@ Fixes only, from the X2 audit and the M7.5 and M7.10 evidence.
 
 ## v1.1.0
 
-Run the workflows you want. Everything else waits.
+Versions v1.1.0 to v1.4.0 serve one goal: run the workflows you want. Everything else waits. Each is small enough to review and release alone, in this order.
+
+Easier authoring. No engine change.
+
+- [Insert variable menu](insert-variable-menu.md)
+- Edit a workflow's YAML in the app.
+- Share Check CLI results between profiles that use the same agent and executable.
+
+## v1.2.0
+
+- [Conditions](dependency-graphs.md#conditions), without the rest of dependency graphs. A design note comes first because skipped steps change what later steps may reference.
+
+## v1.3.0
+
+- [Bounded loops](bounded-loops.md), for implement, review and fix rounds. It builds on conditions and needs its own design note for checkpoints, replay and rerun.
+
+## v1.4.0
 
 - [Agent capability profiles](agent-capability-profiles.md)
-- [Bounded loops](bounded-loops.md), for implement, review and fix rounds.
-- [Conditions](dependency-graphs.md#conditions), without the rest of dependency graphs.
-- [Insert variable menu](insert-variable-menu.md)
-- Edit a workflow's YAML in the app, and share Check CLI results between profiles that use the same agent and executable.
 
 ## v2.0.0
 
