@@ -23,12 +23,17 @@ import (
 
 func executionFixture(t *testing.T, source string, cfg events.HubConfig, secrets ...string) (*Runs, *Executions, RunRequest) {
 	t.Helper()
+	return executionFixtureWith(t, source, cfg, func(db *storage.Store) *Management { return New(db, secrets...) })
+}
+
+func executionFixtureWith(t *testing.T, source string, cfg events.HubConfig, newManagement func(*storage.Store) *Management) (*Runs, *Executions, RunRequest) {
+	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
 	db, err := storage.Open(ctx, filepath.Join(dir, "exec.db"))
 	check(t, err)
 	t.Cleanup(func() { db.Close() })
-	m := New(db, secrets...)
+	m := newManagement(db)
 	store, err := artifacts.Open(dir, 1<<20)
 	check(t, err)
 	t.Cleanup(func() { store.Close() })

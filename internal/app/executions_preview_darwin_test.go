@@ -12,11 +12,116 @@ import (
 	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/artifacts"
+	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/events"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 )
+
+type diagnosticAgent struct {
+	executor.Adapter
+	text string
+}
+
+func (a diagnosticAgent) Run(_ context.Context, attempt executor.Attempt, emit func(executor.Event)) error {
+	emit(executor.Event{Key: attempt.Key, Kind: executor.Diagnostic, Text: a.text})
+	emit(executor.Event{Key: attempt.Key, Kind: executor.Terminal, Result: executor.Result{Status: executor.Completed}})
+	return nil
+}
+
+func TestDesktopAmbientRedaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	const value = "mock=xyz"
+	t.Setenv("VELA_tOkEn_TEST", value)
+	t.Setenv("VELA_KEY", "short77")
+	t.Setenv("VELA_NOTE", "ordinary-note")
+	t.Setenv("VELA_PASSWORD", "fixture-pass")
+	t.Setenv("VELA_SECRET", "fixture-private")
+	t.Setenv("VELA_KEY_LONG", "fixture-long")
+	r, execs, req := executionFixtureWith(t, `version: 1
+name: Ambient
+inputs:
+  task: {type: string, required: true}
+steps:
+  - id: emit
+    type: command
+    executable: /bin/sh
+    args: ["-c", 'echo "out $VELA_tOkEn_TEST $VELA_KEY $VELA_NOTE"; echo "err $VELA_tOkEn_TEST" >&2']
+    outputs:
+      out: {source: stdout, filename: out.txt, required: true}
+`, events.HubConfig{}, NewDesktop)
+	for _, sensitive := range []string{value, "fixture-pass", "fixture-private", "fixture-long"} {
+		if r.m.public("prefix " + sensitive) {
+			t.Fatal("free text accepted an ambient credential")
+		}
+	}
+	preview, err := r.PreviewRun(ctx, req)
+	check(t, err)
+	run, err := r.StartRun(ctx, preview.Token)
+	check(t, err)
+	detail := waitRunSettled(t, ctx, r, execs, run.ID)
+	if detail.Status != storage.Completed {
+		t.Fatalf("command status %s", detail.Status)
+	}
+	assertMasked := func(text string, want ...string) {
+		t.Helper()
+		if strings.Contains(text, value) {
+			t.Fatal("ambient credential leaked")
+		}
+		for _, s := range want {
+			if !strings.Contains(text, s) {
+				t.Fatalf("missing %q", s)
+			}
+		}
+	}
+	checkLogs := func(key executor.AttemptKey, want ...string) {
+		t.Helper()
+		page, err := execs.store.ReadLogs(key, artifacts.LogReadOptions{Limit: 20})
+		check(t, err)
+		raw, err := json.Marshal(page.Entries)
+		check(t, err)
+		assertMasked(string(raw), want...)
+		export, err := execs.ExportAttemptLogs(ctx, LogExportRequest{
+			RunID: key.RunID, StepID: key.StepID, AttemptID: key.AttemptID, Format: "text",
+		})
+		check(t, err)
+		assertMasked(export.Content, want...)
+	}
+	id := detail.Steps[0].Attempts[0].ID
+	const stdout = "out [REDACTED] short77 ordinary-note"
+	checkLogs(executor.AttemptKey{RunID: run.ID, StepID: "emit", AttemptID: id}, stdout, "err [REDACTED]")
+	out, err := execs.PreviewArtifact(ctx, ArtifactPreviewRequest{RunID: run.ID, StepID: "emit", AttemptID: id, Name: "out"})
+	check(t, err)
+	assertMasked(out.Content, stdout)
+
+	// Seed an older snapshot directly, since desktop validation rejects this input.
+	db := r.m.db
+	ver := storage.WorkflowVersion{ID: "v-agent", WorkflowID: "wf-agent", Definition: workflow.Definition{
+		Version: 1, Name: "Diagnostic", Inputs: map[string]workflow.Input{"task": {Type: "string"}},
+		Steps: []workflow.Step{{ID: "plan", Type: workflow.Agent, Agent: "claude", Prompt: "plan"}},
+	}}
+	check(t, db.SaveWorkflowVersion(ctx, ver))
+	const runID = "diagnostic"
+	_, err = db.CreateRunSnapshot(ctx, runID, ver.ID, t.TempDir(), workflow.NonsecretInputs{"task": value})
+	check(t, err)
+	scheduler := engine.Scheduler{
+		Snapshots: db, Artifacts: execs.store, LogSecrets: r.m.secrets,
+		Adapter: func(_, _ string) executor.Adapter { return diagnosticAgent{text: "diagnostic " + value} },
+	}
+	result, err := scheduler.Run(ctx, runID)
+	check(t, err)
+	if result.Status != engine.Completed {
+		t.Fatalf("agent status %s", result.Status)
+	}
+	checkLogs(executor.AttemptKey{RunID: runID, StepID: "plan", AttemptID: result.Steps[0].Attempts[0].ID}, "diagnostic [REDACTED]")
+	snapshot, err := execs.GetRunSnapshot(ctx, runID)
+	check(t, err)
+	raw, err := json.Marshal(snapshot)
+	check(t, err)
+	assertMasked(string(raw), "[REDACTED]")
+}
 
 func TestExportAttemptLogsRedactsFiltersAndBounds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

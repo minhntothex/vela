@@ -118,7 +118,7 @@ func main() {
 		log.Fatal("cannot open application data")
 	}
 	defer db.Close()
-	management := app.New(db)
+	management := app.NewDesktop(db)
 	store, err := artifacts.Open(filepath.Join(base, "Vela"), 1<<20)
 	if err != nil {
 		log.Fatal("cannot open artifact store")

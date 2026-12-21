@@ -29,6 +29,19 @@ func New(db *storage.Store, knownSecrets ...string) *Management {
 	return &Management{db: db, secrets: slices.Clone(knownSecrets)}
 }
 
+// NewDesktop snapshots ambient credentials for redaction only.
+func NewDesktop(db *storage.Store) *Management {
+	namePattern := regexp.MustCompile(`(?i)key|token|secret|password`)
+	var secrets []string
+	for _, entry := range os.Environ() {
+		name, value, _ := strings.Cut(entry, "=")
+		if len(value) >= 8 && namePattern.MatchString(name) {
+			secrets = append(secrets, value)
+		}
+	}
+	return New(db, secrets...)
+}
+
 var (
 	errInvalid = errors.New("invalid or sensitive configuration")
 	errStore   = errors.New("record unavailable, changed or in use")
