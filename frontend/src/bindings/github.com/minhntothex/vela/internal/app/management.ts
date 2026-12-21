@@ -57,6 +57,13 @@ export function ListWorkflows(): $CancellablePromise<$models.WorkflowSummary[] |
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ListWorkflows");
 }
 
+/**
+ * PromptReferences returns insertable templates for a zero-based step index.
+ */
+export function PromptReferences(d: workflow$0.Definition, index: number): $CancellablePromise<string[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.PromptReferences", d, index);
+}
+
 export function RemoveProfile(id: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.RemoveProfile", id);
 }

@@ -2,7 +2,9 @@ package workflow
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -10,6 +12,44 @@ var identifier = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 
 type reference struct {
 	root, name, producer string
+}
+
+// PromptReferences works on incomplete drafts without reading or resolving files.
+func (d Definition) PromptReferences(index int, contextFiles map[string]string) []string {
+	refs := []string{}
+	if index < 0 || index >= len(d.Steps) || d.Steps[index].Type != Agent {
+		return refs
+	}
+	positions := make(map[string]int, len(d.Steps))
+	for i, step := range d.Steps {
+		if _, duplicate := positions[step.ID]; duplicate {
+			return refs
+		}
+		positions[step.ID] = i
+	}
+	add := func(expression string) {
+		ref, err := parseReference(expression, false)
+		if err != nil || ref.root == "steps" && d.validateProducer(ref, index, positions) != nil {
+			return
+		}
+		refs = append(refs, "{{ "+expression+" }}")
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Inputs)) {
+		add("inputs." + name)
+	}
+	for _, step := range d.Steps[:index] {
+		if step.Type != Agent && step.Type != Command {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(step.Outputs)) {
+			// Desktop preview and execution supply no AllowPath policy.
+			add("steps." + step.ID + ".outputs." + name + ".content")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(contextFiles)) {
+		add("project.context." + name)
+	}
+	return refs
 }
 
 // parseReference checks a bare expression. Evidence uses an output reference

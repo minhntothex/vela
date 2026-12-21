@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { OutputSource, StepType, uniqueID, validID, type Definition, type Step, type Output } from './definition'
+import { PromptField } from './PromptField'
 
 function NamedFields<T extends { Required: boolean }>({ title, values, create, change, children }: {
   title: string
@@ -79,7 +80,9 @@ function ProfileField({ agent, value, change }: { agent: string; value: string; 
   </select></label>
 }
 
-export function Fields({ step, patch, file, switchSource }: {
+export function Fields({ definition, index, step, patch, file, switchSource }: {
+  definition: Definition
+  index: number
   step: Step
   patch: (changes: Partial<Step>) => void
   file: boolean
@@ -101,15 +104,9 @@ export function Fields({ step, patch, file, switchSource }: {
       {step.Type === StepType.Approval && <label>Target step ID<input value={step.Target}
         onChange={e => patch({ Target: e.target.value })} /></label>}
     </div>
-    {agent && <>
-      <div className="label-line"><strong>Prompt</strong>
-        <select aria-label="Prompt source" value={file ? 'file' : 'inline'} onChange={e => switchSource(e.target.value === 'file')}>
-          <option value="inline">Inline</option><option value="file">Markdown file</option>
-        </select>
-      </div>
-      {file ? <label>Project-relative path<input value={step.PromptFile} onChange={e => patch({ PromptFile: e.target.value })} /></label>
-        : <textarea aria-label="Prompt" rows={6} value={step.Prompt} onChange={e => patch({ Prompt: e.target.value })} />}
-    </>}
+    {agent && <PromptField key={String(file)} definition={definition} index={index} file={file}
+      switchSource={switchSource} value={file ? step.PromptFile : step.Prompt}
+      change={value => patch(file ? { PromptFile: value } : { Prompt: value })} />}
     {step.Type === StepType.Command && <>
       <Items label="Argument" values={step.Args} change={Args => patch({ Args })} />
       {step.AcceptedExitCodes?.map((code, i) => <div className="wf-line" key={i}>

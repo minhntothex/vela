@@ -6,7 +6,7 @@ import { newStep, OutputSource, stepIssues, StepType, type Workflow } from './de
 const api = vi.hoisted(() => ({
   ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ValidateWorkflow: vi.fn(), SaveWorkflow: vi.fn(),
   DuplicateWorkflow: vi.fn(), RemoveWorkflow: vi.fn(), ImportWorkflow: vi.fn(), ExportWorkflow: vi.fn(),
-  ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(), ListProfiles: vi.fn(),
+  ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(), ListProfiles: vi.fn(), PromptReferences: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => ({}))
@@ -47,6 +47,70 @@ async function editor() {
   click('Release')
   await screen.findByLabelText('Prompt')
 }
+
+test('Insert variable uses the current draft, replaces the selection and returns the caret', async () => {
+  const refs = ['{{ inputs.task }}', '{{ project.context.rules }}']
+  api.PromptReferences.mockResolvedValue(refs)
+  await editor()
+  fill('Prompt', 'Before old after')
+  const prompt = screen.getByLabelText('Prompt') as HTMLTextAreaElement
+  prompt.setSelectionRange(7, 10)
+  click('Insert variable')
+  const menu = await screen.findByRole('menu', { name: 'Prompt variables' })
+  const items = within(menu).getAllByRole('menuitem')
+  expect(document.activeElement).toBe(items[0])
+  fireEvent.keyDown(items[0], { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(items[1])
+  fireEvent.keyDown(items[1], { key: 'Escape' })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Insert variable' }))
+  expect(prompt.value).toBe('Before old after')
+  click('Insert variable')
+  fireEvent.click(await screen.findByRole('menuitem', { name: refs[1] }))
+  expect(api.PromptReferences).toHaveBeenCalledWith(expect.objectContaining({ Name: 'Release' }), 0)
+  expect(prompt.value).toBe('Before ' + refs[1] + ' after')
+  expect(document.activeElement).toBe(prompt)
+  expect(prompt.selectionStart).toBe(7 + refs[1].length)
+  click('Insert variable')
+  fireEvent.click(await screen.findByRole('menuitem', { name: refs[0] }))
+  expect(prompt.value).toBe('Before ' + refs[1] + refs[0] + ' after')
+})
+
+test('Copy variable preserves the prompt file path and confirms only successful copies', async () => {
+  const ref = '{{ steps.plan.outputs.spec.content }}'
+  const review = { ...newStep(StepType.Agent), ID: 'review', PromptFile: 'review.md' }
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Steps: [plan, review] } })
+  api.PromptReferences.mockResolvedValue([ref])
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'))
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  try {
+    await editor()
+    fill('Selected step', '1')
+    click('Copy variable')
+    fireEvent.click(await screen.findByRole('menuitem', { name: ref }))
+    expect(api.PromptReferences).toHaveBeenCalledWith(expect.objectContaining({ Steps: [plan, review] }), 1)
+    await screen.findByText('Copied ' + ref + ' to the clipboard.')
+    expect(writeText).toHaveBeenCalledWith(ref)
+    click('Copy variable')
+    fireEvent.click(await screen.findByRole('menuitem', { name: ref }))
+    await screen.findByText(/Clipboard unavailable/)
+    screen.getByDisplayValue('review.md')
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})
+
+test('opening the menu refreshes references and never offers stale items', async () => {
+  api.PromptReferences.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('private'))
+  await editor()
+  click('Insert variable')
+  await screen.findByText('No variables available for this step.')
+  click('Insert variable')
+  click('Insert variable')
+  await screen.findByText(/Could not load variables/)
+  expect(screen.queryByRole('menuitem')).toBeNull()
+})
 
 test('inline and file drafts survive source changes, step navigation and renaming without mixing serialized sources', async () => {
   await editor()

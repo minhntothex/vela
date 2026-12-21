@@ -14,6 +14,8 @@ The sample describes a proposed V1 schema. It is a design fixture until the pars
 
 ## Variables and outputs
 
+Choose **Insert variable** to insert a workflow input, an earlier enabled step’s output or an active project context name at the cursor. Use the arrow keys to choose, Enter to insert and Escape to close. For a Markdown prompt, **Copy variable** copies the reference to paste into your file. Desktop prompts currently support output content only. Moving or disabling a producer leaves existing references in place for validation.
+
 | Expression | Meaning |
 |---|---|
 | `{{ inputs.task }}` | The supplied task description |

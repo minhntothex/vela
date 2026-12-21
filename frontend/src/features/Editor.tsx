@@ -164,7 +164,7 @@ export function Editor({ active, definition, issues, update }: Props) {
             <button onClick={() => replace(rows.filter((_, i) => i !== index), Math.max(0, index - 1))}>Delete step</button>
           </div>
           {view.inactive && <small>Only the selected prompt source is saved. The other draft stays available until you close this workflow.</small>}
-          <Fields step={step} patch={patch} file={view.file} switchSource={switchSource} />
+          <Fields definition={definition} index={index} step={step} patch={patch} file={view.file} switchSource={switchSource} />
         </div> : <p>Add a step to start editing.</p>}
       </section>
       {open && <Divider panel="output-panel" label="Resize output" value={height} min={20} max={55} onChange={setHeight} />}
