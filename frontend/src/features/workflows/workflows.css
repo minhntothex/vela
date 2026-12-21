@@ -7,6 +7,9 @@
 }
 .wf header h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .wf header > :not(h2) { flex: none }
+.wf-yaml { display: flex; flex-direction: column; height: 100%; padding: 12px 20px 20px }
+.wf-yaml small { color: var(--muted) }
+.wf .wf-yaml textarea { flex: 1; min-height: 0; resize: none; tab-size: 2 }
 .wf .wf-open { flex: 1 1 180px; color: var(--ink); text-align: left; justify-content: flex-start }
 .wf button:disabled { opacity: .55 }
 .wf :is(.row, fieldset, .wf-line, .wf-alert, .wf-tools) button { padding: 6px 9px; font-size: 13px }
