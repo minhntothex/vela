@@ -2,6 +2,17 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.0.1 (2026-12-21)
+
+Fixes from the v1.0.0 audit and live checks.
+
+- Run preview, workflow Save, Import and profile Save say what failed instead of one generic message. Saving a profile with environment references is refused.
+- A failed Codex or Claude turn keeps a short provider message as its reason, for example a model the account cannot use. The message is redacted and limited to 300 bytes.
+- Interrupt is now reported as available for Claude Code 2.1.353 and codex-cli 0.179.0, after a live check of each.
+- "Default shell" and "Maximum attempts" are removed from Settings because they had no effect.
+- The Agents screen notes that an account may not be able to use every listed Codex model.
+- README, product, technical and testing documents no longer describe features that are not in v1.0.x.
+
 ## v1.0.0 (2026-12-21)
 
 First release for macOS 14 and later. The [disk image](docs/macos.md) includes
