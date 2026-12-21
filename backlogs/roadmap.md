@@ -8,6 +8,27 @@ This file is the only place that assigns work to a version. Item files do not re
 
 The V1 scope in the [product document](../docs/product.md). Progress is tracked in the [step list](../docs/steps.md).
 
+## v1.0.1
+
+Fixes only, from the X2 audit and the M7.5 and M7.10 evidence.
+
+- Say which cause blocked a run preview, a save or an import, instead of one generic message.
+- Refuse environment references and `workspace-write` at save time when the run cannot honour them, and hide or remove the Settings "Default shell" and "Maximum attempts" until they take effect.
+- Show only Codex models the account can use, or report the provider's rejection in the run log.
+- Accept newer patch versions of Claude Code and Codex for Interrupt, with a check against the live CLI.
+- Fix stale claims in the README, product, technical and testing documents.
+- Show a visible status when deferred recovery keeps retrying, and an error when profiles fail to load.
+
+## v1.1.0
+
+Run the workflows you want. Everything else waits.
+
+- [Agent capability profiles](agent-capability-profiles.md)
+- [Bounded loops](bounded-loops.md), for implement, review and fix rounds.
+- [Conditions](dependency-graphs.md#conditions), without the rest of dependency graphs.
+- [Insert variable menu](insert-variable-menu.md)
+- Edit a workflow's YAML in the app, and share Check CLI results between profiles that use the same agent and executable.
+
 ## v2.0.0
 
 - [UI redesign](ui-redesign.md) in [GPUI](gpui-native-ui.md). Starts with the GPUI spike.
@@ -22,14 +43,11 @@ The V1 scope in the [product document](../docs/product.md). Progress is tracked 
 Not assigned to a version.
 
 - [OpenCode adapter](opencode-adapter.md)
-- [Insert variable menu](insert-variable-menu.md)
 - [Team workflow parity](team-workflow-parity.md)
-- [Agent capability profiles](agent-capability-profiles.md)
 - [Session continuity](session-continuity.md)
 - [Agent questions](agent-questions.md)
-- [Bounded loops](bounded-loops.md)
 - [Cloud sync](cloud-sync.md)
-- [Dependency graphs](dependency-graphs.md)
+- [Dependency graphs](dependency-graphs.md), except its Conditions section, which is in v1.1.0
 - [Git and PR integrations](git-and-pr-integrations.md)
 - [Interactive terminal](interactive-terminal.md)
 - [Multi-agent review](multi-agent-review.md)
