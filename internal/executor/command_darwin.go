@@ -23,6 +23,7 @@ type Command struct {
 	Timeout           time.Duration // Zero uses the caller's deadline.
 	Secrets           []string
 	OnOutput          func(stream string, chunk []byte)
+	StdoutLimit       int // Raises the 64 KiB of stdout kept; stderr is unaffected.
 }
 
 type Output struct {
@@ -59,8 +60,8 @@ func RunCommand(ctx context.Context, attempt Attempt, command Command) CommandRe
 
 	cmd := exec.Command(command.Executable, command.Args...)
 	cmd.Dir = attempt.Workspace
-	stdout := capture{stream: "stdout", onOutput: command.OnOutput}
-	stderr := capture{stream: "stderr", onOutput: command.OnOutput}
+	stdout := capture{stream: "stdout", onOutput: command.OnOutput, limit: max(captureLimit, command.StdoutLimit)}
+	stderr := capture{stream: "stderr", onOutput: command.OnOutput, limit: captureLimit}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := process.Run(ctx, cmd)
 	out.Stdout = stdout.output(command.Secrets)
@@ -104,11 +105,12 @@ type capture struct {
 	truncated bool
 	stream    string
 	onOutput  func(stream string, chunk []byte)
+	limit     int // Bytes retained, before and after redaction.
 }
 
 func (c *capture) Write(p []byte) (int, error) {
 	c.mu.Lock()
-	n := min(len(p), captureLimit-c.buf.Len())
+	n := min(len(p), c.limit-c.buf.Len())
 	c.buf.Write(p[:n])
 	c.truncated = c.truncated || n < len(p)
 	cb, stream := c.onOutput, c.stream
@@ -139,8 +141,8 @@ func (c *capture) output(secrets []string) Output {
 		text += suffix
 	}
 	text = redact.Text(text, secrets...)
-	if len(text) > captureLimit {
-		text = text[:captureLimit]
+	if len(text) > c.limit {
+		text = text[:c.limit]
 		truncated = true
 	}
 	return Output{Text: text, Truncated: truncated}

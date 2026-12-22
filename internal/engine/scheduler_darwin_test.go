@@ -108,7 +108,7 @@ func TestSchedulerStops(t *testing.T) {
 			case "missing file", "stale file":
 				d.Steps[0].Outputs["plan"] = workflow.Output{Source: workflow.File, Path: "plan.md", Filename: "plan.md", Required: true}
 			case "truncated stdout":
-				d.Steps[2].Args = []string{"%070000d", "1"}
+				d.Steps[2].Args = []string{"%01048577d", "1"} // One byte over the store limit.
 			case "command failure":
 				d.Steps[2].Executable = "/bin/sh"
 				d.Steps[2].Args = []string{"-c", "printf tests; exit 2"}

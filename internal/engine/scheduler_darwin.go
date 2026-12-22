@@ -542,6 +542,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			OnOutput: func(stream string, chunk []byte) {
 				recordLogErr(logWriter.WriteChunk(stream, chunk))
 			},
+			StdoutLimit: stdoutLimit(step, s.Artifacts.Limit()),
 		})
 		result = cmd.Terminal.Result
 		known = cmd.ExitCode != nil
@@ -577,6 +578,17 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		return nil, Failed, err
 	}
 	return outputs, Completed, nil
+}
+
+// stdoutLimit keeps as much stdout as the artifact store accepts, only for a
+// step that publishes it.
+func stdoutLimit(step workflow.Step, storeLimit int64) int {
+	for _, out := range step.Outputs {
+		if out.Source == workflow.Stdout || out.Source == workflow.FinalLine {
+			return int(storeLimit)
+		}
+	}
+	return 0
 }
 
 func verifyEvidence(r StepResolver, d workflow.Definition, gate workflow.Step) ([]artifacts.Metadata, error) {

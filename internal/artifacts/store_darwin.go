@@ -91,6 +91,9 @@ func Open(dir string, maxBytes int64) (*Store, error) {
 
 func (s *Store) Close() error { return s.root.Close() }
 
+// Limit is the largest artifact the store accepts, in bytes.
+func (s *Store) Limit() int64 { return s.limit }
+
 // Capture retains the pre-dispatch workspace handle and hashes. Close it
 // after publishing or when the attempt fails.
 type Capture struct {
