@@ -59,7 +59,7 @@ Not assigned to a version.
 - [Session continuity](session-continuity.md)
 - [Agent questions](agent-questions.md)
 - [Cloud sync](cloud-sync.md)
-- [Dependency graphs](dependency-graphs.md), except its Conditions section, which is in v1.1.0
+- [Dependency graphs](dependency-graphs.md), except its Conditions section, which is in v1.2.0
 - [Git and PR integrations](git-and-pr-integrations.md)
 - [Interactive terminal](interactive-terminal.md)
 - [Multi-agent review](multi-agent-review.md)
@@ -69,6 +69,7 @@ Not assigned to a version.
 - [Standalone runner and API](standalone-runner-and-api.md)
 - [Usage analytics](usage-analytics.md)
 - [Workflow canvas](workflow-canvas.md)
+- Tests that can fail on a busy machine: `LiveLog.perf`, profile saving in `Management`, keyboard navigation in `Shell`, and `TestM71ProcessStress10Children`. They pass alone.
 
 ## Dropped
 

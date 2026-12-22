@@ -2,6 +2,24 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.2.0 (2026-12-22)
+
+Conditions. A step can run or be skipped based on a run input or an earlier result.
+
+- Add **Run only when** to any step in the editor or `when` in YAML. The tests are present, absent, equals, not equals and contains, and all of them must hold. See the [guide](docs/workflow.md#conditions) and the [example](docs/examples/conditions.yaml).
+- A step skipped by its condition leaves empty text for later steps. **Validate** warns about steps that may receive it.
+- An approval can have a condition too. If it is not met, the protected step runs without asking. The preview names each approval that may be bypassed, and **Start run** waits until you acknowledge it. The native confirmation repeats the warning.
+- The monitor shows why a step was skipped. It names the reference and test, not the compared value.
+- Fixed: feedback typed as an approval appeared could be lost, and feedback for one approval could be sent with the next.
+
+Upgrading updates the local database. Back up `~/Library/Application Support/Vela` first if you may want to return to v1.1.0.
+
+Known limits:
+
+- When a skipped step leaves an agent prompt empty, that step fails and the history does not say why. The preview warns about it, and the step's resolved inputs explain it.
+- There is no `or`, nesting, number comparison or condition on a failed step.
+- Approving a gate shows bypass warnings for later approvals only in the native confirmation.
+
 ## v1.1.0 (2026-12-21)
 
 Easier authoring. The engine did not change.
