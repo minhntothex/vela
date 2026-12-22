@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,14 +69,60 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 	}
 	if start {
 		lines = append(lines, "Commands can change files. Agents may send prompts to their provider.")
+		type group struct {
+			step   app.StepPreview
+			rounds []string
+		}
+		var groups []group
+		indices := map[string]int{}
+		profiles := map[string]map[string]bool{}
 		for _, step := range preview.Steps {
+			if step.Loop == "" || step.SourceID == "" {
+				continue
+			}
+			key := step.Loop + ":" + step.SourceID
+			if profiles[key] == nil {
+				profiles[key] = map[string]bool{}
+			}
+			profiles[key][step.Profile] = true
+		}
+		for _, step := range preview.Steps {
+			if step.Loop != "" && step.SourceID == "" {
+				continue
+			}
+			key := step.ID
+			if step.Loop != "" {
+				data, _ := json.Marshal([]any{step.Loop, step.SourceID, step.Executable, step.Args, step.Policy, step.Profile})
+				key = string(data)
+			}
+			if i, ok := indices[key]; ok {
+				groups[i].rounds = append(groups[i].rounds, strconv.Itoa(step.Round))
+				continue
+			}
+			indices[key] = len(groups)
+			g := group{step: step}
+			if step.Loop != "" {
+				g.rounds = append(g.rounds, strconv.Itoa(step.Round))
+			}
+			groups = append(groups, g)
+		}
+		for _, g := range groups {
+			step := g.step
+			label := step.ID
+			if step.Loop != "" {
+				label = step.SourceID + " · rounds " + strings.Join(g.rounds, ",")
+			}
 			// A step that was not checked has no command to show.
 			if step.Executable == "" {
-				lines = append(lines, step.ID+" · "+step.Policy)
+				lines = append(lines, label+" · "+step.Policy)
 				continue
 			}
 			argv, _ := json.Marshal(append([]string{step.Executable}, step.Args...))
-			lines = append(lines, step.ID+" · "+step.Policy+" "+string(argv))
+			profile := ""
+			if step.Loop != "" && len(profiles[step.Loop+":"+step.SourceID]) > 1 {
+				profile = " · profile " + step.Profile
+			}
+			lines = append(lines, label+" · "+step.Policy+profile+" "+string(argv))
 		}
 	} else {
 		for _, path := range review.Project.ContextFiles {
@@ -94,6 +141,7 @@ func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, 
 	title, action := app.ConfirmDialogCopy(app.ConfirmActionFromContext(ctx), start)
 	message := confirmMessage(review, preview, start)
 	if len(message) > 8192 {
+		app.ConfirmationTooLong(ctx)
 		return false
 	}
 	response := make(chan bool, 1)
@@ -116,6 +164,18 @@ func saveFileDialog(_ context.Context, filename string) (string, error) {
 		SetFilename(filename).
 		CanCreateDirectories(true).
 		PromptForSingleSelection()
+}
+
+// limitPause checks the last run-level transition, including a pause request
+// that may have arrived in an earlier event batch.
+func limitPause(ctx context.Context, db interface {
+	PreviousRunStatus(context.Context, string, int64) (storage.Status, error)
+}, snap storage.RunDetail) bool {
+	if snap.Status != storage.Paused || !snap.LimitReached {
+		return false
+	}
+	previous, err := db.PreviousRunStatus(ctx, snap.RunID, snap.LastSequence)
+	return err == nil && previous != storage.PauseRequested
 }
 
 func main() {
@@ -163,6 +223,7 @@ func main() {
 			if snap.NextStep >= 0 && snap.NextStep < len(snap.Steps) {
 				desc.CurrentStepID = snap.Steps[snap.NextStep].StepID
 			}
+			desc.LimitReached = limitPause(ctx, db, snap)
 			for i := len(snap.Steps) - 1; i >= 0; i-- {
 				for j := len(snap.Steps[i].Attempts) - 1; j >= 0; j-- {
 					if r := snap.Steps[i].Attempts[j].Reason; r != "" {

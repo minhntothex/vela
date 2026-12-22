@@ -144,6 +144,7 @@ export interface RunDetail {
     "fromStep"?: string;
     "feedback"?: string;
     "uncertain"?: boolean;
+    "limitReached"?: boolean;
     "inputs": { [_ in string]?: string } | null;
     "steps": StepDetail[] | null;
     "pendingApproval"?: ApprovalSummary | null;
@@ -181,13 +182,6 @@ export enum Status {
      */
     $zero = "",
 
-    /**
-     * Requests are run-level events, not run states. The next run transition
-     * supersedes the request in the same transaction as the step boundary.
-     */
-    PauseRequested = "pause_requested",
-    CancelRequested = "cancel_requested",
-
     Pending = "pending",
     Running = "running",
     AwaitingApproval = "awaiting_approval",
@@ -197,6 +191,13 @@ export enum Status {
     Cancelled = "cancelled",
     Skipped = "skipped",
     Interrupted = "interrupted",
+
+    /**
+     * Requests are run-level events, not run states. The next run transition
+     * supersedes the request in the same transaction as the step boundary.
+     */
+    PauseRequested = "pause_requested",
+    CancelRequested = "cancel_requested",
 };
 
 /**
@@ -219,6 +220,13 @@ export interface StepConditionResult {
 
 export interface StepDetail {
     "stepId": string;
+    "sourceId"?: string;
+    "loop"?: string;
+    "round"?: number;
+    "limit"?: boolean;
+    "generatedConditions"?: number;
+    "skipReason"?: string;
+    "generatedResults"?: StepConditionResult[] | null;
     "position": number;
     "kind": string;
     "disabled": boolean;

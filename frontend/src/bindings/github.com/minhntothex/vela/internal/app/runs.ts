@@ -29,6 +29,13 @@ export function CancelRun(token: string): $CancellablePromise<void> {
 }
 
 /**
+ * ContinuePastLimit records the decision and resumes under one confirmation.
+ */
+export function ContinuePastLimit(req: $models.StepControlRequest): $CancellablePromise<$models.RunResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.ContinuePastLimit", req);
+}
+
+/**
  * DecideApproval records an explicit approval or rejection bound to the shown evidence version.
  * For approval, trust, confirmation, worker reservation, and workspace lease are all established
  * BEFORE committing the approval decision so a pre-dispatch failure never leaves an orphaned Running run.

@@ -30,6 +30,7 @@ type RunDescriptor struct {
 	CurrentStepID string
 	FailureReason string
 	Status        string
+	LimitReached  bool
 }
 
 // NotifierConfig injects storage, OS delivery, and navigation hooks so
@@ -70,7 +71,7 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 		if ev.StepID != "" {
 			continue
 		}
-		if _, _, ok := classifyNotification(ev.Status); ok {
+		if _, _, ok := classifyNotification(ev.Status); ok || ev.Status == "paused" {
 			candidate = ev
 		}
 	}
@@ -79,10 +80,12 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 	var hasDesc bool
 	// If a slow-consumer gap dropped a non-terminal awaiting_approval transition,
 	// consult the current snapshot so pending decisions still notify.
-	if candidate == nil && batch.Gap && batch.LastSequence > 0 && n.cfg.Describe != nil {
+	if batch.Gap && batch.LastSequence > 0 && n.cfg.Describe != nil {
 		desc, hasDesc = n.cfg.Describe(ctx, batch.RunID)
 		if hasDesc {
-			if _, _, ok := classifyNotification(desc.Status); ok {
+			_, _, notify := classifyNotification(desc.Status)
+			atLimit := desc.Status == "paused" && desc.LimitReached
+			if atLimit || candidate == nil && notify {
 				ev := events.RunEvent{
 					RunID:    batch.RunID,
 					Sequence: batch.LastSequence,
@@ -95,16 +98,26 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 	if candidate == nil {
 		return
 	}
-	if n.cfg.Enabled != nil && !n.cfg.Enabled(ctx) {
+	if !hasDesc && n.cfg.Describe != nil {
+		desc, hasDesc = n.cfg.Describe(ctx, candidate.RunID)
+	}
+	kind, title, ok := classifyNotification(candidate.Status)
+	if candidate.Status == "paused" {
+		if !hasDesc || desc.Status != "paused" || !desc.LimitReached || desc.CurrentStepID == "" {
+			return
+		}
+		kind, title, ok = "loop_limit", "Loop limit reached", true
+	}
+	if !ok || n.cfg.Enabled != nil && !n.cfg.Enabled(ctx) {
 		return
 	}
 	id := fmt.Sprintf("vela:%s:%d", candidate.RunID, candidate.Sequence)
-	if !n.markSeen(id) {
-		return
+	seenID := id
+	if kind == "loop_limit" {
+		seenID = "limit:" + candidate.RunID + ":" + desc.CurrentStepID
 	}
-	kind, title, _ := classifyNotification(candidate.Status)
-	if !hasDesc && n.cfg.Describe != nil {
-		desc, hasDesc = n.cfg.Describe(ctx, candidate.RunID)
+	if !n.markSeen(seenID) {
+		return
 	}
 	note := Notification{
 		ID:       id,
@@ -177,6 +190,8 @@ func formatNotificationBody(kind, runID string, desc RunDescriptor) string {
 		parts = append(parts, proj)
 	}
 	switch kind {
+	case "loop_limit":
+		parts = append(parts, "Continue with the last result or cancel the run")
 	case "awaiting_approval":
 		if step := strings.TrimSpace(desc.CurrentStepID); step != "" {
 			parts = append(parts, "Pending decision at "+step)

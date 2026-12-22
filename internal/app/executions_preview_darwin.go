@@ -388,7 +388,7 @@ func (e *Executions) PreviewArtifact(ctx context.Context, req ArtifactPreviewReq
 		if errors.Is(err, storage.ErrInvalidFilter) {
 			return ArtifactPreview{}, errInvalid
 		}
-		return ArtifactPreview{}, errStore
+		return ArtifactPreview{}, mapSafeError(err, errStore)
 	}
 	summary, found := findArtifactSummary(detail, runID, stepID, attemptID, name)
 	if !found {
@@ -443,11 +443,11 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 	}
 	snap, err := e.m.db.LoadRunSnapshot(ctx, runID)
 	if err != nil {
-		return ResolvedStepInputs{}, errStore
+		return ResolvedStepInputs{}, mapSafeError(err, errStore)
 	}
 	detail, err := e.m.db.LoadRunDetail(ctx, runID)
 	if err != nil {
-		return ResolvedStepInputs{}, errStore
+		return ResolvedStepInputs{}, mapSafeError(err, errStore)
 	}
 
 	var targetStep *workflow.Step
@@ -479,6 +479,9 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 	// A step skipped by hand keeps a "run" outcome, or none.
 	skipped := make(map[string]storage.ConditionOutcome)
 	for _, step := range detail.Steps {
+		if step.Status == storage.Skipped && step.SkipReason == "loop_passed" {
+			skipped[step.StepID] = storage.ConditionOwnFalse
+		}
 		if d := step.ConditionDecision; d != nil && d.Outcome != storage.ConditionRun && step.Status == storage.Skipped {
 			skipped[step.StepID] = d.Outcome
 		}
@@ -495,8 +498,15 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 	accepted := acceptedArtifactsByStep(detail)
 	var pending []string
 	truncated := false
+	ran, unsettled := resolutionProgress(detail.Steps, stepID)
 	resolved, err := workflow.ResolveStep(snap.Version.Definition, snap.Frozen, stepID, workflow.ResolveOptions{
+		Ran: ran,
 		ReadOutput: func(ref workflow.OutputReference) (string, error) {
+			if unsettled {
+				label := ref.StepID + "." + ref.Name
+				pending = append(pending, label)
+				return "[Pending output " + label + "]", nil
+			}
 			if skipped[ref.StepID] == storage.ConditionOwnFalse {
 				if ref.Path {
 					return "[Unavailable output " + ref.StepID + "." + ref.Name + "]", nil
@@ -575,6 +585,22 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 	}
 	out.Truncated = truncated
 	return out, nil
+}
+
+// resolutionProgress keeps references after unfinished loops pending.
+func resolutionProgress(steps []storage.StepDetail, consumer string) (func(string) bool, bool) {
+	completed := make(map[string]bool, len(steps))
+	unsettled, before := false, true
+	for _, step := range steps {
+		completed[step.StepID] = step.Status == storage.Completed
+		if step.StepID == consumer {
+			before = false
+		}
+		if before && step.Kind == "loop_limit" && step.Status != storage.Completed && step.Status != storage.Skipped {
+			unsettled = true
+		}
+	}
+	return func(id string) bool { return completed[id] }, unsettled
 }
 
 func acceptedArtifactsByStep(detail storage.RunDetail) map[string]map[string]storage.ArtifactSummary {

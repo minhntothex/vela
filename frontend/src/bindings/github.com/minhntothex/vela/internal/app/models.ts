@@ -186,6 +186,13 @@ export interface LogReadRequest {
     "query": string;
 }
 
+export interface LoopPreview {
+    "id": string;
+    "first": string;
+    "last": string;
+    "rounds": number;
+}
+
 /**
  * PermissionInteraction describes a pending runtime tool permission and whether the active adapter accepts replies.
  */
@@ -255,6 +262,10 @@ export interface Review {
 }
 
 export interface RunPreview {
+    "loops"?: LoopPreview[] | null;
+    "maxAgentTurns"?: number;
+    "longestSeconds"?: number;
+    "editsWithoutAsking"?: string[] | null;
     "token": string;
     "workspace": string;
     "steps": StepPreview[] | null;
@@ -302,6 +313,9 @@ export interface StepControlRequest {
 
 export interface StepPreview {
     "id": string;
+    "sourceId"?: string;
+    "loop"?: string;
+    "round"?: number;
     "executable": string;
     "profile": string;
     "policy": string;

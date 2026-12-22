@@ -136,7 +136,7 @@ func (e *Executions) GetRunSnapshot(ctx context.Context, runID string) (storage.
 		if errors.Is(err, storage.ErrInvalidFilter) {
 			return storage.RunDetail{}, errInvalid
 		}
-		return storage.RunDetail{}, errStore
+		return storage.RunDetail{}, mapSafeError(err, errStore)
 	}
 	detail.ProjectName = e.redact(detail.ProjectName)
 	detail.WorkflowName = e.redact(detail.WorkflowName)
