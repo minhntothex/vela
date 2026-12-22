@@ -49,7 +49,8 @@ steps:
       - -c
       - |
         # A copy of the index shows new files without changing yours.
-        index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index" || exit 1
+        index=$(mktemp "${TMPDIR:-/tmp}/vela-index.XXXXXX") || exit 1
+        cp "$(git rev-parse --git-path index)" "$index" || { rm -f "$index"; exit 1; }
         export GIT_INDEX_FILE="$index"
         git add -N . && echo Changes: && git status --short && git diff HEAD
         result=$?; rm -f "$index"; exit $result
