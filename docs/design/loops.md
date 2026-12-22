@@ -103,9 +103,9 @@ The review prompt must treat a failing test as Required and end with one line th
 
 Vela expands the loop when the run is created. Three rounds of three steps become nine step records, plus one limit record.
 
-- **Storage.** The expansion lives in the frozen run data, so a linked rerun copies it. One loader serves every reader that needs a run's steps: the run snapshot, the checkpoint and transitions, run detail, and the decision digest. The digest binds the expansion. Runs without one keep their old digest.
+- **Storage.** The frozen run data stores the expansion's format version, the origin of each step, and a digest of the expanded steps. A linked rerun copies them. Loading a run rebuilds the steps from the reviewed definition and compares all three. A difference, also after a later change to the expansion code, makes the run unavailable with a clear reason. One loader serves every reader that needs a run's steps: the run snapshot, the checkpoint and transitions, run detail, and the decision digest. The decision digest binds the expansion. Runs without one keep their old digest.
 - **Planning.** Only a new run or **Run again** expands the workflow. Resume, retry, rerun and approval plan from the stored expansion. Today `planFrom` reads the catalog definition, which would give wrong rows and refuse later rounds.
-- **Identity.** Round 1 keeps the original IDs. Later rounds get legal generated identifiers. A collision with a user's ID is refused. Prompts and policies are looked up by the original ID.
+- **Identity.** Round 1 keeps the original IDs. Round N of `test` is `test-rN`, and the limit record of `fix_rounds` is `fix_rounds-limit`. A collision with a user's ID is refused when the workflow is saved. Prompts and policies are looked up by the original ID.
 - **Conditions.** A step in round N first tests that every earlier round failed the stop rule, in order, then the user's own `when`. A skipped round reads as empty, which must never start another round. Generated and user conditions are recorded so that the monitor can tell them apart.
 - **References** are resolved in `internal/workflow`, so the engine, monitor and preview agree on the round. Evidence and the check that allows a manual skip follow the same rule.
 

@@ -176,11 +176,11 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | L1.1r | X2 | L1.1 | The stop rule accepts `not_equals`. An approval cannot target a loop step. | Accepted in `e7629d0` |
 | L1.2 | X1 | L1.0, L1.1 | Capture and check the verdict line. | Accepted in `abdfaac` |
 | L1.2c | X1 | L1.2 | Declared command output may use up to 1 MiB. | Accepted in `2b6ad3c` |
-| L1.3 | X2 | L1.1r | Pure expansion and round-aware references. | Active |
-| L1.4 | X1 | L1.2, L1.3 | Store the expansion, one loader, the limit record and the continue action. | Planned |
+| L1.3 | X2 | L1.1r | Pure expansion and round-aware references. | Accepted in `2ca60cc` |
+| L1.4 | X1 | L1.2, L1.3 | Store the expansion, one loader, the limit record and the continue action. | Active |
 | L1.5 | X1 | L1.4 | Dispatch, limit pause, resume and rerun by round. | Planned |
 | L1.6 | X1 | L1.5 | Previews, launch, controls, run detail and notification. | Planned |
-| W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. Off by default. | Planned |
+| W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. Off by default. | Active |
 | L2.1 | X2 | L1.3, W1.0 | Edit loops in the panel and YAML. | Planned |
 | L2.2 | X2 | L1.6, L2.1 | Rounds and the limit decision in the interface. Guide, example and WebView smoke. | Planned |
 | L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Planned |

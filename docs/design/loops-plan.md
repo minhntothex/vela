@@ -100,7 +100,7 @@ Cases: 2, 3 and 10 rounds; pass in round 1, 2 and never; round 3 stays skipped w
 
 Files: `internal/storage`, `Freeze` and `Frozen` in `internal/workflow`. X1 owns the migration number.
 
-1. Store the expansion in `Frozen`, omitted when empty. One loader serves `LoadRunSnapshot`, `conditionDefinition`, `LoadRunDetail` and the decision digest. Remove the refusal from L1.1.
+1. Store the version, origins and digest of the expansion in `Frozen`, omitted when empty. One loader serves `LoadRunSnapshot`, `conditionDefinition`, `LoadRunDetail` and the decision digest. `Freeze` accepts an expanded definition and still refuses one with loops that is not expanded, so the app cannot start a loop before L1.6.
 2. Bind the expansion into the digest for runs that have one. Raise the database version so v1.2.0 refuses the database clearly.
 3. Accept a limit record that is pending, skipped by its condition, or completed without attempts and backed by a continue event. Refuse every other combination.
 4. Add the transactional continue action described in the design. Skip and rerun refuse the record as a target. Linked rerun copies a completed record with its proof.
@@ -114,7 +114,8 @@ Files: `internal/engine`.
 1. Dispatch from the stored expansion. Look up prompts and policies by source ID and executables by the row for each generated ID.
 2. Pause on the limit record. Ordinary resume there is refused with a typed reason. After continue, the normal resume path runs.
 3. Loops add no approvals. Approvals before and after a loop keep their checks, including evidence from the last round that ran.
-4. Restore, recover, retry and rerun accept rounds and the record. Forecast covers later rounds as undecided.
+4. Every reader that parses references itself uses `Producer`: evidence, the open-target check and the condition reader. Otherwise it reads round 1 after a loop. Manual skip looks up prompts by source ID.
+5. Restore, recover, retry and rerun accept rounds and the record. Forecast covers later rounds as undecided.
 
 Cases: attempt counts by marker files for pass in round 1, 2 and never; crash and reopen between any two steps; pause and cancel at each boundary, including just before the record; a hand edit during the limit pause; timeout and definite failure in round 2; a rerun from inside each round; an approval before the loop for a step outside it.
 
