@@ -131,7 +131,7 @@ Cases: preview and dispatch agree for every round; executable changed between ro
 
 ### W1.0 Claude edits without asking
 
-Not dispatched until the user has read what the option means: later command steps run code that nobody has looked at, with the user's account access and no sandbox. Codex workspace-write already works this way.
+The user accepted this risk on 2026-12-22: later command steps run code that nobody has looked at, with the user's account access and no sandbox. Codex workspace-write already works this way.
 
 Files: `internal/adapters/claude`, profile storage, `internal/app` profile validation, preview and confirmation, the Agents screen.
 
