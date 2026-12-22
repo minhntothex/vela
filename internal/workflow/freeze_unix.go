@@ -23,8 +23,9 @@ var ErrLoopsUnavailable = errors.New("Loop workflows cannot run yet.")
 
 // Freeze reads prompts relative to the approved workspace directory. The
 // caller owns the workspace and provides only nonsecret inputs and prompts.
+// A definition with loops is accepted only after Expand.
 func Freeze(d Definition, workspace string, inputs NonsecretInputs) (Frozen, error) {
-	if len(d.Loops) > 0 {
+	if len(d.Loops) > 0 && d.expanded == nil {
 		return Frozen{}, ErrLoopsUnavailable
 	}
 	if err := d.Validate(); err != nil {
@@ -59,12 +60,20 @@ func Freeze(d Definition, workspace string, inputs NonsecretInputs) (Frozen, err
 	}
 	defer root.Close()
 
-	positions := make(map[string]int, len(d.Steps))
-	for i, step := range d.Steps {
+	// Prompts come from the reviewed steps, so every round reads the same bytes.
+	source := d
+	if d.expanded != nil {
+		source = d.expanded.source
+	}
+	positions := make(map[string]int, len(source.Steps))
+	for i, step := range source.Steps {
 		positions[step.ID] = i
 	}
 	frozen := Frozen{Workspace: canonical, Inputs: maps.Clone(inputs), Prompts: make(map[string][]byte)}
-	for i, step := range d.Steps {
+	if frozen.Expansion, err = d.expansion(); err != nil {
+		return Frozen{}, err
+	}
+	for i, step := range source.Steps {
 		if step.Disabled || step.Type != Agent {
 			continue
 		}
@@ -81,7 +90,7 @@ func Freeze(d Definition, workspace string, inputs NonsecretInputs) (Frozen, err
 			if strings.TrimSpace(strings.TrimPrefix(text, "\uFEFF")) == "" {
 				return Frozen{}, fmt.Errorf("step %q prompt file is blank", step.ID)
 			}
-			if err := d.validateText(text, i, positions); err != nil {
+			if err := source.validateText(text, i, positions); err != nil {
 				// Reference errors can quote source text. Keep it out of diagnostics.
 				return Frozen{}, fmt.Errorf("step %q prompt file has an invalid reference", step.ID)
 			}

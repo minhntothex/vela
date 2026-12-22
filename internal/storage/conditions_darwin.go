@@ -26,14 +26,6 @@ type ConditionDecision struct {
 	Results []workflow.ConditionResult
 }
 
-func conditionDefinition(ctx context.Context, tx *sql.Tx, runID string) (workflow.Definition, error) {
-	var data []byte
-	if err := tx.QueryRowContext(ctx, `SELECT v.definition_yaml FROM run_snapshots s JOIN workflow_versions v ON v.id=s.workflow_version_id WHERE s.run_id=?`, runID).Scan(&data); err != nil {
-		return workflow.Definition{}, err
-	}
-	return workflow.Parse(strings.NewReader(string(data)))
-}
-
 func validateDecision(d workflow.Definition, index int, decision ConditionDecision, status Status) error {
 	if index < 0 || index >= len(d.Steps) || d.Steps[index].Disabled {
 		return ErrStale
@@ -119,18 +111,15 @@ func decisionDigest(b decisionBinding) ([]byte, error) {
 	return sum[:], nil
 }
 
-func readDecision(ctx context.Context, tx *sql.Tx, runID, stepID string) (ConditionDecision, []byte, error) {
-	var b decisionBinding
+func readDecision(ctx context.Context, tx *sql.Tx, run runSteps, stepID string) (ConditionDecision, []byte, error) {
+	runID := run.RunID
+	b := decisionBinding{RunID: runID, StepID: stepID, VersionID: run.Version.ID, DefinitionDigest: run.digest}
 	var digest []byte
-	var definition []byte
-	b.RunID, b.StepID = runID, stepID
-	err := tx.QueryRowContext(ctx, `SELECT s.workflow_version_id,v.definition_yaml,d.event_sequence,d.outcome,d.results,d.source_run,d.source_digest,d.digest
- FROM condition_decisions d JOIN run_snapshots s ON s.run_id=d.run_id JOIN workflow_versions v ON v.id=s.workflow_version_id WHERE d.run_id=? AND d.step_id=?`, runID, stepID).
-		Scan(&b.VersionID, &definition, &b.Sequence, &b.Outcome, &b.Results, &b.SourceRun, &b.SourceDigest, &digest)
+	err := tx.QueryRowContext(ctx, `SELECT event_sequence,outcome,results,source_run,source_digest,digest FROM condition_decisions WHERE run_id=? AND step_id=?`, runID, stepID).
+		Scan(&b.Sequence, &b.Outcome, &b.Results, &b.SourceRun, &b.SourceDigest, &digest)
 	if err != nil {
 		return ConditionDecision{}, nil, err
 	}
-	b.DefinitionDigest = sha256.Sum256(definition)
 	want, err := decisionDigest(b)
 	if err != nil || !bytes.Equal(want, digest) {
 		return ConditionDecision{}, nil, ErrStale
@@ -142,7 +131,11 @@ func readDecision(ctx context.Context, tx *sql.Tx, runID, stepID string) (Condit
 		return ConditionDecision{}, nil, ErrStale
 	}
 	if b.SourceRun == "" {
-		if len(b.SourceDigest) != 0 || (b.Outcome == ConditionRun && eventStatus != string(Running) && eventStatus != string(AwaitingApproval)) || (b.Outcome != ConditionRun && eventStatus != string(Skipped)) {
+		ran := eventStatus == string(Running) || eventStatus == string(AwaitingApproval)
+		if kind.LoopLimit() {
+			ran = eventStatus == string(Completed) // A limit record runs only by a continue.
+		}
+		if len(b.SourceDigest) != 0 || (b.Outcome == ConditionRun && !ran) || (b.Outcome != ConditionRun && eventStatus != string(Skipped)) {
 			return ConditionDecision{}, nil, ErrStale
 		}
 	} else if b.SourceRun != parent || len(b.SourceDigest) != sha256.Size || (b.Outcome == ConditionRun && eventStatus != string(Completed)) || (b.Outcome != ConditionRun && eventStatus != string(Skipped)) {
@@ -165,7 +158,8 @@ func readDecision(ctx context.Context, tx *sql.Tx, runID, stepID string) (Condit
 // loadConditions returns the run's decisions, or ErrStale when any of them
 // cannot be proven against its event, the definition and the step state.
 // A run without decisions returns nil.
-func loadConditions(ctx context.Context, tx *sql.Tx, runID string, d workflow.Definition, steps []StepRun) (map[string]ConditionDecision, error) {
+func loadConditions(ctx context.Context, tx *sql.Tx, run runSteps, steps []StepRun) (map[string]ConditionDecision, error) {
+	runID, d := run.RunID, run.Version.Definition
 	rows, err := tx.QueryContext(ctx, `SELECT step_id FROM condition_decisions WHERE run_id=?`, runID)
 	if err != nil {
 		return nil, err
@@ -193,7 +187,7 @@ func loadConditions(ctx context.Context, tx *sql.Tx, runID string, d workflow.De
 	}
 	conditions := make(map[string]ConditionDecision, len(decisionSteps))
 	for _, stepID := range decisionSteps {
-		decision, _, err := readDecision(ctx, tx, runID, stepID)
+		decision, _, err := readDecision(ctx, tx, run, stepID)
 		if err != nil {
 			return nil, err
 		}
@@ -250,7 +244,50 @@ func loadConditions(ctx context.Context, tx *sql.Tx, runID string, d workflow.De
 	return conditions, nil
 }
 
-func writeDecision(ctx context.Context, tx *sql.Tx, runID, stepID string, d ConditionDecision, sourceRun string, sourceDigest []byte) error {
+// checkLimits refuses every state of a limit record except pending, skipped by
+// its conditions, completed by a continue, and cancelled together with its run.
+// A skipped record is the proof that a round ended the loop.
+func checkLimits(ctx context.Context, tx *sql.Tx, run runSteps, conditions map[string]ConditionDecision, steps []StepRun, status Status, next int) error {
+	if run.Frozen.Expansion == nil {
+		return nil
+	}
+	d := run.Version.Definition
+	if len(d.Steps) != len(steps) {
+		return ErrStale
+	}
+	for i, step := range d.Steps {
+		if !step.Type.LoopLimit() {
+			continue
+		}
+		record := steps[i]
+		decision, decided := conditions[step.ID]
+		var ok bool
+		events := 1 // The one event that reached the status.
+		switch record.Status {
+		case Pending:
+			ok, events = !decided && i >= next, 0
+		case Skipped:
+			ok = decision.Outcome == ConditionOwnFalse && i < next
+		case Completed:
+			ok = decision.Outcome == ConditionRun && i < next
+		case Cancelled:
+			ok = !decided && i == next && status == Cancelled
+		}
+		if !ok || record.StepID != step.ID || len(record.Attempts) != 0 {
+			return ErrStale
+		}
+		var all, matching int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(status=?),0) FROM run_events WHERE run_id=? AND step_id=?`, record.Status, run.RunID, step.ID).Scan(&all, &matching); err != nil {
+			return err
+		}
+		if all != events || matching != events {
+			return ErrStale
+		}
+	}
+	return nil
+}
+
+func writeDecision(ctx context.Context, tx *sql.Tx, run runSteps, stepID string, d ConditionDecision, sourceRun string, sourceDigest []byte) error {
 	if sourceDigest == nil {
 		sourceDigest = []byte{}
 	}
@@ -258,7 +295,7 @@ func writeDecision(ctx context.Context, tx *sql.Tx, runID, stepID string, d Cond
 	if err != nil {
 		return err
 	}
-	prior, _, err := readDecision(ctx, tx, runID, stepID)
+	prior, _, err := readDecision(ctx, tx, run, stepID)
 	if err == nil {
 		old, _ := json.Marshal(prior.Results)
 		if prior.Outcome != d.Outcome || string(old) != string(data) || sourceRun != "" {
@@ -269,16 +306,14 @@ func writeDecision(ctx context.Context, tx *sql.Tx, runID, stepID string, d Cond
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	b := decisionBinding{RunID: runID, StepID: stepID, Outcome: d.Outcome, Results: data, SourceRun: sourceRun, SourceDigest: sourceDigest}
-	var definition []byte
-	if err = tx.QueryRowContext(ctx, `SELECT s.workflow_version_id,v.definition_yaml,r.last_sequence FROM run_snapshots s JOIN workflow_runs r USING(run_id) JOIN workflow_versions v ON v.id=s.workflow_version_id WHERE s.run_id=?`, runID).Scan(&b.VersionID, &definition, &b.Sequence); err != nil {
+	b := decisionBinding{RunID: run.RunID, StepID: stepID, VersionID: run.Version.ID, DefinitionDigest: run.digest, Outcome: d.Outcome, Results: data, SourceRun: sourceRun, SourceDigest: sourceDigest}
+	if err = tx.QueryRowContext(ctx, `SELECT last_sequence FROM workflow_runs WHERE run_id=?`, run.RunID).Scan(&b.Sequence); err != nil {
 		return err
 	}
-	b.DefinitionDigest = sha256.Sum256(definition)
 	digest, err := decisionDigest(b)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO condition_decisions(run_id,step_id,outcome,results,event_sequence,source_run,source_digest,digest) VALUES(?,?,?,?,?,?,?,?)`, runID, stepID, d.Outcome, data, b.Sequence, sourceRun, sourceDigest, digest)
+	_, err = tx.ExecContext(ctx, `INSERT INTO condition_decisions(run_id,step_id,outcome,results,event_sequence,source_run,source_digest,digest) VALUES(?,?,?,?,?,?,?,?)`, run.RunID, stepID, d.Outcome, data, b.Sequence, sourceRun, sourceDigest, digest)
 	return err
 }

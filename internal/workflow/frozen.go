@@ -13,7 +13,8 @@ type ContextReference struct {
 type NonsecretInputs map[string]string
 
 // Frozen holds the captured workspace, input values and prompt bytes. Prompts
-// are keyed by enabled agent step ID and have not had substitutions applied.
+// are keyed by the ID of the enabled agent step in the reviewed definition, so
+// every round of a loop shares one, and have not had substitutions applied.
 type Frozen struct {
 	Workspace string
 	Inputs    NonsecretInputs
@@ -24,4 +25,6 @@ type Frozen struct {
 	Managed        bool                        `json:",omitempty"`
 	Context        map[string]ContextReference `json:",omitempty"`
 	DefaultTimeout time.Duration               `json:",omitempty"`
+	// Expansion is set only for a workflow with loops.
+	Expansion *Expansion `json:",omitempty"`
 }

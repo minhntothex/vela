@@ -118,7 +118,7 @@ func ResolveStep(d Definition, frozen Frozen, stepID string, options ResolveOpti
 	}()
 	switch step.Type {
 	case Agent:
-		prompt, ok := frozen.Prompts[d.sourceID(stepID)]
+		prompt, ok := frozen.Prompts[d.SourceID(stepID)]
 		if !ok {
 			return ResolvedStep{}, errors.New("missing frozen prompt")
 		}
@@ -302,7 +302,7 @@ func (r *resolver) load(key valueKey) (string, error) {
 		}
 		if key.path {
 			if !filepath.IsAbs(value) || strings.IndexByte(value, 0) >= 0 ||
-				!r.options.AllowPath(r.def.sourceID(consumer), value) {
+				!r.options.AllowPath(r.def.SourceID(consumer), value) {
 				return "", errors.New("consumer has no artifact path access")
 			}
 		}

@@ -292,11 +292,13 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 			return Cancelled, context.Canceled
 		}
 	}
-	if current == Pending && !finishing && (status == Running || status == Skipped || status == AwaitingApproval) {
-		d, err := conditionDefinition(ctx, tx, k.RunID)
+	var run runSteps // Loaded whenever a decision is written.
+	if current == Pending && !finishing && (status == Running || status == Skipped || status == AwaitingApproval || opt.decision != nil) {
+		run, err = loadRunSteps(ctx, tx, k.RunID)
 		if err != nil {
 			return "", err
 		}
+		d := run.Version.Definition
 		index := -1
 		for i, step := range d.Steps {
 			if step.ID == k.StepID {
@@ -335,7 +337,7 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 	case current != Pending:
 		return "", ErrStale
 	case k.AttemptID != "":
-		if disabled || kind == workflow.Approval {
+		if disabled || kind == workflow.Approval || kind.LoopLimit() {
 			return "", ErrStale
 		}
 		if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET session=? WHERE run_id=?", s.session, k.RunID); err != nil {
@@ -360,7 +362,7 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		if disabled || kind != workflow.Approval {
 			return "", ErrStale
 		}
-	case status != Failed && status != Cancelled:
+	case status != Cancelled && (status != Failed || kind.LoopLimit()):
 		return "", ErrStale
 	}
 	if err != nil {
@@ -378,7 +380,7 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		return "", err
 	}
 	if opt.decision != nil {
-		if err = writeDecision(ctx, tx, k.RunID, k.StepID, *opt.decision, "", nil); err != nil {
+		if err = writeDecision(ctx, tx, run, k.StepID, *opt.decision, "", nil); err != nil {
 			return "", err
 		}
 	}

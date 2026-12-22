@@ -518,9 +518,6 @@ func TestExpandedIsNotUserInput(t *testing.T) {
 	if _, err := Expand(out); err == nil {
 		t.Fatal("expanded twice")
 	}
-	if _, err := Freeze(out, t.TempDir(), nil); !errors.Is(err, ErrLoopsUnavailable) {
-		t.Fatalf("freeze: %v", err)
-	}
 	// A copy from structured input has the generated steps but not the expansion.
 	data, err := json.Marshal(out)
 	if err != nil {

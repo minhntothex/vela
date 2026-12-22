@@ -174,7 +174,7 @@ func TestConditionMigrationPreservesLegacy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := sql.Open("sqlite", path)
 	requireOK(t, err)
-	requireOK(t, migrate(ctx, db, migrations[:len(migrations)-1]))
+	requireOK(t, migrate(ctx, db, migrations[:8])) // Before condition decisions.
 	_, err = db.Exec(`UPDATE settings SET max_concurrent_runs=7`)
 	requireOK(t, err)
 	requireOK(t, db.Close())

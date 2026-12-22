@@ -182,8 +182,8 @@ func (x *expansion) loop(id string) Loop {
 	return x.source.Loops[slices.IndexFunc(x.source.Loops, func(l Loop) bool { return l.ID == id })]
 }
 
-// sourceID is the ID under which prompts and policies are kept.
-func (d Definition) sourceID(id string) string {
+// SourceID is the ID under which prompts and policies are kept.
+func (d Definition) SourceID(id string) string {
 	if d.expanded != nil {
 		if o, ok := d.expanded.origin(id); ok {
 			return o.SourceID

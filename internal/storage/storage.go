@@ -121,6 +121,9 @@ var migrations = []string{
 	retentionSchema,
 	`ALTER TABLE step_attempts ADD COLUMN survivor_cleared INTEGER NOT NULL DEFAULT 0;`,
 	conditionSchema,
+	// No table changes. A run with loops keeps its rounds in frozen_json, which
+	// an older app would run as the unexpanded workflow, so it must refuse.
+	`SELECT 1;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

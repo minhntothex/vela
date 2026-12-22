@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/minhntothex/vela/internal/executor"
-	"github.com/minhntothex/vela/internal/workflow"
 	"github.com/minhntothex/vela/internal/workspace"
 )
 
@@ -191,7 +190,9 @@ ORDER BY r.rowid, a.rowid`)
 		if !attempt.Valid && status == Running && isApprovedBoundary {
 			continue
 		}
-		var frozen workflow.Frozen
+		// Only the directory is read, so bad loop data in one run cannot hide
+		// the risks of the others.
+		var frozen struct{ Workspace string }
 		if err := json.Unmarshal(frozenRaw, &frozen); err != nil {
 			return nil, workspace.ErrUnverified
 		}
