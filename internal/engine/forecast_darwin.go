@@ -36,8 +36,23 @@ func Forecast(d workflow.Definition, frozen workflow.Frozen, saved map[string]st
 	steps := make([]Outlook, len(d.Steps))
 	own := make([]Outlook, len(d.Steps))
 	positions := make(map[string]int, len(d.Steps))
+	unfinished := len(d.Steps) // The limit record of the first loop not yet finished.
 	for i, step := range d.Steps {
 		positions[step.ID] = i
+		if step.Type.LoopLimit() && i >= from {
+			unfinished = min(unfinished, i)
+		}
+	}
+	// at resolves for the conditions of step i. Past an unfinished loop, a
+	// reference has no settled round.
+	at := func(i int) StepResolver {
+		c := r
+		if i < unfinished {
+			c.ran = func(id string) bool { return positions[id] < from && r.steps[id] != Skipped }
+		}
+		return c
+	}
+	for i, step := range d.Steps {
 		steps[i], own[i] = WillRun, WillRun
 		if step.Disabled {
 			continue
@@ -50,11 +65,11 @@ func Forecast(d workflow.Definition, frozen workflow.Frozen, saved map[string]st
 				own[i] = WillSkip
 			}
 		} else if i >= from {
-			own[i] = r.outlook(d, frozen, i)
+			own[i] = at(i).outlook(d, frozen, i)
 			steps[i] = own[i]
 			if step.Type == workflow.Approval && steps[i] != WillSkip {
 				// Ordered, as decide does it: an unreadable value keeps the gate.
-				if match, _, err := r.conditionsFor(d, frozen, step.Target); err == nil && !match {
+				if match, _, err := at(positions[step.Target]).conditionsFor(d, frozen, step.Target); err == nil && !match {
 					steps[i] = WillSkip
 				}
 			}
@@ -76,7 +91,7 @@ func Forecast(d workflow.Definition, frozen workflow.Frozen, saved map[string]st
 		// A gate that would run is still skipped if its target turns out to be
 		// ineligible by the time the gate is reached.
 		if _, decided := saved[step.ID]; !decided && i >= from && steps[i] == WillRun && steps[target] != WillRun &&
-			r.targetOpen(d, frozen, positions, i, target) {
+			at(target).targetOpen(d, frozen, positions, i, target) {
 			steps[i] = MaySkip
 		}
 		if own[i] != WillRun && target >= from && steps[target] != WillSkip {
@@ -120,8 +135,13 @@ func (r StepResolver) test(d workflow.Definition, frozen workflow.Frozen, i int,
 // cannot be read yet, such as the output of a producer after the gate.
 func (r StepResolver) targetOpen(d workflow.Definition, frozen workflow.Frozen, positions map[string]int, gate, target int) bool {
 	for _, c := range d.Steps[target].When {
-		if ref := strings.Split(c.Ref, "."); len(ref) > 1 && ref[0] == "steps" && positions[ref[1]] > gate {
-			return false
+		if ref := strings.Split(c.Ref, "."); len(ref) > 1 && ref[0] == "steps" {
+			// Only the position matters. A gate is outside every loop, so all
+			// rounds of a producer are on the same side of it.
+			producer, err := d.Producer(d.Steps[target].ID, ref[1], false, func(string) bool { return false })
+			if err == nil && positions[producer] > gate {
+				return false
+			}
 		}
 		if r.test(d, frozen, target, c) != WillRun {
 			return true

@@ -103,7 +103,7 @@ func (s *Scheduler) resolver(out Execution) StepResolver {
 	for _, step := range out.Steps {
 		steps[step.StepID] = step.Status
 	}
-	return StepResolver{sources: out.reused, RunID: out.ID, Accepted: out.Accepted, Artifacts: s.Artifacts, ContextFiles: s.ContextFiles, AllowPath: s.AllowPath, conditions: out.conditions, steps: steps}
+	return StepResolver{sources: out.reused, RunID: out.ID, Accepted: out.Accepted, Artifacts: s.Artifacts, ContextFiles: s.ContextFiles, AllowPath: s.AllowPath, conditions: out.conditions, steps: steps, ran: func(id string) bool { return steps[id] == Completed }}
 }
 
 var ErrReviewRequired = errors.New("fresh approval review required")
@@ -205,7 +205,7 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		step := d.Steps[i]
 		record := &out.Steps[i]
 		if err := ctx.Err(); err != nil {
-			return out.finishPending(ctx, s.Snapshots, record, errorStatus(err), err)
+			return out.finishPending(ctx, s.Snapshots, record, stopStatus(step, err), err)
 		}
 		if step.Disabled {
 			if _, err := out.finishPending(ctx, s.Snapshots, record, Skipped, nil); err != nil || out.Status != Running {
@@ -218,7 +218,7 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			}
-			return out.finishPending(ctx, s.Snapshots, record, errorStatus(err), err)
+			return out.finishPending(ctx, s.Snapshots, record, stopStatus(step, err), err)
 		}
 		out.conditions = checkpoint.Conditions
 		resolver := s.resolver(out)
@@ -227,7 +227,14 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		}
 		decision, err := decide(resolver, d, snap.Frozen, checkpoint.Conditions, i)
 		if err != nil {
-			return out.finishPending(ctx, s.Snapshots, record, Failed, err)
+			status := Failed
+			if step.Type.LoopLimit() {
+				if ctx.Err() != nil {
+					err = ctx.Err()
+				}
+				status = stopStatus(step, err)
+			}
+			return out.finishPending(ctx, s.Snapshots, record, status, err)
 		}
 		if decision != nil && decision.Outcome != storage.ConditionRun {
 			writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -240,6 +247,9 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			// is still running or this was the last step.
 			record.Status = Skipped
 			continue
+		}
+		if step.Type.LoopLimit() {
+			return out.finishPending(ctx, s.Snapshots, record, Paused, nil)
 		}
 		if step.Type == workflow.Approval {
 			evidence, err := verifyEvidence(resolver, d, step)
@@ -358,7 +368,7 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		_, outputFailure := artifacts.OutputFailure(err)
 		options := storage.OutcomeOptions{Workspace: fp, Uncertain: scanErr != nil || errors.Is(err, executor.ErrCleanup) || err != nil && !errors.Is(err, errDefiniteFailure) && !outputFailure}
 		if status == Failed && !options.Uncertain && step.Retry != nil && len(record.Attempts) < step.Retry.MaxAttempts &&
-			ctx.Err() == nil && s.Repeatable != nil && s.Repeatable(out.ID, step.ID) && !protected(d, step.ID) {
+			ctx.Err() == nil && s.Repeatable != nil && s.Repeatable(out.ID, d.SourceID(step.ID)) && !protected(d, step.ID) {
 			prior, readErr := s.Snapshots.LoadCheckpoint(ctx, out.ID)
 			options.AutoRetry = readErr == nil && prior.Workspace == fp
 		}
@@ -439,6 +449,16 @@ func errorStatus(err error) Status {
 		return Cancelled
 	}
 	return Failed
+}
+
+// stopStatus is the state an error before dispatch leaves a step in. A loop
+// limit record has no attempt that could fail, so it can only pause.
+func stopStatus(step workflow.Step, err error) Status {
+	status := errorStatus(err)
+	if status == Failed && step.Type.LoopLimit() {
+		return Paused
+	}
+	return status
 }
 
 func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt executor.Attempt, args []string) (outputs []artifacts.Metadata, status Status, err error) {
@@ -596,7 +616,11 @@ func verifyEvidence(r StepResolver, d workflow.Definition, gate workflow.Step) (
 	for _, expr := range gate.Evidence {
 		// The stored definition has already validated steps.ID.outputs.NAME.
 		parts := strings.Split(strings.TrimSpace(expr), ".")
-		id, name := parts[1], parts[3]
+		id, err := d.Producer(gate.ID, parts[1], false, r.ran)
+		if err != nil || id == "" {
+			return nil, errors.New("cannot verify evidence")
+		}
+		name := parts[3]
 		var declaration workflow.Output
 		for _, producer := range d.Steps {
 			if producer.ID == id {
