@@ -170,7 +170,7 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| L1.0 | X1 | Approved design | Output problems after a clean finish are definite failures with a fixed reason. | Active |
+| L1.0 | X1 | Approved design | Output problems after a clean finish are definite failures with a fixed reason. | Accepted in `35c50df` |
 | L1.1 | X2 | Approved design | Parse, validate and round-trip loops, `final_line` and `previous`. No execution. | Active |
 | L1.2 | X1 | L1.0, L1.1 | Capture and check the verdict line. | Planned |
 | L1.3 | X2 | L1.1 | Pure expansion and round-aware references. | Planned |
