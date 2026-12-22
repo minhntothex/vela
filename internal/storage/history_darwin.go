@@ -533,9 +533,8 @@ func (s *Store) LoadRunDetail(ctx context.Context, runID string) (RunDetail, err
 
 	var detail RunDetail
 	var projectConfig string
-	var definitionYAML, frozenJSON []byte
 	err = tx.QueryRowContext(ctx, `SELECT r.run_id, coalesce(r.parent_id,''), coalesce(s.project_id,''), coalesce(p.config,''),
- v.workflow_id, v.id, v.definition_yaml, s.frozen_json, s.from_step, s.feedback,
+ v.workflow_id, v.id, s.from_step, s.feedback,
  r.status, r.next_step, r.last_sequence,
  coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=1),''),
  coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=r.last_sequence),''),
@@ -546,7 +545,7 @@ JOIN workflow_versions v ON v.id=s.workflow_version_id
 LEFT JOIN projects p ON p.id=s.project_id
 WHERE r.run_id=?`, runID).Scan(
 		&detail.RunID, &detail.ParentRunID, &detail.ProjectID, &projectConfig,
-		&detail.WorkflowID, &detail.WorkflowVersionID, &definitionYAML, &frozenJSON,
+		&detail.WorkflowID, &detail.WorkflowVersionID,
 		&detail.FromStep, &detail.Feedback,
 		&detail.Status, &detail.NextStep, &detail.LastSequence,
 		&detail.StartedAt, &detail.UpdatedAt, &detail.Uncertain,
@@ -561,17 +560,13 @@ WHERE r.run_id=?`, runID).Scan(
 			detail.ProjectName = proj.Name
 		}
 	}
-	def, err := workflow.Parse(bytes.NewReader(definitionYAML))
+	run, err := loadRunSteps(ctx, tx, runID)
 	if err != nil {
 		return RunDetail{}, err
 	}
+	def := run.Version.Definition
 	detail.WorkflowName = def.Name
-
-	var frozen workflow.Frozen
-	if err := json.Unmarshal(frozenJSON, &frozen); err != nil {
-		return RunDetail{}, err
-	}
-	detail.Inputs = frozen.Inputs
+	detail.Inputs = run.Frozen.Inputs
 	if detail.Inputs == nil {
 		detail.Inputs = map[string]string{}
 	}
@@ -707,8 +702,11 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 			stored[i].Attempts = append(stored[i].Attempts, Attempt{ID: a.ID, Status: a.Status, Reason: a.Reason})
 		}
 	}
-	conditions, err := loadConditions(ctx, tx, runID, def, stored)
+	conditions, err := loadConditions(ctx, tx, run, stored)
 	if err != nil {
+		return RunDetail{}, err
+	}
+	if err := checkLimits(ctx, tx, run, conditions, stored, detail.Status, detail.NextStep); err != nil {
 		return RunDetail{}, err
 	}
 	for i := range detail.Steps {

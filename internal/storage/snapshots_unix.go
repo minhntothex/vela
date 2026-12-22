@@ -5,6 +5,8 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -57,22 +59,50 @@ func (s *Store) CreateRunSnapshot(ctx context.Context, runID, versionID, workspa
 
 // LoadRunSnapshot reads the frozen data without accessing the workspace.
 func (s *Store) LoadRunSnapshot(ctx context.Context, runID string) (RunSnapshot, error) {
-	var snapshot RunSnapshot
+	run, err := loadRunSteps(ctx, s.db, runID)
+	return run.RunSnapshot, err
+}
+
+// runSteps is a run's snapshot and the digest that binds its condition
+// decisions to its steps.
+type runSteps struct {
+	RunSnapshot
+	digest [32]byte
+}
+
+// loadRunSteps is the only reader of a run's steps. A run with loops gets the
+// rounds it was frozen with, not the steps of its reviewed definition.
+func loadRunSteps(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, runID string) (runSteps, error) {
+	var run runSteps
 	var definition, frozen []byte
-	err := s.db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 		SELECT r.run_id, v.id, v.workflow_id, v.definition_yaml, r.frozen_json,r.from_step,r.feedback
 		FROM run_snapshots AS r JOIN workflow_versions AS v ON v.id = r.workflow_version_id
 		WHERE r.run_id = ?`, runID).
-		Scan(&snapshot.RunID, &snapshot.Version.ID, &snapshot.Version.WorkflowID, &definition, &frozen, &snapshot.FromStep, &snapshot.Feedback)
+		Scan(&run.RunID, &run.Version.ID, &run.Version.WorkflowID, &definition, &frozen, &run.FromStep, &run.Feedback)
 	if err != nil {
-		return RunSnapshot{}, err
+		return runSteps{}, err
 	}
-	snapshot.Version.Definition, err = workflow.Parse(bytes.NewReader(definition))
+	reviewed, err := workflow.Parse(bytes.NewReader(definition))
 	if err != nil {
-		return RunSnapshot{}, err
+		return runSteps{}, err
 	}
-	if err := json.Unmarshal(frozen, &snapshot.Frozen); err != nil {
-		return RunSnapshot{}, err
+	if err := json.Unmarshal(frozen, &run.Frozen); err != nil {
+		return runSteps{}, err
 	}
-	return snapshot, nil
+	run.Version.Definition, err = workflow.Restore(reviewed, run.Frozen.Expansion)
+	if err != nil {
+		return runSteps{}, err
+	}
+	run.digest = sha256.Sum256(definition)
+	if run.Frozen.Expansion != nil {
+		data, err := json.Marshal(run.Frozen.Expansion)
+		if err != nil {
+			return runSteps{}, err
+		}
+		run.digest = sha256.Sum256(append(run.digest[:], data...))
+	}
+	return run, nil
 }

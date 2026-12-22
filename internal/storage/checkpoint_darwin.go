@@ -31,19 +31,25 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 		return Checkpoint{}, err
 	}
 	defer tx.Rollback()
+	c, _, err := loadCheckpoint(ctx, tx, id)
+	return c, err
+}
+
+// loadCheckpoint also returns the steps that the checkpoint was checked against.
+func loadCheckpoint(ctx context.Context, tx *sql.Tx, id string) (Checkpoint, runSteps, error) {
 	var c Checkpoint
 	var fingerprint []byte
-	err = tx.QueryRowContext(ctx, `SELECT r.run_id,s.workflow_version_id,r.status,r.next_step,r.last_sequence,coalesce(r.parent_id,''),r.workspace_hash,r.session,EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)
+	err := tx.QueryRowContext(ctx, `SELECT r.run_id,s.workflow_version_id,r.status,r.next_step,r.last_sequence,coalesce(r.parent_id,''),r.workspace_hash,r.session,EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)
  FROM workflow_runs r JOIN run_snapshots s USING(run_id) WHERE r.run_id=?`, id).Scan(&c.ID, &c.WorkflowVersionID, &c.Status, &c.NextStep, &c.LastSequence, &c.ParentRunID, &fingerprint, &c.session, &c.Uncertain)
 	copy(c.Workspace[:], fingerprint)
 	if err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT s.step_id,s.status,s.kind,s.disabled,s.position,COALESCE(a.attempt_id,''),COALESCE(a.status,''),COALESCE(a.reason,'')
  FROM step_runs s LEFT JOIN step_attempts a USING(run_id,step_id)
  WHERE s.run_id=? ORDER BY s.position,a.rowid`, id)
 	if err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
 	defer rows.Close()
 	var kinds []workflow.StepType
@@ -56,7 +62,7 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 		var isDisabled bool
 		var position int
 		if err := rows.Scan(&step.StepID, &step.Status, &kind, &isDisabled, &position, &a.ID, &a.Status, &a.Reason); err != nil {
-			return Checkpoint{}, err
+			return Checkpoint{}, runSteps{}, err
 		}
 		if len(c.Steps) == 0 || c.Steps[len(c.Steps)-1].StepID != step.StepID {
 			c.Steps = append(c.Steps, step)
@@ -70,41 +76,45 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
 	if err := rows.Close(); err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
-	d, err := conditionDefinition(ctx, tx, id)
+	run, err := loadRunSteps(ctx, tx, id)
 	if err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
+	d := run.Version.Definition
 	if len(d.Steps) != len(c.Steps) {
-		return Checkpoint{}, ErrStale
+		return Checkpoint{}, runSteps{}, ErrStale
 	}
-	c.Conditions, err = loadConditions(ctx, tx, id, d, c.Steps)
+	c.Conditions, err = loadConditions(ctx, tx, run, c.Steps)
 	if err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
 	for i, step := range d.Steps {
 		if c.Steps[i].StepID != step.ID || kinds[i] != step.Type || disabled[i] != step.Disabled || positions[i] != i {
-			return Checkpoint{}, ErrStale
+			return Checkpoint{}, runSteps{}, ErrStale
 		}
 		status := c.Steps[i].Status
 		_, hasDecision := c.Conditions[step.ID]
 		if !hasDecision && ((step.Type == workflow.Approval && status == Skipped) || (!step.Disabled && len(step.When) > 0 && (status == Running || status == AwaitingApproval || status == Completed))) {
-			return Checkpoint{}, ErrStale
+			return Checkpoint{}, runSteps{}, ErrStale
 		}
+	}
+	if err = checkLimits(ctx, tx, run, c.Conditions, c.Steps, c.Status, c.NextStep); err != nil {
+		return Checkpoint{}, runSteps{}, err
 	}
 	c.Reused, err = loadSources(ctx, tx, id)
 	if err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
 	c.Artifacts, err = readArtifacts(ctx, tx, id)
 	if err != nil {
-		return Checkpoint{}, err
+		return Checkpoint{}, runSteps{}, err
 	}
-	return c, nil
+	return c, run, nil
 }
 
 func readArtifacts(ctx context.Context, tx *sql.Tx, id string) ([]artifacts.Metadata, error) {

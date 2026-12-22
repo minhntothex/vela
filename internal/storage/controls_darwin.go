@@ -2,11 +2,13 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"slices"
 	"strings"
 
+	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/workflow"
 )
@@ -201,6 +203,98 @@ func (s *Store) SkipStep(ctx context.Context, id, stepID string, sequence int64,
 	return nil
 }
 
+// ContinuePastLimit completes the limit record of a loop that no round ended.
+// The run stays paused for the normal resume, or completes if the loop was last.
+func (s *Store) ContinuePastLimit(ctx context.Context, id, stepID string, sequence int64) error {
+	// BEGIN IMMEDIATE holds every check until the write.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	c, run, err := loadCheckpoint(ctx, tx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrStale
+	}
+	if err != nil {
+		return err
+	}
+	if c.Status != Paused || c.LastSequence != sequence || c.Uncertain || c.NextStep >= len(c.Steps) ||
+		c.Steps[c.NextStep].StepID != stepID || c.Steps[c.NextStep].Status != Pending || !limitReached(run.Version.Definition, c, stepID) {
+		return ErrStale
+	}
+	for _, step := range c.Steps {
+		if slices.ContainsFunc(step.Attempts, func(a Attempt) bool { return a.Status == Running }) {
+			return ErrStale
+		}
+	}
+	// Every generated condition asks whether one round wants another, and the
+	// recorded verdicts above say that each of them does.
+	decision := ConditionDecision{Outcome: ConditionRun}
+	for _, condition := range run.Version.Definition.Steps[c.NextStep].When {
+		decision.Results = append(decision.Results, workflow.ConditionResult{Ref: condition.Ref, Test: condition.Test, Match: true})
+	}
+	var emitted []RunEvent
+	if _, err = tx.ExecContext(ctx, `UPDATE step_runs SET status=? WHERE run_id=? AND step_id=?`, Completed, id, stepID); err != nil {
+		return err
+	}
+	if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: id, StepID: stepID}, Completed); err != nil {
+		return err
+	}
+	if err = writeDecision(ctx, tx, run, stepID, decision, "", nil); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET next_step=next_step+1 WHERE run_id=?", id); err != nil {
+		return err
+	}
+	next := Paused
+	if c.NextStep+1 == len(c.Steps) {
+		next = Completed
+	}
+	if err = setRunStatus(ctx, tx, &emitted, id, next); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.emitEvents(emitted)
+	return nil
+}
+
+// limitReached reports whether stepID is a limit record and every round of its
+// loop recorded a verdict that asks for another one. Only a listed value can be
+// stored, so the recorded size and hash say which one it was.
+func limitReached(d workflow.Definition, c Checkpoint, stepID string) bool {
+	until, verdicts, ok := d.LimitRecord(stepID)
+	if !ok {
+		return false
+	}
+	for _, verdict := range verdicts {
+		i := slices.IndexFunc(d.Steps, func(s workflow.Step) bool { return s.ID == verdict })
+		if i < 0 || c.Steps[i].Status != Completed {
+			return false
+		}
+		source, reused := c.Reused[verdict]
+		if !reused {
+			n := len(c.Steps[i].Attempts)
+			if n == 0 || c.Steps[i].Attempts[n-1].Status != Completed {
+				return false
+			}
+			source = executor.AttemptKey{RunID: c.ID, StepID: verdict, AttemptID: c.Steps[i].Attempts[n-1].ID}
+		}
+		values := d.Steps[i].Outputs[until.Output].Values
+		repeats := slices.ContainsFunc(c.Artifacts, func(m artifacts.Metadata) bool {
+			return m.Key == source && m.Name == until.Output && slices.ContainsFunc(values, func(v string) bool {
+				return !until.Ends(v) && m.Size == int64(len(v)) && m.SHA256 == sha256.Sum256([]byte(v))
+			})
+		})
+		if !repeats {
+			return false
+		}
+	}
+	return true
+}
+
 // Validate a private copy with the candidate disabled. This reuses the V1
 // producer, gate target and evidence rules, including frozen Markdown prompts.
 func canSkip(snap RunSnapshot, index int, id string) bool {
@@ -210,7 +304,8 @@ func canSkip(snap RunSnapshot, index int, id string) bool {
 	}
 	d.Steps = slices.Clone(d.Steps)
 	step := &d.Steps[index]
-	if step.ID != id || step.Disabled || step.Type == workflow.Approval {
+	// A skipped limit record would say that a round ended its loop.
+	if step.ID != id || step.Disabled || step.Type == workflow.Approval || step.Type.LoopLimit() {
 		return false
 	}
 	for _, out := range step.Outputs {
@@ -225,7 +320,7 @@ func canSkip(snap RunSnapshot, index int, id string) bool {
 	}
 	for i, s := range d.Steps {
 		if !s.Disabled && s.Type == workflow.Agent {
-			d.Steps[i].Prompt = string(snap.Frozen.Prompts[s.ID])
+			d.Steps[i].Prompt = string(snap.Frozen.Prompts[d.SourceID(s.ID)])
 			d.Steps[i].PromptFile = ""
 		}
 	}

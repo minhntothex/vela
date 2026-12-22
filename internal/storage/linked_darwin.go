@@ -48,7 +48,7 @@ func RerunStart(snap RunSnapshot, req RerunRequest) (int, error) {
 		if step.ID != req.StepID {
 			continue
 		}
-		if step.Disabled || req.Feedback != "" && step.Type != workflow.Agent {
+		if step.Disabled || step.Type.LoopLimit() || req.Feedback != "" && step.Type != workflow.Agent {
 			return 0, ErrStale
 		}
 		for i > 0 && steps[i-1].Type == workflow.Approval {
@@ -67,10 +67,11 @@ func RerunStart(snap RunSnapshot, req RerunRequest) (int, error) {
 // LinkRun freezes the parent snapshot, provenance and all step records in
 // one transaction. Only committed producers can supply inherited outputs.
 func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
-	snap, err := s.LoadRunSnapshot(ctx, req.ParentID)
+	run, err := loadRunSteps(ctx, s.db, req.ParentID)
 	if err != nil {
 		return err
 	}
+	snap := run.RunSnapshot
 	start, err := RerunStart(snap, req)
 	if err != nil {
 		return err
@@ -95,6 +96,9 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		return err
 	}
 	var emitted []RunEvent
+	// The child's version and frozen data are copies, so its digest is the same.
+	child := run
+	child.RunID = req.RunID
 	snap.RunID = req.RunID
 	if err = s.insertRun(ctx, tx, &emitted, snap, c.Workspace, Paused); err != nil {
 		return err
@@ -111,6 +115,11 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		case step.Disabled && record.Status == Skipped:
 		case !step.Disabled && record.Status == Skipped && c.Conditions[step.ID].Outcome == ConditionOwnFalse:
 			if validateDecision(snap.Version.Definition, i, c.Conditions[step.ID], Skipped) != nil {
+				return ErrStale
+			}
+		case step.Type.LoopLimit() && record.Status == Completed:
+			// A continue left no attempt to reuse. The copied decision is the proof.
+			if validateDecision(snap.Version.Definition, i, c.Conditions[step.ID], Running) != nil {
 				return ErrStale
 			}
 		case record.Status == Completed && !step.Disabled:
@@ -140,11 +149,11 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 			return err
 		}
 		if decision, exists := c.Conditions[step.ID]; exists {
-			parent, digest, err := readDecision(ctx, tx, req.ParentID, step.ID)
+			parent, digest, err := readDecision(ctx, tx, run, step.ID)
 			if err != nil || !reflect.DeepEqual(parent, decision) {
 				return ErrStale
 			}
-			if err = writeDecision(ctx, tx, req.RunID, step.ID, decision, req.ParentID, digest); err != nil {
+			if err = writeDecision(ctx, tx, child, step.ID, decision, req.ParentID, digest); err != nil {
 				return err
 			}
 		}
