@@ -12,6 +12,7 @@ The code base is v1.2.0 at `c7bfd22`. veloC0x plans, reviews and integrates. vel
 | L1.1 | X2 | Approved design | The workflow format accepts, validates and round-trips loops. Such a workflow cannot start yet. |
 | L1.1r | X2 | L1.1 | The stop rule accepts `not_equals`. An approval cannot target a loop step. |
 | L1.2 | X1 | L1.0, L1.1 | Vela captures and checks a `final_line` output. |
+| L1.2c | X1 | L1.2 | Declared command output may use the 1 MiB that the artifact store accepts. |
 | L1.3 | X2 | L1.1r | Pure expansion and round-aware references. |
 | L1.4 | X1 | L1.2, L1.3 | A run stores its expansion, and every storage reader uses it. |
 | L1.5 | X1 | L1.4 | The engine runs rounds, pauses at the limit, continues, resumes and reruns. |
@@ -30,6 +31,7 @@ L1.2 runs beside L1.1r and L1.3. W1.0 and L2.1 run beside L1.4 and L1.5. L3.1 ru
 - A file without `loops` keeps its YAML, snapshot JSON, review digest and decision digests byte for byte. Each step that adds a field proves it.
 - Never put compared values, verdict text that failed the check, prompts or file contents into errors, logs, events or stored reasons.
 - Run the package tests without CGO, a race run on the new tests, vet, gofmt and `git diff --check`. Frontend rows add typecheck, tests and build.
+- Commit messages describe the change. They never name a step or an agent.
 - Stage only. Report the base, tree hash, files, results and a map from each case below to its test.
 
 ## Steps
@@ -73,6 +75,15 @@ Files: `internal/artifacts/store_darwin.go`, `internal/engine/scheduler_darwin.g
 2. Refuse truncated text. A missing or unknown line is a definite failure from L1.0 with its own reason, and the rejected line appears nowhere.
 
 Cases: trailing blank lines, CRLF, Unicode spaces, value inside a longer line, different case, code fence as the last line, both step kinds, truncation, retry after a bad verdict.
+
+### L1.2c Capture limit
+
+Files: `internal/executor/command_darwin.go`, its caller in `internal/engine/scheduler_darwin.go`.
+
+1. A command step that declares a `stdout` or `final_line` output keeps up to the artifact store's limit. Other commands and stderr keep 64 KiB.
+2. Truncation, redaction at the cut and the separate live log keep their behavior.
+
+Cases: one byte under, at and over each limit; a secret across the cut; several commands at once with bounded memory; a 200 KiB diff reaches a later prompt unchanged.
 
 ### L1.3 Expansion
 
@@ -120,14 +131,18 @@ Cases: preview and dispatch agree for every round; executable changed between ro
 
 ### W1.0 Claude edits without asking
 
-Files: `internal/adapters/claude`, profile storage and migration (coordinate the number with X1), `internal/app` profile validation, preview and confirmation, the Agents screen, `docs/testing.md` if a live check is needed later.
+Not dispatched until the user has read what the option means: later command steps run code that nobody has looked at, with the user's account access and no sandbox. Codex workspace-write already works this way.
 
-1. A separate profile option, off by default, valid only for Claude Code with workspace-write. Existing profiles and runs keep asking. Turning it on changes the review, so the workflow must be reviewed again.
-2. Vela still receives each request and answers it. The existing target check decides, before and after, exactly as if a person had allowed it. The option removes only the question.
-3. Record each allowed edit in the attempt log with its tool and relative path. Never log content.
-4. The row policy, the run preview and the native confirmation say that edits will not be asked.
+Files: `internal/adapters/claude`, profile storage, `internal/app` profile validation, preview and confirmation, the Agents screen.
 
-Cases: allowed Edit and Write; refused absolute, `..`, `.git` in any case, symlinked parent and leaf, a target swapped between checks, an unknown tool; the option off, on a read-only profile and on Codex; cancellation while a request is open; an old database; linked rerun and resume keep the option they were reviewed with.
+1. A separate profile option, off by default, valid only for Claude Code with workspace-write. A missing field means off. A migration must not update `agent_profiles` rows, because that revokes every workflow review.
+2. Vela still receives each request and answers it. With the option on, it allows an Edit or Write that passes the target check, before and after, without a question.
+3. It still asks for the files listed in decision 6 of the design, compared without case. The step passes the prompt and context paths to the adapter. Editing those files also blocks resume or linked rerun, because they are part of the review.
+4. Two corrections to the target check, with the option on or off. Refuse Edit and Write on a file with more than one hard link. Allow Write to create missing folders when the deepest existing parent is a real folder in the workspace and every remaining name passes the same checks.
+5. Record each allowed edit in the attempt log with its tool and relative path. Never log content.
+6. The row policy, the preview and the native confirmation say that edits will not be asked and that later command steps run the edited code with the user's account access.
+
+Cases: allowed Edit, Write and Write in a new folder; every file that must still ask, in different case; refused absolute path, `..`, `.git` in any case, symlinked parent and leaf, hard link, a target swapped between checks, an unknown tool; the option off, on a read-only profile and on Codex; cancellation while a request is open; an old database keeps its reviews; changing the option forces a new review and the plan then shows the current option.
 
 ### L2.1 Authoring
 
@@ -147,6 +162,6 @@ Files: `frontend/src/features/workflows/RunDialog.tsx`, `frontend/src/features/m
 
 ### L3.1 and L3.2 Acceptance
 
-1. Run the published example with fake CLIs: `PASS` in round 1, `CHANGES` then `MINOR`, limit then continue, limit then cancel. Check that the step for minor findings and its test run only after `MINOR`, and that a failing final test stops the run. Check history, export, notifications and a reopen in each.
+1. Run the published example with fake CLIs: `PASS` in round 1, `CHANGES` then `MINOR`, limit then continue, limit then cancel. Check that a file created by implement reaches the review prompt, that the step for minor findings and its test run only after `MINOR`, and that a failing final test stops the run. Check history, export, notifications and a reopen in each.
 2. Record time per step boundary and memory for a 100-step run beside a 10-step run. Report the numbers before deciding on any optimization.
 3. Repeat the full CI commands on the merged tree. Ask the user for a live budget, then follow the [live policy](../testing.md#live-agent-turns) with isolated data. Record evidence and gaps before a release decision.

@@ -175,6 +175,7 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | L1.1 | X2 | Approved design | Parse, validate and round-trip loops, `final_line` and `previous`. No execution. | Accepted in `7a9e8b7` |
 | L1.1r | X2 | L1.1 | The stop rule accepts `not_equals`. An approval cannot target a loop step. | Active |
 | L1.2 | X1 | L1.0, L1.1 | Capture and check the verdict line. | Active |
+| L1.2c | X1 | L1.2 | Declared command output may use up to 1 MiB. | Planned |
 | L1.3 | X2 | L1.1r | Pure expansion and round-aware references. | Planned |
 | L1.4 | X1 | L1.2, L1.3 | Store the expansion, one loader, the limit record and the continue action. | Planned |
 | L1.5 | X1 | L1.4 | Dispatch, limit pause, resume and rerun by round. | Planned |

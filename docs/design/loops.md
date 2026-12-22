@@ -15,7 +15,7 @@ Repeat implement, test and review until no serious finding is open or a limit is
 3. **What happens at the round limit?** The run pauses, sends a notification, and asks whether to continue with the last result or cancel. If the user continues, the step for minor findings is skipped, because the verdict is still `CHANGES`. If files were edited by hand during the pause, Vela refuses both continue and linked rerun, as it does today.
 4. **What approves the loop?** Pressing Run on the reviewed workflow. v1.3.0 refuses an approval step inside a loop or one that targets a loop step. Approvals for other steps work as today.
 5. **What is limited?** The number of rounds, from 2 to 10, plus a required timeout on every loop step. The example uses 5 rounds. The preview shows the longest total, excluding pauses and manual retries. A step that times out cannot be resumed, retried or rerun from the middle, because Vela cannot know what it left behind. Cost waits for [usage analytics](../../backlogs/usage-analytics.md).
-6. **May Claude edit without asking each time?** Only when a new option in its workspace-write profile is on. It is off by default, and existing profiles keep asking. Writes outside the workspace and into `.git` stay refused, including through links. The preview and the native confirmation say that edits will not be asked. This is a separate step with its own review.
+6. **May Claude edit without asking each time?** Only when a new option in its workspace-write profile is on. It is off by default, and existing profiles keep asking. Vela still asks for files that affect more than this run: any path with a part that starts with a dot, `AGENTS.md`, `CLAUDE.md`, the workflow's prompt files and the project's context files. Writes outside the workspace and into `.git` stay refused, including through links. Later command steps run the edited code with the user's account access and no sandbox, so the preview and the native confirmation must say that. This is a separate step with its own review.
 
 Tests always follow an agent step that edits files, in the loop and after it. This is a rule of the example and the guide. Vela cannot tell what a command step is for, so it does not check it.
 
@@ -45,7 +45,14 @@ steps:
   - id: changes
     type: command
     executable: sh
-    args: [-c, "echo Changes: && git status --short && git diff HEAD"]
+    args:
+      - -c
+      - |
+        # A copy of the index shows new files without changing yours.
+        index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index" || exit 1
+        export GIT_INDEX_FILE="$index"
+        git add -N . && echo Changes: && git status --short && git diff HEAD
+        result=$?; rm -f "$index"; exit $result
     timeout: 1m
     outputs:
       diff: { source: stdout, filename: changes.diff, required: true }
@@ -61,6 +68,7 @@ steps:
     type: agent
     agent: codex
     when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
+    timeout: 15m
     prompt: |
       Fix each Consider and Optional finding, or decline it with a reason.
       {{ steps.review.outputs.report.content }}
@@ -71,6 +79,7 @@ steps:
     executable: go
     args: [test, ./...]
     when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
+    timeout: 15m
 
 loops:
   - id: fix_rounds
@@ -80,7 +89,7 @@ loops:
     max_rounds: 5
 ```
 
-The review prompt must treat a failing test as Required and end with one line that holds only the verdict. With these timeouts the loop takes at most 280 minutes.
+The review prompt must treat a failing test as Required and end with one line that holds only the verdict. With these timeouts the loop takes at most 280 minutes, and the two steps after it add at most 30.
 
 - `steps` stays a flat list. A file without `loops` keeps its canonical form.
 - `max_rounds` is required. An expanded run has at most 100 steps. Loops cannot nest or overlap.
@@ -113,7 +122,7 @@ Vela expands the loop when the run is created. Three rounds of three steps becom
 These existing behaviors make loops fragile. They are useful fixes on their own.
 
 - Any output error marks an attempt uncertain, which blocks resume, retry, skip and rerun. After a clean finish, a missing, empty, truncated, unchanged or invalid output should be a definite failure with a fixed reason. Read or write errors, failed cleanup and timeouts stay uncertain.
-- Command output over 64 KiB is refused as an artifact. Failing test suites can exceed it, so the guide must recommend a short test report.
+- Command output over 64 KiB is refused as an artifact, though the store accepts 1 MiB. A diff against `HEAD` grows every round, and a retry gives the same result. Raise the capture limit for declared outputs. Never cut a diff silently.
 - An output file whose content did not change since dispatch is refused, because Vela cannot tell an identical report from one that was never written. Keep the refusal, make it a definite failure, and recommend `final_response` or `stdout` for reports in a loop.
 
 ## Compatibility
@@ -136,4 +145,4 @@ Nested loops, sub-workflows, parallel steps, adding rounds to a running loop, co
 ## Limits of the review step in v1.3.0
 
 - Vela cannot run a skill such as a code review skill in a Claude step. Copy its rules into the prompt file. Skills wait for [agent capability profiles](../../backlogs/agent-capability-profiles.md) in v1.4.0.
-- A read-only Claude step has no tools. It sees only the text in its prompt, so the example passes it the diff. `git diff` leaves out the content of new untracked files, and output over 64 KiB fails the step.
+- A read-only Claude step has no tools. It sees only the text in its prompt, so the example passes it the diff, including new files that are not ignored.
