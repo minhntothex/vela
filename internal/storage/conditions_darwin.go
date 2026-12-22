@@ -1,0 +1,196 @@
+package storage
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/minhntothex/vela/internal/workflow"
+)
+
+type ConditionOutcome string
+
+const (
+	ConditionRun         ConditionOutcome = "run"
+	ConditionOwnFalse    ConditionOutcome = "own_false"
+	ConditionTargetFalse ConditionOutcome = "target_false"
+)
+
+// ConditionDecision contains references and outcomes, never compared values.
+type ConditionDecision struct {
+	Outcome ConditionOutcome
+	Results []workflow.ConditionResult
+}
+
+func conditionDefinition(ctx context.Context, tx *sql.Tx, runID string) (workflow.Definition, error) {
+	var data []byte
+	if err := tx.QueryRowContext(ctx, `SELECT v.definition_yaml FROM run_snapshots s JOIN workflow_versions v ON v.id=s.workflow_version_id WHERE s.run_id=?`, runID).Scan(&data); err != nil {
+		return workflow.Definition{}, err
+	}
+	return workflow.Parse(strings.NewReader(string(data)))
+}
+
+func validateDecision(d workflow.Definition, index int, decision ConditionDecision, status Status) error {
+	if index < 0 || index >= len(d.Steps) || d.Steps[index].Disabled {
+		return ErrStale
+	}
+	step := d.Steps[index]
+	conditions := step.When
+	if decision.Outcome == ConditionTargetFalse {
+		if step.Type != workflow.Approval || status != Skipped {
+			return ErrStale
+		}
+		var target *workflow.Step
+		for i := range d.Steps {
+			if d.Steps[i].ID == step.Target {
+				target = &d.Steps[i]
+				break
+			}
+		}
+		if target == nil {
+			return ErrStale
+		}
+		conditions = target.When
+		for _, result := range decision.Results {
+			parts := strings.Split(result.Ref, ".")
+			if len(parts) > 1 && parts[0] == "steps" {
+				found := false
+				for _, prior := range d.Steps[:index] {
+					if prior.ID == parts[1] {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return ErrStale
+				}
+			}
+		}
+	} else if decision.Outcome == ConditionOwnFalse {
+		if status != Skipped {
+			return ErrStale
+		}
+	} else if decision.Outcome == ConditionRun {
+		if status != Running && status != AwaitingApproval {
+			return ErrStale
+		}
+	} else {
+		return ErrStale
+	}
+	if len(conditions) == 0 || len(decision.Results) == 0 || len(decision.Results) > len(conditions) {
+		return ErrStale
+	}
+	for i, result := range decision.Results {
+		if result.Ref != conditions[i].Ref || result.Test != conditions[i].Test || (!result.Match && i != len(decision.Results)-1) {
+			return ErrStale
+		}
+	}
+	last := decision.Results[len(decision.Results)-1]
+	if decision.Outcome == ConditionRun {
+		if !last.Match || len(decision.Results) != len(conditions) {
+			return ErrStale
+		}
+	} else if last.Match {
+		return ErrStale
+	}
+	return nil
+}
+
+type decisionBinding struct {
+	RunID, StepID, VersionID string
+	DefinitionDigest         [32]byte
+	Sequence                 int64
+	Outcome                  ConditionOutcome
+	Results                  []byte
+	SourceRun                string
+	SourceDigest             []byte
+}
+
+func decisionDigest(b decisionBinding) ([]byte, error) {
+	data, err := json.Marshal(b)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	return sum[:], nil
+}
+
+func readDecision(ctx context.Context, tx *sql.Tx, runID, stepID string) (ConditionDecision, []byte, error) {
+	var b decisionBinding
+	var digest []byte
+	var definition []byte
+	b.RunID, b.StepID = runID, stepID
+	err := tx.QueryRowContext(ctx, `SELECT s.workflow_version_id,v.definition_yaml,d.event_sequence,d.outcome,d.results,d.source_run,d.source_digest,d.digest
+ FROM condition_decisions d JOIN run_snapshots s ON s.run_id=d.run_id JOIN workflow_versions v ON v.id=s.workflow_version_id WHERE d.run_id=? AND d.step_id=?`, runID, stepID).
+		Scan(&b.VersionID, &definition, &b.Sequence, &b.Outcome, &b.Results, &b.SourceRun, &b.SourceDigest, &digest)
+	if err != nil {
+		return ConditionDecision{}, nil, err
+	}
+	b.DefinitionDigest = sha256.Sum256(definition)
+	want, err := decisionDigest(b)
+	if err != nil || !bytes.Equal(want, digest) {
+		return ConditionDecision{}, nil, ErrStale
+	}
+	var eventStep, eventStatus, attempt, parent string
+	var kind workflow.StepType
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(e.step_id,''),e.status,coalesce(e.attempt_id,''),coalesce(r.parent_id,''),s.kind FROM run_events e JOIN workflow_runs r ON r.run_id=e.run_id JOIN step_runs s ON s.run_id=e.run_id AND s.step_id=? WHERE e.run_id=? AND e.sequence=? AND e.sequence<=r.last_sequence`, stepID, runID, b.Sequence).Scan(&eventStep, &eventStatus, &attempt, &parent, &kind)
+	if err != nil || eventStep != stepID {
+		return ConditionDecision{}, nil, ErrStale
+	}
+	if b.SourceRun == "" {
+		if len(b.SourceDigest) != 0 || (b.Outcome == ConditionRun && eventStatus != string(Running) && eventStatus != string(AwaitingApproval)) || (b.Outcome != ConditionRun && eventStatus != string(Skipped)) {
+			return ConditionDecision{}, nil, ErrStale
+		}
+	} else if b.SourceRun != parent || len(b.SourceDigest) != sha256.Size || (b.Outcome == ConditionRun && eventStatus != string(Completed)) || (b.Outcome != ConditionRun && eventStatus != string(Skipped)) {
+		return ConditionDecision{}, nil, ErrStale
+	}
+	if (eventStatus == string(Running)) != (attempt != "") {
+		return ConditionDecision{}, nil, ErrStale
+	}
+	if b.Outcome == ConditionRun && b.SourceRun == "" && ((kind == workflow.Approval) != (eventStatus == string(AwaitingApproval))) {
+		return ConditionDecision{}, nil, ErrStale
+	}
+	var d ConditionDecision
+	d.Outcome = b.Outcome
+	if err := json.Unmarshal(b.Results, &d.Results); err != nil {
+		return ConditionDecision{}, nil, ErrStale
+	}
+	return d, digest, nil
+}
+
+func writeDecision(ctx context.Context, tx *sql.Tx, runID, stepID string, d ConditionDecision, sourceRun string, sourceDigest []byte) error {
+	if sourceDigest == nil {
+		sourceDigest = []byte{}
+	}
+	data, err := json.Marshal(d.Results)
+	if err != nil {
+		return err
+	}
+	prior, _, err := readDecision(ctx, tx, runID, stepID)
+	if err == nil {
+		old, _ := json.Marshal(prior.Results)
+		if prior.Outcome != d.Outcome || string(old) != string(data) || sourceRun != "" {
+			return ErrStale
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	b := decisionBinding{RunID: runID, StepID: stepID, Outcome: d.Outcome, Results: data, SourceRun: sourceRun, SourceDigest: sourceDigest}
+	var definition []byte
+	if err = tx.QueryRowContext(ctx, `SELECT s.workflow_version_id,v.definition_yaml,r.last_sequence FROM run_snapshots s JOIN workflow_runs r USING(run_id) JOIN workflow_versions v ON v.id=s.workflow_version_id WHERE s.run_id=?`, runID).Scan(&b.VersionID, &definition, &b.Sequence); err != nil {
+		return err
+	}
+	b.DefinitionDigest = sha256.Sum256(definition)
+	digest, err := decisionDigest(b)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO condition_decisions(run_id,step_id,outcome,results,event_sequence,source_run,source_digest,digest) VALUES(?,?,?,?,?,?,?,?)`, runID, stepID, d.Outcome, data, b.Sequence, sourceRun, sourceDigest, digest)
+	return err
+}

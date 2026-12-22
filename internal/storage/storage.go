@@ -120,6 +120,7 @@ var migrations = []string{
 	catalogSchema,
 	retentionSchema,
 	`ALTER TABLE step_attempts ADD COLUMN survivor_cleared INTEGER NOT NULL DEFAULT 0;`,
+	conditionSchema,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {
