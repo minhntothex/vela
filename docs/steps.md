@@ -163,3 +163,21 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | C1.2c | X2 | C1.2b | Stop the decision panel from clearing typed feedback and make the frontend suite dependable under load. | Accepted in `cdfb92a`. Two suites run at once can still fail; see the [roadmap](../backlogs/roadmap.md#next) |
 | C1.3-offline | X1 | C1.1c, C1.2b-monitor | Run the published example through the app layer with fake CLIs. Cover both ticket paths, all-skipped completion, history, export and notifications. | Accepted in `4f166cd` |
 | C1.3 | X1 | C1.2b, C1.2c, C1.3-offline | Integrated checks, then the capped live Claude smoke with isolated data. | Accepted · [3 live Claude turns](evidence/v1.2.0-conditions.md) at `4482dc8` |
+
+## Bounded loops
+
+[Design](design/loops.md) · [Delivery plan and cases](design/loops-plan.md)
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| L1.0 | X1 | Approved design | Output problems after a clean finish are definite failures with a fixed reason. | Active |
+| L1.1 | X2 | Approved design | Parse, validate and round-trip loops, `final_line` and `previous`. No execution. | Active |
+| L1.2 | X1 | L1.0, L1.1 | Capture and check the verdict line. | Planned |
+| L1.3 | X2 | L1.1 | Pure expansion and round-aware references. | Planned |
+| L1.4 | X1 | L1.2, L1.3 | Store the expansion, one loader, the limit record and the continue action. | Planned |
+| L1.5 | X1 | L1.4 | Dispatch, limit pause, resume, approvals and rerun by round. | Planned |
+| L1.6 | X1 | L1.5 | Previews, launch, controls, run detail and notification. | Planned |
+| L2.1 | X2 | L1.3 | Edit loops in the panel and YAML. | Planned |
+| L2.2 | X2 | L1.6, L2.1 | Rounds and the limit decision in the interface. Guide, example and WebView smoke. | Planned |
+| L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Planned |
+| L3.2 | X1 | L2.2, L3.1 | Integrated checks, then a live run authorized by the user. | Planned |

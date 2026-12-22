@@ -2,18 +2,18 @@
 
 [Roadmap](../../backlogs/roadmap.md#v130) · [Backlog item](../../backlogs/bounded-loops.md) · [Conditions](conditions.md) · [Workflow format](../workflow.md)
 
-Draft, revised after velaC0's review on 2026-12-22. The decisions below need the user's approval, then a step plan, before any implementation.
+The user approved the four proposed decisions on 2026-12-22, after velaC0's review. Implementation is tracked in the [delivery plan](loops-plan.md).
 
 ## Goal
 
 Repeat implement, test and review until the reviewer passes the work or a limit is reached. Today this needs a hand-made copy of the steps or a linked rerun.
 
-## Decisions for the user
+## Approved decisions
 
-1. **When does a loop stop?** Proposed: only when the last line of the last step is exactly the agreed value, such as `PASS`. An unknown last line stops the run with a clear reason, and a person can retry that step. The alternative is to treat an unknown line as "not passed" and start another round, which needs less attention but can keep editing finished work.
-2. **What happens at the round limit?** Proposed: pause, send a notification, and ask whether to continue with the last result or cancel. The alternative is to fail the run. If files are edited by hand during the pause, Vela refuses both continue and linked rerun, as it does today.
-3. **What does an approval before the loop cover?** Proposed: one round. Vela asks again before each later round, with the same workspace, evidence and expiry checks as today. Someone who wants to approve once can point the approval at a small command step before the loop. The loop steps are then unprotected, and the preview must say so. The alternative is one approval for every round, which is a new and weaker rule: nobody has seen the files that later rounds act on.
-4. **What is limited?** Proposed: the number of rounds, plus a required timeout on every loop step, since the default timeout can be unset. The preview shows the longest total, excluding approval waits, pauses and manual retries. A step that times out cannot be resumed, retried or rerun from the middle, because Vela cannot know what it left behind. The alternative is a separate limit on total time. Cost waits for [usage analytics](../../backlogs/usage-analytics.md).
+1. **When does a loop stop?** only when the last line of the last step is exactly the agreed value, such as `PASS`. An unknown last line stops the run with a clear reason, and a person can retry that step. The alternative is to treat an unknown line as "not passed" and start another round, which needs less attention but can keep editing finished work.
+2. **What happens at the round limit?** pause, send a notification, and ask whether to continue with the last result or cancel. The alternative is to fail the run. If files are edited by hand during the pause, Vela refuses both continue and linked rerun, as it does today.
+3. **What does an approval before the loop cover?** one round. Vela asks again before each later round, with the same workspace, evidence and expiry checks as today. Someone who wants to approve once can point the approval at a small command step before the loop. The loop steps are then unprotected, and the preview must say so. The alternative is one approval for every round, which is a new and weaker rule: nobody has seen the files that later rounds act on.
+4. **What is limited?** the number of rounds, plus a required timeout on every loop step, since the default timeout can be unset. The preview shows the longest total, excluding approval waits, pauses and manual retries. A step that times out cannot be resumed, retried or rerun from the middle, because Vela cannot know what it left behind. The alternative is a separate limit on total time. Cost waits for [usage analytics](../../backlogs/usage-analytics.md).
 
 ## Workflow format
 
@@ -88,7 +88,7 @@ These existing behaviors make loops fragile. They are useful fixes on their own.
 
 - Any output error marks an attempt uncertain, which blocks resume, retry, skip and rerun. After a clean finish, a missing, empty, truncated, unchanged or invalid output should be a definite failure with a fixed reason. Read or write errors, failed cleanup and timeouts stay uncertain.
 - Command output over 64 KiB is refused as an artifact. Failing test suites can exceed it, so the guide must recommend a short test report.
-- An output file whose content did not change since dispatch is refused. Round 2 can legitimately write the same report.
+- An output file whose content did not change since dispatch is refused, because Vela cannot tell an identical report from one that was never written. Keep the refusal, make it a definite failure, and recommend `final_response` or `stdout` for reports in a loop.
 
 ## Compatibility
 

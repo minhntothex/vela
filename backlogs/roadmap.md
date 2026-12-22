@@ -35,7 +35,7 @@ Easier authoring. No engine change.
 
 ## v1.3.0
 
-- [Bounded loops](bounded-loops.md), for implement, review and fix rounds. It builds on conditions and needs its own design note for checkpoints, replay and rerun. [Draft design](../docs/design/loops.md).
+- [Bounded loops](bounded-loops.md), for implement, review and fix rounds. It builds on conditions and needs its own design note for checkpoints, replay and rerun. [Design](../docs/design/loops.md).
 
 ## v1.4.0
 
