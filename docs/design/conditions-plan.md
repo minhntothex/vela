@@ -54,6 +54,25 @@ Each row requires explicit dispatch. Only the first two rows may begin from the 
 3. Follow the live agent policy for the final isolated Claude test, using claude-haiku-5-5 at medium effort, at most three turns including failures. Verify actual model, skip count and dispatch count. Stop on quota, auth or model rejection. No real user workspace.
 4. Review combined headless and production Go tests, race tests on changed packages, vet, frontend typecheck, tests and build, native smoke and CI. Record evidence and remaining gaps before any tag.
 
+## Review checkpoints for gate safety
+
+The following acceptance groups incorporate C0's review. They are pending tests, not test results.
+
+| Cases | Owner | Required checks |
+|---|---|---|
+| 1–5 | X1 | One exempt gate, mixed exemptions and approvals, all exempt, normal approval, stale workspace after approval. Verify each gate independently. Keep protected retry disabled. |
+| 6–9 | X1 and X2 | Reject missing, misplaced or stale exemption proof. X2 validates the gate source restriction in C1.1a-gate independently of storage. X1 tests evidence errors with and without a verified skip. |
+| 10–12 | X1 | Future producer keeps the gate. Check target eligibility again. An intervening edit invalidates a required approval. A target-based skip cannot exempt a running target. |
+| 13–17 | X1 | Resume checks conditions before template resolution or evidence. Exercise crash before commit, competing resumes and pause or cancellation before claim. Count events and attempts. |
+| 18–23 | X1 | Copy prefix proof with provenance. Verify a second linked rerun independently of parent decisions. Preserve manual and disabled skip semantics, rewind adjacent gates, reject crossing a prior gate, reject protected retry. |
+| 24–26 | X1 | Open an old pending approval after upgrade. Keep legacy snapshot JSON stable and distinguish empty from omitted literals. Definition conditions participate in scope. Runtime decisions stay outside it. |
+| 27–29 | X1 | Verify explicit clean and changed results, missing optional artifacts, empty required output, exact bytes and absence of compared text from diagnostics. |
+| 30 | X1 and X2 | An all-skipped run completes without attempts. Verify checkpoint, rerun eligibility, history, export and notification behavior. |
+
+Use the same decision validation in storage, scheduler, approval revalidation and restore. Scope a record to the run, step, definition and committed event. Preserve this link when copying into a child. Never treat an unverified skipped status as an exemption. Keep conservative static protection for retry. No claim of tamper resistance against a writer controlling the entire database.
+
+Do not use an ordinary digest of low-entropy input as a diagnostic. Store the decision and enough provenance to verify its scope without exposing the compared text. Review preview must distinguish known skips from outcomes that depend on future commands. Explain that a prior approval may expire or become stale while intervening work runs.
+
 ## Review loop
 
 Implementers report the base, exact files, staged tree or diff, checks and risks. Stop before publication. For each finding, reproduce and correct it with a regression if agreed. If disputed, explain with evidence and an alternative, then discuss with velaX0 before changing that behavior. Re-review the corrected tree. Publish only on PM approval, verify the remote tree and parent, integrate and retest. Reopen any failing step. No automatic next assignment.
