@@ -19,7 +19,8 @@ The code base is v1.2.0 at `c7bfd22`. veloC0x plans, reviews and integrates. vel
 | L1.6 | X1 | L1.5 | App previews, launch, controls, run detail and the limit notification. Loops can start from the app. |
 | W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. |
 | L2.1 | X2 | L1.3, W1.0 | Edit loops in the workflow editor and YAML. |
-| L2.2 | X2 | L1.6, L2.1 | Run dialog, monitor and history show rounds and the limit decision. Guide and example. |
+| L2.2a | X2 | L2.1 | Guide, example workflow and review prompt. |
+| L2.2 | X2 | L1.6, L2.2a | Run dialog, monitor and history show rounds and the limit decision. |
 | L3.1 | X1 | L1.6 | Offline acceptance of the example through the app layer, and a 100-step measurement. |
 | L3.2 | X1 | L2.2, L3.1 | Integrated checks, then a capped live run that the user authorizes separately. |
 
@@ -154,9 +155,18 @@ Files: `frontend/src/features/workflows`, reference choices in `internal/app/ref
 2. The variable menu offers `previous` references only where they are valid. Reordering or deleting a loop's boundary step keeps the draft and shows what to fix.
 3. YAML and panel edits keep each other's work, as conditions do today. Label controls and support the keyboard.
 
+### L2.2a Guide and example
+
+Files: `docs/workflow.md`, `docs/examples/loops.yaml`, `docs/examples/prompts/review.md`, their test.
+
+1. The guide explains repeating steps, `final_line`, `previous`, what a skipped round means, the limit pause, and the known limits. It describes only what the code does.
+2. The example is the one in the design. The review prompt has its own severity rules and ends with one verdict line.
+
+Cases: the example parses, expands and freezes with its prompt file; its changes command shows staged, unstaged and new files, leaves the index unchanged and fails outside a repository.
+
 ### L2.2 Running and history
 
-Files: `frontend/src/features/workflows/RunDialog.tsx`, `frontend/src/features/monitor`, history, `docs/workflow.md`, `docs/examples/loops.yaml`, smoke case in `cmd/desktop`.
+Files: `frontend/src/features/workflows/RunDialog.tsx`, `frontend/src/features/monitor`, history, smoke case in `cmd/desktop`.
 
 1. Show steps grouped by round. Say that later rounds were not needed when a round passed.
 2. At the limit, show the last verdict's report with **Continue with last result** and **Cancel run**. Warn that hand edits prevent continuing.

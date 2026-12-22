@@ -181,7 +181,8 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | L1.5 | X1 | L1.4 | Dispatch, limit pause, resume and rerun by round. | Active |
 | L1.6 | X1 | L1.5 | Previews, launch, controls, run detail and notification. | Planned |
 | W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. Off by default. | Accepted in `5acaf74` |
-| L2.1 | X2 | L1.3, W1.0 | Edit loops in the panel and YAML. | Active |
-| L2.2 | X2 | L1.6, L2.1 | Rounds and the limit decision in the interface. Guide, example and WebView smoke. | Planned |
+| L2.1 | X2 | L1.3, W1.0 | Edit loops in the panel and YAML. | Accepted in `5b36b5d` |
+| L2.2a | X2 | L2.1 | Guide, example workflow and review prompt. | Active |
+| L2.2 | X2 | L1.6, L2.2a | Rounds and the limit decision in the interface, with a WebView smoke. | Planned |
 | L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Planned |
 | L3.2 | X1 | L2.2, L3.1 | Integrated checks, then a live run authorized by the user. | Planned |
