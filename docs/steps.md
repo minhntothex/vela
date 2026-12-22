@@ -179,10 +179,10 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | L1.3 | X2 | L1.1r | Pure expansion and round-aware references. | Accepted in `2ca60cc` |
 | L1.4 | X1 | L1.2, L1.3 | Store the expansion, one loader, the limit record and the continue action. | Accepted in `cc0d64f` |
 | L1.5 | X1 | L1.4 | Dispatch, limit pause, resume and rerun by round. | Accepted in `2b18482` |
-| L1.6 | X1 | L1.5 | Previews, launch, controls, run detail and notification. | Active |
+| L1.6 | X1 | L1.5 | Previews, launch, controls, run detail and notification. | Accepted in `f444c59` |
 | W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. Off by default. | Accepted in `5acaf74` |
 | L2.1 | X2 | L1.3, W1.0 | Edit loops in the panel and YAML. | Accepted in `5b36b5d` |
 | L2.2a | X2 | L2.1 | Guide, example workflow and review prompt. | Accepted in `fa140a6` |
-| L2.2 | X2 | L1.6, L2.2a | Rounds and the limit decision in the interface, with a WebView smoke. | Planned |
-| L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Planned |
+| L2.2 | X2 | L1.6, L2.2a | Rounds and the limit decision in the interface, with a WebView smoke. | Active |
+| L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Active |
 | L3.2 | X1 | L2.2, L3.1 | Integrated checks, then a live run authorized by the user. | Planned |
