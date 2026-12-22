@@ -10,7 +10,9 @@ import (
 	"github.com/minhntothex/vela/internal/executor"
 )
 
-func permissionReply(ctx context.Context, a executor.Attempt, f frame, ask AskPermission) []byte {
+// permissionReply answers one tool request. mustAsk says whether a change to a
+// workspace-relative path needs the user; edited records each one that did not.
+func permissionReply(ctx context.Context, a executor.Attempt, f frame, ask AskPermission, mustAsk func(rel string) bool, edited func(string)) []byte {
 	r := f.Request
 	result := map[string]any{"behavior": "deny", "message": "Denied by Vela"}
 	field := "file_path"
@@ -21,14 +23,22 @@ func permissionReply(ctx context.Context, a executor.Attempt, f frame, ask AskPe
 	var input map[string]json.RawMessage
 	if json.Unmarshal(r.Input, &input) == nil && json.Unmarshal(input[field], &name) == nil {
 		if rel, ok := target(a.Workspace, name, r.Tool); ok {
-			allow := true
-			if r.Tool == "Write" || r.Tool == "Edit" {
-				allow = ask(ctx, a.Key, f.RequestID, r.Tool+" "+rel)
-			}
+			edit := r.Tool == "Write" || r.Tool == "Edit"
+			unasked := edit && !mustAsk(rel)
+			description := r.Tool + " " + rel
+			allow := !edit || unasked || ask(ctx, a.Key, f.RequestID, description)
 			// The user may have left the panel open while the tree changed.
-			if current, safe := target(a.Workspace, name, r.Tool); allow && safe && current == rel && ctx.Err() == nil {
+			current, safe := target(a.Workspace, name, r.Tool)
+			if unasked && safe && current == rel && mustAsk(rel) {
+				unasked, allow = false, ask(ctx, a.Key, f.RequestID, description)
+				current, safe = target(a.Workspace, name, r.Tool)
+			}
+			if allow && safe && current == rel && ctx.Err() == nil {
 				input[field], _ = json.Marshal(filepath.Join(a.Workspace, rel))
 				result = map[string]any{"behavior": "allow", "updatedInput": input}
+				if unasked {
+					edited(description)
+				}
 			}
 		}
 	}
@@ -38,7 +48,8 @@ func permissionReply(ctx context.Context, a executor.Attempt, f frame, ask AskPe
 	return append(reply, '\n')
 }
 
-// Require real parent directories. Only Write may create a missing leaf.
+// Require real parent directories. Only Write may create what is missing below
+// the last of them. Edit and Write refuse a file with a second hard link.
 func target(root, name, tool string) (string, bool) {
 	switch tool {
 	case "Read", "Edit", "Write", "Glob", "Grep":
@@ -68,11 +79,17 @@ func target(root, name, tool string) (string, bool) {
 	for i, part := range parts {
 		dir = filepath.Join(dir, part)
 		info, err := os.Lstat(dir)
+		if os.IsNotExist(err) && tool == "Write" {
+			return rel, true
+		}
 		if i == len(parts)-1 {
-			if os.IsNotExist(err) && tool == "Write" {
-				return rel, true
+			if err != nil {
+				return "", false
 			}
-			return rel, err == nil && (info.Mode().IsRegular() || info.IsDir() && (tool == "Glob" || tool == "Grep"))
+			if info.Mode().IsRegular() {
+				return rel, (tool != "Edit" && tool != "Write") || singleLink(info)
+			}
+			return rel, info.IsDir() && (tool == "Glob" || tool == "Grep")
 		}
 		if err != nil || !info.IsDir() {
 			return "", false

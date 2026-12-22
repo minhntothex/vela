@@ -24,3 +24,20 @@ func TestConfirmMessageShowsUncheckedStepWithoutCommand(t *testing.T) {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestConfirmMessageShowsThatEditsAreNotAsked(t *testing.T) {
+	review := app.Review{Workflow: app.Workflow{Definition: workflow.Definition{Name: "Deliver"}}, Workspace: "/demo"}
+	const asks = "Claude Code · workspace-write · read and edit tools, asks before writing"
+	const unasked = "Claude Code · workspace-write · read and edit tools. " +
+		"Claude edits files without asking. Later command steps run the edited code with your account's access."
+	preview := app.RunPreview{Steps: []app.StepPreview{
+		{ID: "plan", Policy: asks, Executable: "/bin/claude"},
+		{ID: "build", Policy: unasked, Executable: "/bin/claude"},
+	}}
+	want := "Deliver\n/demo\nCommands can change files. Agents may send prompts to their provider.\n" +
+		"plan · " + asks + ` ["/bin/claude"]` + "\n" +
+		"build · " + unasked + ` ["/bin/claude"]`
+	if got := confirmMessage(review, preview, true); got != want {
+		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
+	}
+}

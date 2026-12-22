@@ -18,14 +18,17 @@ type Project struct {
 }
 
 type Profile struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	Agent           string   `json:"agent"`
-	Executable      string   `json:"executable"`
-	Model           string   `json:"model"`
-	Effort          string   `json:"effort"`
-	Permission      string   `json:"permission"`
-	EnvironmentRefs []string `json:"environmentRefs"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Agent      string `json:"agent"`
+	Executable string `json:"executable"`
+	Model      string `json:"model"`
+	Effort     string `json:"effort"`
+	Permission string `json:"permission"`
+	// EditWithoutAsking lets Claude change files without a question. An absent
+	// field is off.
+	EditWithoutAsking bool     `json:"editWithoutAsking,omitempty"`
+	EnvironmentRefs   []string `json:"environmentRefs"`
 }
 
 type Preferences struct {

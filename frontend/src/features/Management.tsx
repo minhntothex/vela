@@ -223,12 +223,16 @@ function ModelField({ agent, model }: { agent: string; model: string }) {
 function ProfileForm({ profile, close }: { profile: Profile; close: () => void }) {
   const { busy, run, notice } = useAction()
   const [agent, select] = useState(profile.agent)
+  const [permission, allow] = useState(profile.permission || 'read-only')
+  const [unasked, ask] = useState(!!profile.editWithoutAsking)
+  const editable = agent === 'claude' && permission === 'workspace-write'
   return <form onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
       await api.SaveProfile({ ...profile, name: data.name.trim(), agent, executable: data.path,
-        environmentRefs: refs(data.env), model: data.model, effort: data.effort, permission: data.permission })
+        environmentRefs: refs(data.env), model: data.model, effort: data.effort, permission,
+        editWithoutAsking: editable && unasked })
       window.dispatchEvent(new Event(PROFILES_CHANGED))
       close()
     }, err => safeBackendReason(err) ?? 'Could not save the profile. Reopen Agents and try again.')
@@ -236,7 +240,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     <h3>{profile.id ? 'Edit profile' : 'Add profile'}</h3>
     <div className="fields">
       <label>Profile name<input name="name" required defaultValue={profile.name}/></label>
-      <label>Agent<select value={agent} onChange={e => select(e.target.value)} disabled={!!profile.id}>
+      <label>Agent<select value={agent} onChange={e => { select(e.target.value); ask(false) }} disabled={!!profile.id}>
         <option value="codex">Codex</option><option value="claude">Claude Code</option>
       </select></label>
     </div>
@@ -250,11 +254,16 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
         {agent === 'claude' && <option>max</option>}
       </select></label>
     </div>
-    <label>Permission<select name="permission" defaultValue={profile.permission || 'read-only'}>
+    <label>Permission<select value={permission} onChange={e => { allow(e.target.value); ask(false) }}>
       <option value="read-only">Read-only</option>
       <option value="workspace-write">Workspace write</option>
     </select></label>
-    <small>Workspace write allows local edits. Claude asks for each edit. Codex writes inside its sandbox without network access.</small>
+    <small>Workspace write allows local edits. Claude asks for each edit unless you turn that off. Codex writes inside its sandbox without network access.</small>
+    {editable && <>
+      <label className="toggle"><input type="checkbox" checked={unasked} onChange={e => ask(e.target.checked)} />Edit without asking</label>
+      <small>Claude edits files without asking. Later command steps run the edited code with your account's access.
+        Vela still asks for dot files, AGENTS.md, CLAUDE.md, prompt files and context files.</small>
+    </>}
     <Environment names={profile.environmentRefs} />
     <small>The installation check sends no prompt.</small>
     {notice}

@@ -54,16 +54,23 @@ var (
 	errPreview            = errors.New("Check the step references and available outputs.")
 	errPermission         = errors.New("Choose read-only or workspace-write permission.")
 	errProfileEnvironment = errors.New("Remove environment references from the agent profile. Vela cannot apply them.")
+	errAutoEdit           = errors.New("Editing without asking needs Claude Code with workspace-write permission.")
 )
+
+// editsUnasked is what the preview and the native confirmation say about a step
+// that uses a profile with EditWithoutAsking.
+const editsUnasked = "Claude edits files without asking. Later command steps run the edited code with your account's access."
 
 type adapterKey struct{ agent, profile string }
 type launchPlan struct {
 	prepared
-	ask      claude.AskPermission
-	preview  RunPreview
-	adapters map[adapterKey]executor.Adapter
-	binaries map[string]os.FileInfo
-	settings storage.Preferences
+	ask claude.AskPermission
+	// protected lists the prompt and context files that always ask.
+	protected []string
+	preview   RunPreview
+	adapters  map[adapterKey]executor.Adapter
+	binaries  map[string]os.FileInfo
+	settings  storage.Preferences
 }
 
 func profileFor(s workflow.Step, p storage.Project, profiles []storage.Profile) (storage.Profile, error) {
@@ -134,6 +141,7 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	row.Executable = path
 	key := adapterKey{s.Agent, s.Profile}
 	write := profile.Permission == "workspace-write"
+	unasked := s.Agent == "claude" && write && profile.EditWithoutAsking
 	switch s.Agent {
 	case "claude":
 		t, err := claude.NewProcessTransport(path)
@@ -146,6 +154,10 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 		if write {
 			a.Ask = l.ask
 			row.Policy = "Claude Code · workspace-write · read and edit tools, asks before writing"
+		}
+		if unasked {
+			a.AutoEdit = &claude.AutoEdit{Protected: l.protected}
+			row.Policy = "Claude Code · workspace-write · read and edit tools"
 		}
 		l.adapters[key] = a
 	case "codex":
@@ -161,7 +173,30 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	if s.Type == workflow.Agent {
 		row.Policy += " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
 	}
+	if unasked {
+		row.Policy += ". " + editsUnasked
+	}
 	return row, nil
+}
+
+// protectedPaths lists every prompt file of the workflow and the context files
+// of the project now and, for a continued run, of its snapshot.
+func protectedPaths(d workflow.Definition, frozen workflow.Frozen, prior *workflow.Frozen) []string {
+	var paths []string
+	for _, s := range d.Steps {
+		if s.PromptFile != "" {
+			paths = append(paths, s.PromptFile)
+		}
+	}
+	for _, ref := range frozen.Context {
+		paths = append(paths, ref.Path)
+	}
+	if prior != nil {
+		for _, ref := range prior.Context {
+			paths = append(paths, ref.Path)
+		}
+	}
+	return paths
 }
 
 // resolveRow resolves a step with placeholders for outputs that do not exist
@@ -278,6 +313,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	l.ask = r.askClaude
 	l.preview.Workspace = v.frozen.Workspace
 	d := v.review.Workflow.Definition
+	l.protected = protectedPaths(d, v.frozen, prior.frozen)
 	f := forecast(d, v.frozen, prior)
 	l.preview.Conditions, l.preview.Bypasses = f.conditions, f.bypasses
 	l.preview.Warning = bypassNotice(f.bypasses)

@@ -8,6 +8,7 @@ describe('safeBackendReason', () => {
       "Another step's condition reads this step's output, so it cannot be skipped.",
       'Steps protected by an approval cannot be retried, even when a condition skipped that approval. Start a linked rerun.',
       'Loop workflows cannot run yet.',
+      'Editing without asking needs Claude Code with workspace-write permission.',
       'Use previous output content from the same loop.',
       'Choose a required final-line verdict and a listed value on the unconditional last step.',
       'Choose exactly one loop stop comparison.',
