@@ -1,0 +1,65 @@
+version: 1
+name: Optional ticket and change review
+inputs:
+  ticket:
+    type: string
+    required: false
+steps:
+  - id: intake
+    type: agent
+    agent: claude
+    when:
+      - ref: inputs.ticket
+        test: present
+    prompt: |
+      Summarize what this ticket asks for. Return the summary in Markdown.
+      {{ inputs.ticket }}
+    outputs:
+      brief:
+        source: final_response
+        filename: brief.md
+        required: true
+
+  - id: checklist
+    type: agent
+    agent: claude
+    prompt: |
+      Write a short checklist for reviewing local changes before a commit.
+      Use the ticket brief below if there is one. If nothing follows, write a general checklist.
+      {{ steps.intake.outputs.brief.content }}
+    outputs:
+      checklist:
+        source: final_response
+        filename: checklist.md
+        required: true
+
+  - id: scan
+    type: command
+    executable: sh
+    args:
+      - -c
+      - |
+        found=$(git --no-optional-locks status --porcelain --untracked-files=normal) || exit 1
+        if [ -z "$found" ]; then printf clean; else printf changed; fi
+    outputs:
+      changes:
+        source: stdout
+        filename: changes.txt
+        required: true
+
+  - id: approve_changes
+    type: approval
+    action: Show the local diff summary
+    target: summary
+    reason: The workspace has local changes.
+    when:
+      - ref: steps.scan.outputs.changes.content
+        test: not_equals
+        value: "clean"
+    evidence:
+      - steps.checklist.outputs.checklist
+
+  - id: summary
+    type: command
+    executable: git
+    args: [diff, --stat]
