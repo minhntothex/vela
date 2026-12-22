@@ -4,6 +4,8 @@
 
 The starting point is v1.1.0 at `e1e3798`. velaX0 plans, reviews and integrates. velaC0 advises on analysis or disputed design questions when needed. X1 and X2 work on separate branches. Both implementation sessions use gpt-6.1-terra with xhigh effort. Provider tests inside Vela follow the separate live testing policy.
 
+Since 2026-12-22, veloC0x (Claude) temporarily stands in for velaX0 while Codex is out of quota. velaC1x and velaC2x, headless Claude Sonnet 5.6 at high effort, stand in for X1 and X2 on the same branches and worktrees.
+
 ## Contracts and safety checks
 
 - Use one optional `when` sequence on any step. Omission means unconditional. Conditions are ANDed in order. Require a nonempty list when explicitly supplied in YAML. Reject null entries, unknown keys, duplicate fields, wrong scalar types, unknown tests, malformed references and nesting. Preserve old definitions and their canonical output.
@@ -24,7 +26,8 @@ Each row requires explicit dispatch. Only the first two rows may begin from the 
 | C1.2a | X2 | Approved design | Isolated controlled condition editor and tests. Use local structural props, no backend or parent edits. |
 | C1.1b | X1 | C1.1a | Durable decisions, guarded step advancement, replay and approval checks across storage and engine. Coordinate any migration before editing. |
 | C1.1c-editor-api | X2 | C1.1a-gate | App validation warnings, reference choices, generated Wails bindings and typed fixtures. Independent of storage and execution. |
-| C1.1c | X1 | C1.1b, C1.1c-editor-api | Run preview and history DTOs. Regenerate bindings and adapt callers. |
+| C1.1c-history | X2 | C1.1b storage | Recorded condition decision on the run detail DTO, regenerated bindings and fixtures. Independent of the engine. |
+| C1.1c | X1 | C1.1b, C1.1c-editor-api, C1.1c-history | Run and control preview DTOs. Regenerate bindings and adapt callers. |
 | C1.2b-authoring | X2 | C1.2a, C1.1c-editor-api | Connect the panel, YAML and warnings. |
 | C1.2b | X2 | C1.2b-authoring, C1.1c | Connect approval preview, history and monitor. Update workflow guide and runnable example. |
 | C1.3 | X1 | C1.2b | Integrated acceptance with isolated data. Separate live smoke only after offline review and authorization. |
