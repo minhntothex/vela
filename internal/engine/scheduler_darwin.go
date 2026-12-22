@@ -355,7 +355,8 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			fp = workspace.Fingerprint{}
 			status, err, outputs = Failed, errors.Join(err, scanErr), nil
 		}
-		options := storage.OutcomeOptions{Workspace: fp, Uncertain: scanErr != nil || errors.Is(err, executor.ErrCleanup) || err != nil && !errors.Is(err, errDefiniteFailure)}
+		_, outputFailure := artifacts.OutputFailure(err)
+		options := storage.OutcomeOptions{Workspace: fp, Uncertain: scanErr != nil || errors.Is(err, executor.ErrCleanup) || err != nil && !errors.Is(err, errDefiniteFailure) && !outputFailure}
 		if status == Failed && !options.Uncertain && step.Retry != nil && len(record.Attempts) < step.Retry.MaxAttempts &&
 			ctx.Err() == nil && s.Repeatable != nil && s.Repeatable(out.ID, step.ID) && !protected(d, step.ID) {
 			prior, readErr := s.Snapshots.LoadCheckpoint(ctx, out.ID)
@@ -570,6 +571,9 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 	}
 	outputs, err = capture.Publish(input)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, errorStatus(ctx.Err()), errors.Join(err, ctx.Err())
+		}
 		return nil, Failed, err
 	}
 	return outputs, Completed, nil

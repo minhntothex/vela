@@ -39,6 +39,31 @@ type Input struct {
 	Stdout        Text
 }
 
+// OutputError identifies a deterministic output validation failure.
+type OutputError string
+
+const (
+	OutputMissing   OutputError = "missing output"
+	OutputEmpty     OutputError = "empty output"
+	OutputTruncated OutputError = "truncated output"
+	OutputTooLarge  OutputError = "output too large"
+	OutputUnchanged OutputError = "unchanged output"
+)
+
+func (e OutputError) Error() string { return string(e) }
+
+// OutputFailure matches only exact output errors, never wrapped or joined errors.
+func OutputFailure(err error) (string, bool) {
+	e, ok := err.(OutputError)
+	if ok {
+		switch e {
+		case OutputMissing, OutputEmpty, OutputTruncated, OutputTooLarge, OutputUnchanged:
+			return e.Error(), true
+		}
+	}
+	return "", false
+}
+
 // Store owns a handle to an existing, app-controlled data directory.
 type Store struct {
 	root  *os.Root
@@ -121,7 +146,7 @@ func (c *Capture) Close() error {
 // Publish validates the outputs of a successfully completed attempt and
 // exposes the whole batch with one rename. The caller persists the returned
 // metadata only after success. A published attempt cannot be overwritten.
-func (c *Capture) Publish(input Input) ([]Metadata, error) {
+func (c *Capture) Publish(input Input) (metadata []Metadata, err error) {
 	if len(c.outputs) == 0 {
 		return nil, nil
 	}
@@ -141,18 +166,30 @@ func (c *Capture) Publish(input Input) ([]Metadata, error) {
 	if err := root.Mkdir(stage, 0700); err != nil {
 		return nil, err
 	}
-	defer root.RemoveAll(stage)
+	defer func() {
+		if cleanupErr := root.RemoveAll(stage); cleanupErr != nil {
+			metadata = nil
+			err = errors.Join(err, fmt.Errorf("remove staging artifacts: %w", cleanupErr))
+		}
+	}()
 	staging, err := root.OpenRoot(stage)
 	if err != nil {
 		return nil, err
 	}
-	defer staging.Close()
+	defer func() {
+		if closeErr := staging.Close(); closeErr != nil {
+			metadata = nil
+			err = errors.Join(err, fmt.Errorf("close staging artifacts: %w", closeErr))
+		}
+	}()
 
-	var metadata []Metadata
 	for _, name := range slices.Sorted(maps.Keys(c.outputs)) {
 		out := c.outputs[name]
 		data, err := c.content(name, out, input)
 		if err != nil {
+			if _, ok := err.(OutputError); ok {
+				return nil, err
+			}
 			return nil, fmt.Errorf("output %q: %w", name, err)
 		}
 		if data == nil {
@@ -186,14 +223,20 @@ func (c *Capture) content(name string, out workflow.Output, input Input) ([]byte
 	if out.Source == workflow.File {
 		var err error
 		data, err = readFile(c.workspace, out.Path, c.store.limit, nil)
+		if err == errFileTooLarge {
+			return nil, OutputTooLarge
+		}
 		if errors.Is(err, fs.ErrNotExist) && !out.Required {
 			return nil, nil
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, OutputMissing
 		}
 		if err != nil {
 			return nil, err
 		}
 		if old, exists := c.baseline[name]; exists && old == sha256.Sum256(data) {
-			return nil, errors.New("workspace artifact is unchanged since dispatch")
+			return nil, OutputUnchanged
 		}
 	} else {
 		text := input.Stdout
@@ -201,15 +244,15 @@ func (c *Capture) content(name string, out workflow.Output, input Input) ([]byte
 			text = input.FinalResponse
 		}
 		if text.Truncated {
-			return nil, errors.New("artifact input is truncated")
+			return nil, OutputTruncated
 		}
 		if int64(len(text.Value)) > c.store.limit {
-			return nil, errors.New("artifact exceeds byte limit")
+			return nil, OutputTooLarge
 		}
 		data = []byte(text.Value)
 	}
 	if out.Required && len(bytes.TrimSpace(data)) == 0 {
-		return nil, errors.New("required artifact has no content")
+		return nil, OutputEmpty
 	}
 	if len(data) == 0 && !out.Required {
 		return nil, nil
