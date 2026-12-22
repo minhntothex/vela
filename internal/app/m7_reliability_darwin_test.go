@@ -597,14 +597,14 @@ func TestM71ProcessStress10Children(t *testing.T) {
 		{mode: "stderr-flood", timeout: 10 * time.Second, wantStatus: storage.Completed},
 		{mode: "malformed", timeout: 5 * time.Second, wantStatus: storage.Completed},
 		{mode: "malformed", timeout: 5 * time.Second, wantStatus: storage.Completed},
-		{mode: "timeout", timeout: 250 * time.Millisecond, wantStatus: storage.Failed, checkReady: true},
-		{mode: "timeout", timeout: 250 * time.Millisecond, wantStatus: storage.Failed, checkReady: true},
-		{mode: "grandchild", timeout: 400 * time.Millisecond, wantStatus: storage.Failed, checkReady: true},
-		{mode: "grandchild", timeout: 400 * time.Millisecond, wantStatus: storage.Failed, checkReady: true},
+		{mode: "timeout", timeout: 2 * time.Second, wantStatus: storage.Failed, checkReady: true},
+		{mode: "timeout", timeout: 2 * time.Second, wantStatus: storage.Failed, checkReady: true},
+		{mode: "grandchild", timeout: 2 * time.Second, wantStatus: storage.Failed, checkReady: true},
+		{mode: "grandchild", timeout: 2 * time.Second, wantStatus: storage.Failed, checkReady: true},
 	}
 
 	var trackedMu sync.Mutex
-	var trackedPIDs []int
+	trackedPIDs := make([][]int, len(scenarios))
 	startGate := make(chan struct{})
 	var wg sync.WaitGroup
 	errs := make([]error, len(scenarios))
@@ -659,10 +659,10 @@ func TestM71ProcessStress10Children(t *testing.T) {
 						if json.Unmarshal([]byte(strings.TrimSpace(entry.Text)), &ready) == nil {
 							trackedMu.Lock()
 							if ready.PID > 1 {
-								trackedPIDs = append(trackedPIDs, ready.PID)
+								trackedPIDs[idx] = append(trackedPIDs[idx], ready.PID)
 							}
-							if sc.mode == "grandchild" && ready.PPID > 1 && ready.PPID != os.Getpid() {
-								trackedPIDs = append(trackedPIDs, ready.PPID)
+							if sc.mode == "grandchild" && ready.PPID > 1 && ready.PPID != ready.PID && ready.PPID != os.Getpid() {
+								trackedPIDs[idx] = append(trackedPIDs[idx], ready.PPID)
 							}
 							trackedMu.Unlock()
 						}
@@ -704,11 +704,22 @@ func TestM71ProcessStress10Children(t *testing.T) {
 
 	// Verify every recorded timeout/grandchild PID is genuinely gone.
 	trackedMu.Lock()
-	pids := append([]int(nil), trackedPIDs...)
-	trackedMu.Unlock()
-	if len(pids) < 4 {
-		t.Fatalf("expected at least 4 recorded ready PIDs from timeout/grandchild children, got %v", pids)
+	var pids []int
+	for i, sc := range scenarios {
+		if !sc.checkReady {
+			continue
+		}
+		want := 1
+		if sc.mode == "grandchild" {
+			want = 2
+		}
+		if len(trackedPIDs[i]) != want {
+			trackedMu.Unlock()
+			t.Fatalf("%s scenario %d: expected %d ready PIDs, got %v", sc.mode, i, want, trackedPIDs[i])
+		}
+		pids = append(pids, trackedPIDs[i]...)
 	}
+	trackedMu.Unlock()
 	for _, pid := range pids {
 		assertNoProcessAlive(t, pid, "stress fixture")
 	}
@@ -842,7 +853,7 @@ steps:
     type: command
     executable: %q
     args: ["grandchild"]
-    timeout: 300ms
+    timeout: 2s
 `, fakeCLI)
 
 	importAndTrust := func(src string) RunRequest {
@@ -953,6 +964,23 @@ steps:
 			if gSnap.Status != storage.Failed || len(gSnap.Steps[0].Attempts) != 1 || gSnap.Steps[0].Attempts[0].Reason != "timeout" {
 				t.Fatalf("cycle %d: unexpected grandchild result: %+v", cycle, gSnap)
 			}
+			logs, err := execs.ReadAttemptLogs(ctx, LogReadRequest{RunID: gs.ID, StepID: "hang", AttemptID: gSnap.Steps[0].Attempts[0].ID, Limit: 20, Stream: "stdout"})
+			check(t, err)
+			var ready struct {
+				Type string `json:"type"`
+				PID  int    `json:"pid"`
+				PPID int    `json:"ppid"`
+			}
+			for _, entry := range logs.Entries {
+				if json.Unmarshal([]byte(entry.Text), &ready) == nil && ready.Type == "ready" {
+					break
+				}
+			}
+			if ready.Type != "ready" || ready.PID <= 1 || ready.PPID <= 1 || ready.PID == ready.PPID || ready.PPID == os.Getpid() {
+				t.Fatalf("cycle %d: grandchild readiness missing or invalid", cycle)
+			}
+			assertNoProcessAlive(t, ready.PID, "soak grandchild")
+			assertNoProcessAlive(t, ready.PPID, "soak parent")
 			if desc, details := countDescendants(t); desc != 0 {
 				t.Fatalf("cycle %d: leaked descendants after grandchild cleanup: %v", cycle, details)
 			}
