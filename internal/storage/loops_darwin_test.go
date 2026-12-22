@@ -409,6 +409,22 @@ func TestContinueWithReusedVerdict(t *testing.T) {
 
 // The two ways to leave the record must not be mixed up: a skip means that a
 // round passed.
+func TestLimitReachedAtBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		verdict string
+		want    bool
+	}{{"PASS", false}, {"CHANGES", true}} {
+		t.Run(tc.verdict, func(t *testing.T) {
+			r := newLoopRun(t, loopSteps(false))
+			c := r.atLimit("CHANGES", tc.verdict)
+			_, detail := r.reopen()
+			if c.LimitReached != tc.want || detail.LimitReached != tc.want {
+				t.Fatalf("checkpoint=%v detail=%v", c.LimitReached, detail.LimitReached)
+			}
+		})
+	}
+}
+
 func TestPassedRoundSkipsLimit(t *testing.T) {
 	r := newLoopRun(t, loopSteps(false))
 	r.run("")
@@ -419,13 +435,44 @@ func TestPassedRoundSkipsLimit(t *testing.T) {
 	}
 	r.run("")
 	done, detail := r.reopen()
-	if done.Status != Completed || done.Steps[4].Status != Skipped || detail.Steps[4].ConditionDecision.Outcome != ConditionOwnFalse {
+	if done.Status != Completed || done.Steps[4].Status != Skipped || detail.Steps[4].SkipReason != "loop_passed" {
 		t.Fatalf("passed: %+v", done)
+	}
+	step := detail.Steps[2]
+	if step.SourceID != "work" || step.Loop != "fix" || step.Round != 2 || step.Generated != 2 || step.SkipReason != "loop_passed" || len(step.GeneratedResults) != 1 || step.ConditionDecision != nil {
+		t.Fatalf("round detail: %+v", step)
+	}
+	if !detail.Steps[4].Limit || detail.Steps[4].SkipReason != "loop_passed" {
+		t.Fatalf("limit detail: %+v", detail.Steps[4])
 	}
 	r.link("run", "child", "done")
 	child, _ := r.reopen()
 	if child.Steps[4].Status != Skipped {
 		t.Fatalf("linked: %+v", child)
+	}
+}
+
+func TestRoundConditionDetail(t *testing.T) {
+	d := loopSteps(false)
+	d.Inputs = map[string]workflow.Input{"x": {Type: "string"}}
+	d.Steps[0].When = []workflow.Condition{{Ref: "inputs.x", Test: "present"}}
+	r := newLoopRun(t, d)
+	r.skip()
+	r.run("CHANGES")
+
+	c, step := r.cursor()
+	decision := ConditionDecision{Outcome: ConditionOwnFalse}
+	for i, condition := range step.When {
+		decision.Results = append(decision.Results, workflow.ConditionResult{
+			Ref: condition.Ref, Test: condition.Test, Match: i < 2,
+		})
+	}
+	requireOK(t, r.s.FinishConditionalPending(t.Context(), r.id, step.ID, Skipped, c.LastSequence, decision))
+	_, detail := r.reopen()
+	got := detail.Steps[c.NextStep]
+	if got.SkipReason != "condition" || got.Generated != 2 || len(got.GeneratedResults) != 2 ||
+		len(got.ConditionDecision.Results) != 1 || got.ConditionDecision.Results[0].Match {
+		t.Fatalf("condition detail: %+v", got)
 	}
 }
 

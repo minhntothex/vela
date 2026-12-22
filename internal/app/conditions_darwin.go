@@ -43,15 +43,17 @@ type ApprovalBypass struct {
 
 // earlier is what a continued run has already fixed. The zero value is a new run.
 type earlier struct {
-	from     int
-	recorded map[string]storage.ConditionDecision
-	frozen   *workflow.Frozen
+	from       int
+	recorded   map[string]storage.ConditionDecision
+	frozen     *workflow.Frozen
+	definition *workflow.Definition
+	steps      []storage.StepRun
 }
 
 // continuation returns what the action keeps of its source run. The step named
 // by a rerun action is where the rerun starts.
 func continuation(snap storage.RunSnapshot, c storage.Checkpoint, action ConfirmAction) earlier {
-	prior := earlier{from: c.NextStep, recorded: c.Conditions, frozen: &snap.Frozen}
+	prior := earlier{from: c.NextStep, recorded: c.Conditions, frozen: &snap.Frozen, definition: &snap.Version.Definition, steps: c.Steps}
 	steps := snap.Version.Definition.Steps
 	switch action.Kind {
 	case "run_again":
@@ -101,18 +103,29 @@ func forecast(d workflow.Definition, frozen workflow.Frozen, prior earlier) runF
 			Tests: conditionTests(d.Steps[b.Gate].When),
 		})
 	}
+	origins := d.Origins()
+	userConditions := func(i int) []workflow.Condition {
+		generated := 0
+		if len(origins) > i {
+			generated = min(origins[i].Generated, len(d.Steps[i].When))
+		}
+		return d.Steps[i].When[generated:]
+	}
 	for i, step := range d.Steps {
 		_, decided := prior.recorded[step.ID]
-		conditional := len(step.When) > 0 && (decided || i >= prior.from)
+		conditional := len(userConditions(i)) > 0 && (decided || i >= prior.from)
 		if step.Disabled || !conditional && outlooks[i] == engine.WillRun {
 			continue
 		}
-		tests := conditionTests(step.When)
+		tests := conditionTests(userConditions(i))
+		if len(tests) == 0 && step.Type != workflow.Approval {
+			continue
+		}
 		// A gate that is not exempt is skipped because of its target.
 		if step.Type == workflow.Approval && outlooks[i] != engine.WillRun && !exempt[i] {
-			for _, target := range d.Steps {
+			for targetIndex, target := range d.Steps {
 				if target.ID == step.Target {
-					tests = append(tests, conditionTests(target.When)...)
+					tests = append(tests, conditionTests(userConditions(targetIndex))...)
 				}
 			}
 		}
@@ -184,7 +197,15 @@ func conditionReader(d workflow.Definition, stepID string) bool {
 	}
 	return slices.ContainsFunc(d.Steps, func(s workflow.Step) bool {
 		return !s.Disabled && slices.ContainsFunc(s.When, func(c workflow.Condition) bool {
-			return strings.HasPrefix(c.Ref, "steps."+stepID+".")
+			parts := strings.Split(c.Ref, ".")
+			if len(parts) < 2 || parts[0] != "steps" && parts[0] != "previous" {
+				return false
+			}
+			// Any completed verdict can select its round after a loop.
+			return slices.ContainsFunc(d.Steps, func(completed workflow.Step) bool {
+				id, err := d.Producer(s.ID, parts[1], parts[0] == "previous", func(id string) bool { return id == completed.ID })
+				return err == nil && id == stepID
+			})
 		})
 	})
 }

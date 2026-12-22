@@ -7,6 +7,45 @@ import (
 	"github.com/minhntothex/vela/internal/events"
 )
 
+func TestLimitNotifications(t *testing.T) {
+	var sent []Notification
+	desc := RunDescriptor{Status: "paused", CurrentStepID: "l-limit"}
+	n := NewNotifier(NotifierConfig{
+		Describe: func(context.Context, string) (RunDescriptor, bool) { return desc, true },
+		Send:     func(note Notification) error { sent = append(sent, note); return nil },
+	})
+	batch := events.Batch{RunID: "r", Events: []events.RunEvent{{RunID: "r", Sequence: 7, Status: "paused"}}}
+	n.HandleBatch(t.Context(), batch)
+	if len(sent) != 0 {
+		t.Fatalf("ordinary pause notified: %v", sent)
+	}
+	desc.LimitReached = true
+	n.HandleBatch(t.Context(), batch)
+	n.HandleBatch(t.Context(), events.Batch{RunID: "r", Gap: true, LastSequence: 8})
+	if len(sent) != 1 || sent[0].Kind != "loop_limit" || sent[0].StepID != "l-limit" {
+		t.Fatalf("expected one limit notification: %v", sent)
+	}
+	n2 := NewNotifier(NotifierConfig{
+		Describe: func(context.Context, string) (RunDescriptor, bool) { return desc, true },
+		Send:     func(note Notification) error { sent = append(sent, note); return nil },
+	})
+	if len(sent) != 1 {
+		t.Fatalf("reopening notified without an event: %v", sent)
+	}
+	desc.Status = "running"
+	n2.HandleBatch(t.Context(), events.Batch{RunID: "delayed", Events: []events.RunEvent{{RunID: "delayed", Sequence: 10, Status: "paused"}}})
+	if len(sent) != 1 {
+		t.Fatalf("delayed notification: %v", sent)
+	}
+	desc.Status = "paused"
+	n2.HandleBatch(t.Context(), events.Batch{RunID: "other", Gap: true, LastSequence: 11,
+		Events: []events.RunEvent{{RunID: "other", Sequence: 9, Status: "awaiting_approval"}},
+	})
+	if len(sent) != 2 || sent[1].Kind != "loop_limit" {
+		t.Fatalf("gap did not notify: %v", sent)
+	}
+}
+
 func TestNotifierDispatchesAndDeduplicates(t *testing.T) {
 	ctx := t.Context()
 	enabled := true

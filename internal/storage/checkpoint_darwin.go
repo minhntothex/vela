@@ -22,6 +22,7 @@ type Checkpoint struct {
 	session      string
 	Uncertain    bool
 	Conditions   map[string]ConditionDecision
+	LimitReached bool
 }
 
 // LoadCheckpoint only reads state. It neither dispatches nor repairs attempts.
@@ -114,6 +115,9 @@ func loadCheckpoint(ctx context.Context, tx *sql.Tx, id string) (Checkpoint, run
 	if err != nil {
 		return Checkpoint{}, runSteps{}, err
 	}
+	if c.Status == Paused && c.NextStep >= 0 && c.NextStep < len(d.Steps) && d.Steps[c.NextStep].Type.LoopLimit() {
+		c.LimitReached = limitReached(d, c, d.Steps[c.NextStep].ID)
+	}
 	return c, run, nil
 }
 
@@ -147,6 +151,13 @@ type RunEvent struct {
 	Key        executor.AttemptKey
 	Status     Status
 	RecordedAt string
+}
+
+// PreviousRunStatus reads the run transition immediately before sequence.
+func (s *Store) PreviousRunStatus(ctx context.Context, id string, sequence int64) (Status, error) {
+	var status Status
+	err := s.db.QueryRowContext(ctx, `SELECT status FROM run_events WHERE run_id=? AND step_id IS NULL AND sequence<? ORDER BY sequence DESC LIMIT 1`, id, sequence).Scan(&status)
+	return status, err
 }
 
 func (s *Store) EventsAfter(ctx context.Context, id string, after int64) ([]RunEvent, error) {

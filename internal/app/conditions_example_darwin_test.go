@@ -137,7 +137,7 @@ func (a *exampleApp) open() {
 		}
 		return true
 	}
-	execs := a.execs
+	execs, db := a.execs, a.m.db
 	notifier := desktop.NewNotifier(desktop.NotifierConfig{
 		Enabled: func(context.Context) bool { return true },
 		Describe: func(ctx context.Context, runID string) (desktop.RunDescriptor, bool) {
@@ -148,6 +148,10 @@ func (a *exampleApp) open() {
 			desc := desktop.RunDescriptor{WorkflowName: snap.WorkflowName, ProjectName: snap.ProjectName, Status: string(snap.Status)}
 			if snap.NextStep >= 0 && snap.NextStep < len(snap.Steps) {
 				desc.CurrentStepID = snap.Steps[snap.NextStep].StepID
+			}
+			if snap.Status == storage.Paused && snap.LimitReached {
+				previous, err := db.PreviousRunStatus(ctx, runID, snap.LastSequence)
+				desc.LimitReached = err == nil && previous != storage.PauseRequested
 			}
 			return desc, true
 		},

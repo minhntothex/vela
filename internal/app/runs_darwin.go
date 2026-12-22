@@ -43,6 +43,23 @@ type ConfirmAction struct {
 }
 
 type confirmActionKey struct{}
+type confirmTooLongKey struct{}
+
+var errLimitReached = errors.New("Loop limit reached. Continue with the last result or cancel the run.")
+var errNotAtLimit = errors.New("The loop is not waiting at its limit. Refresh the run.")
+var errConfirmationTooLong = errors.New("The run has too much to show in one confirmation. Shorten arguments or split the workflow.")
+
+// ConfirmationTooLong records a native confirmation size refusal.
+func ConfirmationTooLong(ctx context.Context) {
+	if rejected, ok := ctx.Value(confirmTooLongKey{}).(*bool); ok {
+		*rejected = true
+	}
+}
+
+func confirmationContext(ctx context.Context) (context.Context, *bool) {
+	rejected := new(bool)
+	return context.WithValue(ctx, confirmTooLongKey{}, rejected), rejected
+}
 
 // WithConfirmAction attaches the confirmation action to a confirmation context.
 func WithConfirmAction(ctx context.Context, action ConfirmAction) context.Context {
@@ -83,6 +100,8 @@ func ConfirmDialogCopy(action ConfirmAction, start bool) (title, button string) 
 		return "Retry this step?", "Retry"
 	case "resume":
 		return "Resume this workflow?", "Resume"
+	case "continue_limit":
+		return "Continue with the last result?", "Continue"
 	case "run_again":
 		return "Run this workflow again?", "Run again"
 	default:
@@ -113,8 +132,10 @@ func mapSafeError(err, fallback error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, workflow.ErrLoopsUnavailable):
-		return workflow.ErrLoopsUnavailable
+	case errors.Is(err, workflow.ErrExpansionMismatch):
+		return safeError{cause: err, message: "The stored loop rounds do not match. Start a fresh run."}
+	case errors.As(err, new(engine.LimitReachedError)):
+		return safeError{cause: err, message: errLimitReached.Error()}
 	case errors.Is(err, workspace.ErrChanged):
 		return safeError{cause: workspace.ErrChanged, message: "Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run."}
 	case errors.Is(err, workspace.ErrBusy):
@@ -214,7 +235,11 @@ func (r *Runs) PreviewRun(ctx context.Context, req RunRequest) (RunPreview, erro
 		files = files || !s.Disabled && s.PromptFile != ""
 	}
 	// The WebView cannot turn its own trust records into a file reader.
-	if r.confirm == nil || files && !r.confirm(ctx, l.review, l.preview, false) {
+	confirmCtx, tooLong := confirmationContext(ctx)
+	if r.confirm == nil || files && !r.confirm(confirmCtx, l.review, l.preview, false) {
+		if *tooLong {
+			return RunPreview{}, errConfirmationTooLong
+		}
 		return RunPreview{}, errStart
 	}
 	if files {
@@ -335,8 +360,11 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	if len(survivors) > 0 {
 		addWarning(&shown, survivorWarning)
 	}
-	confirmCtx := WithConfirmAction(preCtx, ConfirmAction{Kind: "start"})
+	confirmCtx, tooLong := confirmationContext(WithConfirmAction(preCtx, ConfirmAction{Kind: "start"}))
 	if r.confirm == nil || !r.confirm(confirmCtx, t.plan.review, shown, true) {
+		if *tooLong {
+			return result, errConfirmationTooLong
+		}
 		if preCtx.Err() != nil {
 			return result, errStart
 		}
@@ -346,7 +374,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		return result, errStart
 	}
 	var e error
-	lease, e = workspace.Acquire(t.plan.frozen.Workspace, id, t.plan.review.Workflow.Definition.Steps, nil)
+	lease, e = workspace.Acquire(t.plan.frozen.Workspace, id, t.plan.definition.Steps, nil)
 	if e != nil {
 		return result, mapSafeError(e, errStart)
 	}
@@ -385,7 +413,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	scheduler.ReviewedExecutable = l.reviewedExecutable
 	scheduler.Adapter = func(agent, profile string) executor.Adapter { return l.adapters[adapterKey{agent, profile}] }
 	scheduler.AllowSkip = func(_, stepID string) bool {
-		return canSkipDefinitionStep(l.review.Workflow.Definition, l.frozen, stepID)
+		return canSkipDefinitionStep(l.definition, l.frozen, stepID)
 	}
 	active, e := r.m.ActiveProject(preCtx)
 	if e != nil {

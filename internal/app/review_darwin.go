@@ -66,12 +66,17 @@ func validTimeout(seconds int) bool {
 }
 
 type prepared struct {
-	review Review
-	key    storage.ReviewKey
-	frozen workflow.Frozen
+	review     Review
+	key        storage.ReviewKey
+	frozen     workflow.Frozen
+	definition workflow.Definition
 }
 
 func (m *Management) prepare(ctx context.Context, projectID, id string, inputs workflow.NonsecretInputs, preview bool) (prepared, error) {
+	return m.prepareFrom(ctx, projectID, id, inputs, preview, nil)
+}
+
+func (m *Management) prepareFrom(ctx context.Context, projectID, id string, inputs workflow.NonsecretInputs, preview bool, stored *workflow.Definition) (prepared, error) {
 	generation, err := m.db.Generation(ctx)
 	if err != nil {
 		return prepared{}, errStore
@@ -99,10 +104,16 @@ func (m *Management) prepare(ctx context.Context, projectID, id string, inputs w
 	if !m.public(inputs) {
 		return prepared{}, errInvalid
 	}
-	f, err := workflow.Freeze(w.Definition, dir, inputs)
-	if errors.Is(err, workflow.ErrLoopsUnavailable) {
-		return prepared{}, workflow.ErrLoopsUnavailable
+	definition := w.Definition
+	if stored != nil {
+		definition = *stored
+	} else {
+		definition, err = workflow.Expand(definition)
+		if err != nil {
+			return prepared{}, errInvalid
+		}
 	}
+	f, err := workflow.Freeze(definition, dir, inputs)
 	if err != nil || f.Workspace != dir {
 		return prepared{}, errors.New("check required inputs and workspace prompt files")
 	}
@@ -126,17 +137,26 @@ func (m *Management) prepare(ctx context.Context, projectID, id string, inputs w
 		return prepared{}, errPath
 	}
 	stat := info.Sys().(*syscall.Stat_t)
-	data, err := json.Marshal([]any{generation, project, w, dir, stat.Dev, stat.Ino, f.Prompts, f.Context, f.DefaultTimeout})
+	digest, err := reviewDigest(generation, project, w, dir, stat.Dev, stat.Ino, f)
 	if err != nil {
 		return prepared{}, errInvalid
 	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	k := storage.ReviewKey{WorkflowID: w.ID, ProjectID: projectID, VersionID: w.VersionID, Digest: digest, Generation: generation}
 	ok, err := m.db.Reviewed(ctx, k)
 	if err != nil {
 		return prepared{}, errStore
 	}
-	return prepared{Review{Project: project, Workflow: w, Workspace: dir, Digest: digest, Trusted: ok}, k, f}, nil
+	return prepared{review: Review{Project: project, Workflow: w, Workspace: dir, Digest: digest, Trusted: ok}, key: k, frozen: f, definition: definition}, nil
+}
+
+// reviewDigest identifies what a person reviewed. A change to the hashed values
+// drops every stored review.
+func reviewDigest(generation int64, project storage.Project, w Workflow, dir string, device int32, inode uint64, f workflow.Frozen) (string, error) {
+	data, err := json.Marshal([]any{generation, project, w, dir, device, inode, f.Prompts, f.Context, f.DefaultTimeout})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
 func (m *Management) ReviewWorkflow(ctx context.Context, projectID, id string) (Review, error) {

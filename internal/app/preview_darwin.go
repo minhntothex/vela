@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/adapters"
@@ -31,6 +33,9 @@ type RunRequest struct {
 
 type StepPreview struct {
 	ID         string   `json:"id"`
+	SourceID   string   `json:"sourceId,omitempty"`
+	Loop       string   `json:"loop,omitempty"`
+	Round      int      `json:"round,omitempty"`
 	Executable string   `json:"executable"`
 	Profile    string   `json:"profile"`
 	Policy     string   `json:"policy"`
@@ -40,13 +45,24 @@ type StepPreview struct {
 	Advisory   string   `json:"advisory,omitempty"`
 }
 
+type LoopPreview struct {
+	ID     string `json:"id"`
+	First  string `json:"first"`
+	Last   string `json:"last"`
+	Rounds int    `json:"rounds"`
+}
+
 type RunPreview struct {
-	Token      string           `json:"token"`
-	Workspace  string           `json:"workspace"`
-	Steps      []StepPreview    `json:"steps"`
-	Conditions []StepCondition  `json:"conditions,omitempty"`
-	Bypasses   []ApprovalBypass `json:"bypasses,omitempty"`
-	Warning    string           `json:"-"` // shown only in the native confirmation
+	Loops              []LoopPreview    `json:"loops,omitempty"`
+	MaxAgentTurns      int              `json:"maxAgentTurns,omitempty"`
+	LongestSeconds     int64            `json:"longestSeconds,omitempty"`
+	EditsWithoutAsking []string         `json:"editsWithoutAsking,omitempty"`
+	Token              string           `json:"token"`
+	Workspace          string           `json:"workspace"`
+	Steps              []StepPreview    `json:"steps"`
+	Conditions         []StepCondition  `json:"conditions,omitempty"`
+	Bypasses           []ApprovalBypass `json:"bypasses,omitempty"`
+	Warning            string           `json:"-"` // shown only in the native confirmation
 }
 
 var (
@@ -201,11 +217,12 @@ func protectedPaths(d workflow.Definition, frozen workflow.Frozen, prior *workfl
 
 // resolveRow resolves a step with placeholders for outputs that do not exist
 // yet. Content of a producer that empty reports is blank, as it is at run time.
-func resolveRow(d workflow.Definition, frozen workflow.Frozen, stepID string, empty func(producer string) bool) (workflow.ResolvedStep, []string, error) {
+func resolveRow(d workflow.Definition, frozen workflow.Frozen, stepID string, empty func(producer string) bool, ran func(string) bool, unsettled bool) (workflow.ResolvedStep, []string, error) {
 	var pending []string
 	resolved, err := workflow.ResolveStep(d, frozen, stepID, workflow.ResolveOptions{
+		Ran: ran,
 		ReadOutput: func(ref workflow.OutputReference) (string, error) {
-			if !ref.Path && empty(ref.StepID) {
+			if !unsettled && !ref.Path && empty(ref.StepID) {
 				return "", nil
 			}
 			name := ref.StepID + "." + ref.Name
@@ -267,7 +284,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	if !m.public(req.Inputs) {
 		return nil, errors.New("Remove credentials from run inputs.")
 	}
-	v, err := m.prepare(ctx, active, req.WorkflowID, req.Inputs, false)
+	v, err := m.prepareFrom(ctx, active, req.WorkflowID, req.Inputs, false, prior.definition)
 	if err != nil {
 		if err.Error() == "check required inputs and workspace prompt files" {
 			w, readErr := m.GetWorkflow(ctx, req.WorkflowID)
@@ -312,7 +329,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	l := &launchPlan{prepared: v, settings: settings, adapters: make(map[adapterKey]executor.Adapter), binaries: make(map[string]os.FileInfo)}
 	l.ask = r.askClaude
 	l.preview.Workspace = v.frozen.Workspace
-	d := v.review.Workflow.Definition
+	d := v.definition
 	l.protected = protectedPaths(d, v.frozen, prior.frozen)
 	f := forecast(d, v.frozen, prior)
 	l.preview.Conditions, l.preview.Bypasses = f.conditions, f.bypasses
@@ -323,24 +340,68 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	}
 	certainlyEmpty := func(id string) bool { return outlooks[id] == engine.WillSkip }
 	possiblyEmpty := func(id string) bool { return outlooks[id] != engine.WillRun }
-	for _, s := range d.Steps {
+	ran := func(id string) bool {
+		for i, step := range prior.steps {
+			if step.StepID == id && i < prior.from {
+				return step.Status == storage.Completed
+			}
+		}
+		return false
+	}
+	origins := d.Origins()
+	for _, loop := range v.review.Workflow.Definition.Loops {
+		l.preview.Loops = append(l.preview.Loops, LoopPreview{loop.ID, loop.First, loop.Last, loop.MaxRounds})
+	}
+	unfinished := false
+	for i, s := range d.Steps {
+		if s.Type.LoopLimit() {
+			if i >= prior.from {
+				unfinished = true
+			}
+			row := StepPreview{ID: s.ID, Policy: "Loop limit"}
+			if len(origins) > 0 {
+				row.Loop = origins[i].Loop
+			}
+			l.preview.Steps = append(l.preview.Steps, row)
+			continue
+		}
 		if s.Disabled || s.Type == workflow.Approval {
 			continue
 		}
 		skipped := certainlyEmpty(s.ID)
 		row, problem := l.configure(s, profiles)
+		if len(origins) > 0 {
+			row.SourceID, row.Loop, row.Round = origins[i].SourceID, origins[i].Loop, origins[i].Round
+		}
+		if i >= prior.from && !skipped {
+			attempts := 1
+			if s.Retry != nil {
+				attempts = s.Retry.MaxAttempts
+			}
+			if s.Type == workflow.Agent {
+				l.preview.MaxAgentTurns += attempts
+			}
+			timeout := s.Timeout
+			if timeout == 0 {
+				timeout = v.frozen.DefaultTimeout
+			}
+			l.preview.LongestSeconds += int64(timeout/time.Second) * int64(attempts)
+			if strings.Contains(row.Policy, editsUnasked) && !slices.Contains(l.preview.EditsWithoutAsking, d.SourceID(s.ID)) {
+				l.preview.EditsWithoutAsking = append(l.preview.EditsWithoutAsking, d.SourceID(s.ID))
+			}
+		}
 		tolerated := problem != nil
 		if problem == nil {
-			resolved, pending, err := resolveRow(d, v.frozen, s.ID, certainlyEmpty)
+			resolved, pending, err := resolveRow(d, v.frozen, s.ID, certainlyEmpty, ran, unfinished)
 			if s.Type == workflow.Agent && !skipped {
 				if blankPrompt(err) {
 					// Blank only because a producer is skipped: the step stays
 					// reviewed, and fails if it runs.
-					if _, _, e := resolveRow(d, v.frozen, s.ID, func(string) bool { return false }); e == nil {
+					if _, _, e := resolveRow(d, v.frozen, s.ID, func(string) bool { return false }, ran, unfinished); e == nil {
 						resolved, err, row.Advisory = workflow.ResolvedStep{}, nil, advisoryEmptyPrompt
 					}
 				} else if err == nil {
-					if _, _, e := resolveRow(d, v.frozen, s.ID, possiblyEmpty); blankPrompt(e) {
+					if _, _, e := resolveRow(d, v.frozen, s.ID, possiblyEmpty, ran, unfinished); blankPrompt(e) {
 						row.Advisory = advisoryEmptyPrompt
 					}
 				}
@@ -357,6 +418,9 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 				return nil, problem
 			}
 			row = StepPreview{ID: s.ID, Policy: policySkippedUnverified}
+			if len(origins) > 0 {
+				row.SourceID, row.Loop, row.Round = origins[i].SourceID, origins[i].Loop, origins[i].Round
+			}
 		}
 		l.preview.Steps = append(l.preview.Steps, row)
 	}

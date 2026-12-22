@@ -89,6 +89,7 @@ type RunDetail struct {
 	FromStep           string              `json:"fromStep,omitempty"`
 	Feedback           string              `json:"feedback,omitempty"`
 	Uncertain          bool                `json:"uncertain,omitempty"`
+	LimitReached       bool                `json:"limitReached,omitempty"`
 	Inputs             map[string]string   `json:"inputs"`
 	Steps              []StepDetail        `json:"steps"`
 	PendingApproval    *ApprovalSummary    `json:"pendingApproval,omitempty"`
@@ -97,18 +98,25 @@ type RunDetail struct {
 }
 
 type StepDetail struct {
-	StepID     string            `json:"stepId"`
-	Position   int               `json:"position"`
-	Kind       string            `json:"kind"`
-	Disabled   bool              `json:"disabled"`
-	Status     Status            `json:"status"`
-	Agent      string            `json:"agent,omitempty"`
-	Profile    string            `json:"profile,omitempty"`
-	Action     string            `json:"action,omitempty"`
-	Target     string            `json:"target,omitempty"`
-	ReusedFrom *ReusedAttemptRef `json:"reusedFrom,omitempty"`
-	Attempts   []AttemptDetail   `json:"attempts"`
-	Artifacts  []ArtifactSummary `json:"artifacts,omitempty"`
+	StepID           string                `json:"stepId"`
+	SourceID         string                `json:"sourceId,omitempty"`
+	Loop             string                `json:"loop,omitempty"`
+	Round            int                   `json:"round,omitempty"`
+	Limit            bool                  `json:"limit,omitempty"`
+	Generated        int                   `json:"generatedConditions,omitempty"`
+	SkipReason       string                `json:"skipReason,omitempty"`
+	GeneratedResults []StepConditionResult `json:"generatedResults,omitempty"`
+	Position         int                   `json:"position"`
+	Kind             string                `json:"kind"`
+	Disabled         bool                  `json:"disabled"`
+	Status           Status                `json:"status"`
+	Agent            string                `json:"agent,omitempty"`
+	Profile          string                `json:"profile,omitempty"`
+	Action           string                `json:"action,omitempty"`
+	Target           string                `json:"target,omitempty"`
+	ReusedFrom       *ReusedAttemptRef     `json:"reusedFrom,omitempty"`
+	Attempts         []AttemptDetail       `json:"attempts"`
+	Artifacts        []ArtifactSummary     `json:"artifacts,omitempty"`
 	// ConditionDecision is set only for a verified record. A step skipped
 	// after a "run" outcome was skipped manually.
 	ConditionDecision *StepConditionDecision `json:"conditionDecision,omitempty"`
@@ -709,8 +717,24 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 	if err := checkLimits(ctx, tx, run, conditions, stored, detail.Status, detail.NextStep); err != nil {
 		return RunDetail{}, err
 	}
+	if detail.Status == Paused && detail.NextStep >= 0 && detail.NextStep < len(def.Steps) && def.Steps[detail.NextStep].Type.LoopLimit() {
+		checkpoint := Checkpoint{Run: Run{ID: runID, Steps: stored}, Reused: reused, Artifacts: allArtifacts}
+		detail.LimitReached = limitReached(def, checkpoint, def.Steps[detail.NextStep].ID)
+	}
+	origins := make(map[string]workflow.Origin)
+	for _, origin := range def.Origins() {
+		origins[origin.ID] = origin
+	}
 	for i := range detail.Steps {
-		decision, ok := conditions[detail.Steps[i].StepID]
+		step := &detail.Steps[i]
+		origin, expanded := origins[step.StepID]
+		if expanded {
+			step.SourceID, step.Loop, step.Round, step.Limit = origin.SourceID, origin.Loop, origin.Round, origin.Limit
+			step.Generated = origin.Generated
+		} else {
+			step.SourceID = step.StepID
+		}
+		decision, ok := conditions[step.StepID]
 		if !ok {
 			continue
 		}
@@ -718,7 +742,21 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 		for j, result := range decision.Results {
 			results[j] = StepConditionResult(result)
 		}
-		detail.Steps[i].ConditionDecision = &StepConditionDecision{Outcome: decision.Outcome, Results: results}
+		generated := min(origin.Generated, len(results))
+		step.GeneratedResults = results[:generated]
+		step.ConditionDecision = &StepConditionDecision{Outcome: decision.Outcome, Results: results[generated:]}
+		if step.Status == Skipped && decision.Outcome == ConditionOwnFalse {
+			for j, result := range decision.Results {
+				if !result.Match {
+					step.SkipReason = "condition"
+					if j < origin.Generated {
+						step.SkipReason = "loop_passed"
+						step.ConditionDecision = nil
+					}
+					break
+				}
+			}
+		}
 	}
 
 	detail.Approvals, detail.PendingApproval, err = loadRunApprovals(ctx, tx, runID)

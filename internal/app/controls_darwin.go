@@ -273,7 +273,7 @@ func canSkipDefinitionStep(d workflow.Definition, frozen workflow.Frozen, stepID
 			break
 		}
 	}
-	if index < 0 {
+	if index < 0 || conditionReader(d, stepID) {
 		return false
 	}
 	copyDef := d
@@ -294,12 +294,25 @@ func canSkipDefinitionStep(d workflow.Definition, frozen workflow.Frozen, stepID
 	}
 	for i, s := range copyDef.Steps {
 		if !s.Disabled && s.Type == workflow.Agent {
-			copyDef.Steps[i].Prompt = string(frozen.Prompts[s.ID])
+			copyDef.Steps[i].Prompt = string(frozen.Prompts[d.SourceID(s.ID)])
 			copyDef.Steps[i].PromptFile = ""
 		}
 	}
 	step.Disabled = true
 	return copyDef.Validate() == nil
+}
+
+func limitStep(d workflow.Definition, stepID string) bool {
+	return slices.ContainsFunc(d.Steps, func(step workflow.Step) bool { return step.ID == stepID && step.Type.LoopLimit() })
+}
+
+// limitRefusal is why skip, retry and rerun refuse a limit record. A record
+// whose last round passed is only a paused boundary, not a limit.
+func limitRefusal(c storage.Checkpoint) error {
+	if c.LimitReached {
+		return errLimitReached
+	}
+	return mapSafeError(errControlStale, errControlStale)
 }
 
 func protectedStep(d workflow.Definition, stepID string) bool {
@@ -336,19 +349,27 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
-		return ControlPreview{}, errStore
+		return ControlPreview{}, mapSafeError(err, errStore)
 	}
 	snap, err := r.m.db.LoadRunSnapshot(ctx, runID)
 	if err != nil {
-		return ControlPreview{}, errStore
+		return ControlPreview{}, mapSafeError(err, errStore)
 	}
 	detail, err := r.m.db.LoadRunDetail(ctx, runID)
 	if err != nil {
-		return ControlPreview{}, errStore
+		return ControlPreview{}, mapSafeError(err, errStore)
 	}
 	def := snap.Version.Definition
 	steps := def.Steps
 	out := ControlPreview{Action: action, Sequence: c.LastSequence}
+	requested := stepID
+	if requested == "" && c.NextStep >= 0 && c.NextStep < len(steps) {
+		requested = steps[c.NextStep].ID
+	}
+	if (action == "skip" || action == "retry" || action == "rerun") && limitStep(def, requested) {
+		out.Reason = limitRefusal(c).Error()
+		return out, nil
+	}
 	rerunFrom := ""
 	checkActiveProject := func() (string, error) {
 		if !snap.Frozen.Managed || detail.ProjectID == "" || detail.WorkflowID == "" {
@@ -388,7 +409,35 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		} else {
 			out.Reason = "This execution has already stopped."
 		}
+	case "continue_limit":
+		if c.Status != storage.Paused || c.Uncertain || !c.LimitReached || c.NextStep < 0 || c.NextStep >= len(steps) || !steps[c.NextStep].Type.LoopLimit() || stepID != "" && stepID != steps[c.NextStep].ID {
+			out.Reason = errNotAtLimit.Error()
+			return out, nil
+		}
+		reason, projErr := checkActiveProject()
+		if projErr != nil {
+			return ControlPreview{}, projErr
+		}
+		if reason == "" {
+			reason = checkReopened()
+		}
+		if reason != "" {
+			out.Reason = reason
+			return out, nil
+		}
+		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
+			out.Reason = mapSafeError(err, errControlStale).Error()
+			return out, nil
+		}
+		out.Allowed = true
+		out.Summary = "Continue with the last result and resume the run."
+		out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
+		out.StepsToRun = enabledStepIDs(steps[c.NextStep+1:])
 	case "resume":
+		if c.LimitReached {
+			out.Reason = errLimitReached.Error()
+			return out, nil
+		}
 		if c.Uncertain {
 			out.Reason = "Attempt outcome is uncertain; inspect persisted state before continuing."
 			return out, nil
@@ -651,11 +700,14 @@ func (r *Runs) SkipStep(ctx context.Context, req StepControlRequest) error {
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
-		return errStore
+		return mapSafeError(err, errStore)
 	}
 	snap, err := r.m.db.LoadRunSnapshot(ctx, runID)
 	if err != nil {
-		return errStore
+		return mapSafeError(err, errStore)
+	}
+	if limitStep(snap.Version.Definition, stepID) {
+		return limitRefusal(c)
 	}
 	if r.m.db.Reopened(c) {
 		if err := r.verifyQuiescentCheckpoint(ctx, runID, snap.Frozen.Workspace); err != nil {
@@ -690,7 +742,7 @@ func (r *Runs) ReopenApproval(ctx context.Context, runID, stepID string) (storag
 	decisions := engine.Decisions{Store: r.m.db, Artifacts: r.store}
 	gate, err := decisions.OpenGate(ctx, runID, stepID, time.Now().Add(defaultApprovalTTL))
 	if err != nil {
-		return storage.ApprovalSummary{}, errControlStale
+		return storage.ApprovalSummary{}, mapSafeError(err, errControlStale)
 	}
 	evidence := make([]storage.ArtifactSummary, 0, len(gate.Scope.Evidence))
 	for _, m := range gate.Scope.Evidence {
@@ -725,11 +777,11 @@ func (r *Runs) ReopenApproval(ctx context.Context, runID, stepID string) (storag
 func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAction) (*launchPlan, storage.RunDetail, storage.RunSnapshot, error) {
 	detail, err := r.m.db.LoadRunDetail(ctx, runID)
 	if err != nil {
-		return nil, storage.RunDetail{}, storage.RunSnapshot{}, errStore
+		return nil, storage.RunDetail{}, storage.RunSnapshot{}, mapSafeError(err, errStore)
 	}
 	snap, err := r.m.db.LoadRunSnapshot(ctx, runID)
 	if err != nil {
-		return nil, storage.RunDetail{}, storage.RunSnapshot{}, errStore
+		return nil, storage.RunDetail{}, storage.RunSnapshot{}, mapSafeError(err, errStore)
 	}
 	if !snap.Frozen.Managed || detail.ProjectID == "" || detail.WorkflowID == "" {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrReviewRequired
@@ -741,7 +793,11 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 	if active == "" || active != detail.ProjectID {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrProjectMismatch
 	}
-	v, err := r.m.prepare(ctx, active, detail.WorkflowID, snap.Frozen.Inputs, false)
+	var stored *workflow.Definition
+	if action.Kind != "run_again" {
+		stored = &snap.Version.Definition
+	}
+	v, err := r.m.prepareFrom(ctx, active, detail.WorkflowID, snap.Frozen.Inputs, false, stored)
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, err
 	}
@@ -750,7 +806,7 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
-		return nil, storage.RunDetail{}, storage.RunSnapshot{}, errStore
+		return nil, storage.RunDetail{}, storage.RunSnapshot{}, mapSafeError(err, errStore)
 	}
 	l, err := r.planFrom(ctx, RunRequest{
 		ProjectID:  active,
@@ -795,8 +851,11 @@ func (r *Runs) runReviewed(
 	if len(survivors) > 0 {
 		addWarning(&shown, survivorWarning)
 	}
-	confirmCtx := WithConfirmAction(ctx, action)
+	confirmCtx, tooLong := confirmationContext(WithConfirmAction(ctx, action))
 	if r.confirm == nil || !r.confirm(confirmCtx, initialPlan.review, shown, true) {
+		if *tooLong {
+			return RunResult{}, errConfirmationTooLong
+		}
 		if ctx.Err() != nil {
 			return RunResult{}, errStart
 		}
@@ -829,7 +888,7 @@ func (r *Runs) runReviewed(
 		Revalidate:     engine.Decisions{Store: r.m.db, Artifacts: r.store}.Revalidate,
 		CheckSurvivors: r.verifyQuiescentCheckpoint,
 		AllowSkip: func(_, stepID string) bool {
-			return canSkipDefinitionStep(snap.Version.Definition, snap.Frozen, stepID)
+			return action.Kind == "continue_limit" && stepID == action.StepID || canSkipDefinitionStep(snap.Version.Definition, snap.Frozen, stepID)
 		},
 	}
 	if r.hub != nil {
@@ -982,7 +1041,10 @@ func (r *Runs) ResumeRun(ctx context.Context, runID string) (RunResult, error) {
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
-		return RunResult{}, errStore
+		return RunResult{}, mapSafeError(err, errStore)
+	}
+	if c.LimitReached {
+		return RunResult{}, errLimitReached
 	}
 	continueApproved := r.canContinueApproved(ctx, runID, c)
 	if c.Status != storage.Paused && !continueApproved {
@@ -996,6 +1058,39 @@ func (r *Runs) ResumeRun(ctx context.Context, runID string) (RunResult, error) {
 	})
 }
 
+// ContinuePastLimit records the decision and resumes under one confirmation.
+func (r *Runs) ContinuePastLimit(ctx context.Context, req StepControlRequest) (RunResult, error) {
+	runID, stepID := strings.TrimSpace(req.RunID), strings.TrimSpace(req.StepID)
+	if runID == "" || stepID == "" || req.Sequence <= 0 {
+		return RunResult{}, errInvalid
+	}
+	// Refuse before asking for confirmation. Storage checks again when it writes.
+	c, err := r.m.db.LoadCheckpoint(ctx, runID)
+	if err != nil {
+		return RunResult{}, mapSafeError(err, errStore)
+	}
+	if c.LastSequence != req.Sequence {
+		return RunResult{}, mapSafeError(errControlStale, errControlStale)
+	}
+	if !c.LimitReached || c.Steps[c.NextStep].StepID != stepID {
+		return RunResult{}, errNotAtLimit
+	}
+	return r.runReviewed(ctx, ConfirmAction{Kind: "continue_limit", StepID: stepID}, runID, runID, "", nil,
+		func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
+			if err := s.ContinuePastLimit(runCtx, runID, stepID, req.Sequence); err != nil {
+				return engine.Execution{}, err
+			}
+			c, err := r.m.db.LoadCheckpoint(runCtx, runID)
+			if err != nil {
+				return engine.Execution{}, err
+			}
+			if c.Status == storage.Completed {
+				return engine.Execution{Run: c.Run}, nil
+			}
+			return s.Resume(runCtx, runID)
+		})
+}
+
 // RetryStep retries a failed, non-protected step in place after full trust confirmation.
 func (r *Runs) RetryStep(ctx context.Context, req StepControlRequest) (RunResult, error) {
 	runID := strings.TrimSpace(req.RunID)
@@ -1005,14 +1100,17 @@ func (r *Runs) RetryStep(ctx context.Context, req StepControlRequest) (RunResult
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
-		return RunResult{}, errStore
-	}
-	if c.Status != storage.Failed || c.LastSequence != req.Sequence || c.Uncertain || c.NextStep >= len(c.Steps) || c.Steps[c.NextStep].StepID != stepID {
-		return RunResult{}, errControlStale
+		return RunResult{}, mapSafeError(err, errStore)
 	}
 	snap, err := r.m.db.LoadRunSnapshot(ctx, runID)
 	if err != nil {
-		return RunResult{}, errStore
+		return RunResult{}, mapSafeError(err, errStore)
+	}
+	if limitStep(snap.Version.Definition, stepID) {
+		return RunResult{}, limitRefusal(c)
+	}
+	if c.Status != storage.Failed || c.LastSequence != req.Sequence || c.Uncertain || c.NextStep >= len(c.Steps) || c.Steps[c.NextStep].StepID != stepID {
+		return RunResult{}, errControlStale
 	}
 	// Refuse before asking for confirmation: the engine would refuse anyway.
 	if exemptedTarget(snap.Version.Definition, c, stepID) {
@@ -1035,14 +1133,17 @@ func (r *Runs) RerunFromStep(ctx context.Context, req LinkedRerunRequest) (RunRe
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, parentID)
 	if err != nil {
-		return RunResult{}, errStore
+		return RunResult{}, mapSafeError(err, errStore)
 	}
 	if c.LastSequence != req.Sequence || c.Uncertain {
 		return RunResult{}, errControlStale
 	}
 	snap, err := r.m.db.LoadRunSnapshot(ctx, parentID)
 	if err != nil {
-		return RunResult{}, errStore
+		return RunResult{}, mapSafeError(err, errStore)
+	}
+	if limitStep(snap.Version.Definition, stepID) {
+		return RunResult{}, limitRefusal(c)
 	}
 	newID := rand.Text()
 	rerunReq := storage.RerunRequest{
@@ -1112,7 +1213,7 @@ func (r *Runs) DecideApproval(ctx context.Context, req ApprovalDecisionRequest) 
 	decisions := engine.Decisions{Store: r.m.db, Artifacts: r.store}
 	if decision == storage.Rejected {
 		if err := decisions.DecideGate(ctx, gate, storage.Rejected, req.Feedback); err != nil {
-			return RunResult{}, errControlStale
+			return RunResult{}, mapSafeError(err, errControlStale)
 		}
 		return RunResult{
 			ID:     runID,
@@ -1172,7 +1273,7 @@ func (r *Runs) PermissionInteractions(ctx context.Context, runID string) ([]Perm
 	}
 	detail, err := r.m.db.LoadRunDetail(ctx, runID)
 	if err != nil {
-		return nil, errStore
+		return nil, mapSafeError(err, errStore)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

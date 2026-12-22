@@ -1,5 +1,8 @@
 const safeReasons = new Set([
-  'Loop workflows cannot run yet.',
+  'The run has too much to show in one confirmation. Shorten arguments or split the workflow.',
+  'Loop limit reached. Continue with the last result or cancel the run.',
+  'The stored loop rounds do not match. Start a fresh run.',
+  'The loop is not waiting at its limit. Refresh the run.',
   'Give each loop a unique valid ID.',
   'Choose existing loop endpoints in workflow order.',
   'Set loop rounds from 2 to 10.',

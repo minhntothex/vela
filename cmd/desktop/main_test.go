@@ -1,11 +1,32 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/minhntothex/vela/internal/app"
 	"github.com/minhntothex/vela/internal/workflow"
 )
+
+func TestConfirmationGroupsRounds(t *testing.T) {
+	for _, count := range []int{5, 10} {
+		review := app.Review{Workflow: app.Workflow{Definition: workflow.Definition{Name: "test"}}, Workspace: "/" + strings.Repeat("w", 400)}
+		preview := app.RunPreview{}
+		for i := 1; i <= count; i++ {
+			preview.Steps = append(preview.Steps, app.StepPreview{ID: "x", SourceID: "x", Loop: "l", Round: i, Executable: "/" + strings.Repeat("p", 400), Args: []string{"fixed"}, Policy: "policy", Profile: "one"})
+		}
+		preview.Steps[count-1].Profile = "two"
+		got := confirmMessage(review, preview, true)
+		if len(got) > 8192 || strings.Count(got, "policy") != 2 || !strings.Contains(got, "profile one") || !strings.Contains(got, "profile two") {
+			t.Fatalf("confirmation length=%d text=%s", len(got), got)
+		}
+	}
+	review := app.Review{Workflow: app.Workflow{Definition: workflow.Definition{Name: "test"}}}
+	preview := app.RunPreview{Steps: []app.StepPreview{{ID: "x", Executable: "/bin/echo", Profile: "hidden", Policy: "policy"}}}
+	if strings.Contains(confirmMessage(review, preview, true), "hidden") {
+		t.Fatal("legacy profile changed")
+	}
+}
 
 func TestConfirmMessageShowsUncheckedStepWithoutCommand(t *testing.T) {
 	review := app.Review{Workflow: app.Workflow{Definition: workflow.Definition{Name: "Deliver"}}, Workspace: "/demo"}
