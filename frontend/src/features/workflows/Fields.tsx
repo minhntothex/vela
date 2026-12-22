@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConditionReferences, ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { OutputSource, StepType, uniqueID, validID, type Definition, type Step, type Output } from './definition'
 import { PromptField } from './PromptField'
 import { Conditions } from './Conditions'
+import { loopProblem, RepeatSteps } from './RepeatSteps'
 
 function NamedFields<T extends { Required: boolean }>({ title, values, create, change, children }: {
   title: string
@@ -42,21 +43,30 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
 
 export function Settings({ definition, update }: { definition: Definition; update: (next: Definition) => void }) {
   return <details className="wf-settings">
-    <summary>Workflow settings</summary>
+    <summary>Workflow settings{definition.Loops?.some(loop => loopProblem(loop, definition.Steps ?? [])) &&
+      <small className="Failed"> · Repeat steps needs fixing</small>}</summary>
     <label>Workflow name<input value={definition.Name} onChange={e => update({ ...definition, Name: e.target.value })} /></label>
     <NamedFields<{ Type: string; Required: boolean }> title="Input" values={definition.Inputs} create={() => ({ Type: 'string', Required: true })}
       change={Inputs => update({ ...definition, Inputs })} />
+    <RepeatSteps definition={definition} update={update} />
   </details>
 }
 
 function Items({ label, values, change }: { label: string; values: string[] | null; change: (next: string[]) => void }) {
-  return <div>
+  const root = useRef<HTMLDivElement>(null)
+  const focus = useRef<'add' | number | null>(null)
+  useEffect(() => {
+    if (focus.current === 'add') root.current?.querySelector<HTMLButtonElement>('[data-add-item]')?.focus()
+    else if (typeof focus.current === 'number') root.current?.querySelectorAll<HTMLTextAreaElement>('textarea')[focus.current]?.focus()
+    focus.current = null
+  }, [values?.length])
+  return <div ref={root}>
     {values?.map((value, i) => <div className="wf-line" key={i}>
       <label>{label} {i + 1}<textarea rows={1} value={value} onChange={e =>
         change(values.map((item, n) => n === i ? e.target.value : item))} /></label>
-      <button aria-label={'Remove ' + label + ' ' + (i + 1)} onClick={() => change(values.filter((_, n) => n !== i))}>Remove</button>
+      <button aria-label={'Remove ' + label + ' ' + (i + 1)} onClick={() => { focus.current = 'add'; change(values.filter((_, n) => n !== i)) }}>Remove</button>
     </div>)}
-    <button className="link" onClick={() => change([...(values ?? []), ''])}>+ Add {label.toLowerCase()}</button>
+    <button className="link" data-add-item onClick={() => { focus.current = values?.length ?? 0; change([...(values ?? []), '']) }}>+ Add {label.toLowerCase()}</button>
   </div>
 }
 
@@ -92,8 +102,8 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
 }) {
   const agent = step.Type === StepType.Agent
   const source = agent ? OutputSource.FinalResponse : OutputSource.Stdout
-  const choiceKey = JSON.stringify([Object.keys(definition.Inputs ?? {}), definition.Steps?.map(s =>
-    [s.ID, s.Type, s.Disabled, Object.keys(s.Outputs ?? {})])])
+  const choiceKey = JSON.stringify([Object.keys(definition.Inputs ?? {}), definition.Loops, definition.Steps?.map(s =>
+    [s.ID, s.Type, s.Disabled, Object.entries(s.Outputs ?? {}).map(([name, output]) => [name, output?.Required])])])
   const [choices, setChoices] = useState<{ key: string; index: number; refs?: string[] }>()
   useEffect(() => {
     if (!active) { setChoices(undefined); return }
@@ -149,10 +159,13 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
           {(out, change) => <div className="fields">
             <label>Source<select value={out.Source} onChange={e => change({ Source: e.target.value as OutputSource, Path: '' })}>
               <option value={source}>{agent ? 'Final response' : 'Standard output'}</option>
+              <option value={OutputSource.FinalLine}>Final line</option>
               <option value={OutputSource.File}>Workspace file</option>
             </select></label>
             {out.Source === OutputSource.File && <label>Workspace path<input value={out.Path} onChange={e => change({ Path: e.target.value })} /></label>}
             <label>Artifact filename<input value={out.Filename} onChange={e => change({ Filename: e.target.value })} /></label>
+            {out.Source === OutputSource.FinalLine && <small>The last line of the output must be exactly one of the allowed values.</small>}
+            {(out.Source === OutputSource.FinalLine || !!out.Values?.length) && <Items label="Allowed value" values={out.Values ?? null} change={Values => change({ Values })} />}
           </div>}
         </NamedFields>
       </details>

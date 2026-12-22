@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -9,6 +10,13 @@ import (
 
 	"github.com/minhntothex/vela/internal/workflow"
 )
+
+func TestOutputSourceAdvice(t *testing.T) {
+	got := workflowProblem(errors.New("unknown source"), true)
+	if got.Error() != "Choose stdout, final_response, final_line or file as the output source." {
+		t.Fatal(got)
+	}
+}
 
 func TestWorkflowWarnings(t *testing.T) {
 	m := open(t, filepath.Join(t.TempDir(), "warnings.db"))
