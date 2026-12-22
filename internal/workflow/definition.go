@@ -28,8 +28,26 @@ type Loop struct {
 }
 
 type Until struct {
-	Output string `yaml:"output"`
-	Equals string `yaml:"equals"`
+	Output    string  `yaml:"output"`
+	Equals    *string `yaml:"equals,omitempty" json:",omitempty"`
+	NotEquals *string `yaml:"not_equals,omitempty" json:",omitempty"`
+}
+
+// Ends reports whether a captured verdict meets the stop rule. The verdict must
+// be one of the output's listed values: with NotEquals, any other text would end
+// the loop.
+//
+// An empty verdict is what a skipped round reads as. Ends returns false for it,
+// but that is not a reason to start another round. Check for empty text first,
+// and repeat only when verdict != "" && !Ends(verdict).
+func (u Until) Ends(verdict string) bool {
+	if verdict == "" {
+		return false
+	}
+	if u.Equals != nil {
+		return verdict == *u.Equals
+	}
+	return u.NotEquals != nil && verdict != *u.NotEquals
 }
 
 type Version int

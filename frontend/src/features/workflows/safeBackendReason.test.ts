@@ -10,6 +10,10 @@ describe('safeBackendReason', () => {
       'Loop workflows cannot run yet.',
       'Use previous output content from the same loop.',
       'Choose a required final-line verdict and a listed value on the unconditional last step.',
+      'Choose exactly one loop stop comparison.',
+      'List at least two final-line values for the loop verdict.',
+      'List each final-line value only once.',
+      'Choose an approval target outside the loop.',
     ]) {
       expect(safeBackendReason(new Error(reason))).toBe(reason)
     }

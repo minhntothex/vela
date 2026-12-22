@@ -93,7 +93,8 @@ export enum StepType {
 
 export interface Until {
     "Output": string;
-    "Equals": string;
+    "Equals"?: string | null;
+    "NotEquals"?: string | null;
 }
 
 export type Version = number;

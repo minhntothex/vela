@@ -52,19 +52,30 @@ async function editor() {
   await screen.findByLabelText('Prompt')
 }
 
-test('form edits preserve loops and final-line values', async () => {
-  const loops = [{ ID: 'rounds', First: 'build', Last: 'build', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 2 }]
+test.each([{ Equals: 'PASS' }, { NotEquals: 'CHANGES' }])('form edits preserve loops and final-line values with %o', async rule => {
+  const loops = [{ ID: 'rounds', First: 'review', Last: 'review', Until: { Output: 'verdict', ...rule }, MaxRounds: 2 }]
   const verdict = { Source: OutputSource.FinalLine, Filename: 'verdict.txt', Path: '', Required: true, Values: ['PASS', 'CHANGES'] }
   api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Loops: loops,
-    Steps: [plan, gate, { ...build, Outputs: { verdict } }] } })
+    Steps: [plan, gate, build, { ...build, ID: 'review', Outputs: { verdict } }] } })
   await editor()
-  fill('Selected step', '2')
+  fill('Selected step', '3')
   click('Outputs (1)')
   fill('Artifact filename', 'renamed.txt')
   click('Save')
   await waitFor(() => expect(api.SaveWorkflow).toHaveBeenCalled())
   expect(api.SaveWorkflow.mock.lastCall?.[0].definition.Loops).toEqual(loops)
-  expect(api.SaveWorkflow.mock.lastCall?.[0].definition.Steps[2].Outputs.verdict).toEqual({ ...verdict, Filename: 'renamed.txt' })
+  expect(api.SaveWorkflow.mock.lastCall?.[0].definition.Steps[3].Outputs.verdict).toEqual({ ...verdict, Filename: 'renamed.txt' })
+})
+
+test.each([
+  ['plan', true], ['middle', true], ['build', true], ['after', false],
+])('form guidance on an approval that targets %s', (target, refused) => {
+  const Steps = [{ ...gate, Target: target, Evidence: [] }, plan, { ...build, ID: 'middle' }, build, { ...build, ID: 'after' }]
+  const Loops = [{ ID: 'rounds', First: 'plan', Last: 'build', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 2 }]
+  for (const Disabled of [false, true]) {
+    const issues = stepIssues({ ...saved.definition, Loops, Steps: [{ ...Steps[0], Disabled }, ...Steps.slice(1)] })[0]
+    expect(issues.includes('Choose an approval target outside the loop.')).toBe(refused)
+  }
 })
 
 test('form guidance accepts previous output within its loop', () => {

@@ -29,7 +29,7 @@ func checkYAMLTypes(root *yaml.Node) error {
 							return fmt.Errorf("line %d: until requires a mapping", v.Line)
 						}
 						return checkFields(v, func(name string, item *yaml.Node) error {
-							if name == "output" || name == "equals" {
+							if name == "output" || name == "equals" || name == "not_equals" {
 								return checkString(name, item)
 							}
 							return nil
