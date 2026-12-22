@@ -38,6 +38,18 @@ export function stepIssues(definition: Definition) {
         return
       }
       if (!evidence && root === 'project' && producer === 'context' && parts.length === 3) return
+      if (!evidence && root === 'previous' && group === 'outputs' && parts.length === 5 && field === 'content') {
+        const pos = positions.get(producer)
+        const sameLoop = definition.Loops?.some(loop => {
+          const first = positions.get(loop.First), last = positions.get(loop.Last)
+          return first !== undefined && last !== undefined && pos !== undefined && index >= first && index <= last && pos >= first && pos <= last
+        })
+        if (sameLoop && pos !== undefined && steps[pos].Disabled)
+          issues.add('Enable “' + producer + '” to supply “' + output + '”.')
+        else if (!sameLoop || pos === undefined || !steps[pos].Outputs?.[output]?.Required)
+          issues.add('Use a required previous output from the same loop.')
+        return
+      }
       if (root !== 'steps' || group !== 'outputs' ||
         (evidence ? parts.length !== 4 : parts.length !== 5 || !['content', 'path'].includes(field))) {
         issues.add(evidence ? 'Use steps.ID.outputs.NAME for evidence.' : 'Use a valid input, context or output reference.')

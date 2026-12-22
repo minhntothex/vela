@@ -16,6 +16,20 @@ type Definition struct {
 	Name    string           `yaml:"name"`
 	Inputs  map[string]Input `yaml:"inputs,omitempty"`
 	Steps   []Step           `yaml:"steps"`
+	Loops   []Loop           `yaml:"loops,omitempty" json:",omitempty"`
+}
+
+type Loop struct {
+	ID        string `yaml:"id"`
+	First     string `yaml:"first"`
+	Last      string `yaml:"last"`
+	Until     Until  `yaml:"until"`
+	MaxRounds int    `yaml:"max_rounds"`
+}
+
+type Until struct {
+	Output string `yaml:"output"`
+	Equals string `yaml:"equals"`
 }
 
 type Version int
@@ -85,6 +99,7 @@ const (
 	FinalResponse OutputSource = "final_response"
 	Stdout        OutputSource = "stdout"
 	File          OutputSource = "file"
+	FinalLine     OutputSource = "final_line"
 )
 
 type Output struct {
@@ -92,6 +107,7 @@ type Output struct {
 	Filename string       `yaml:"filename"`
 	Path     string       `yaml:"path,omitempty"` // Workspace-relative source for file outputs.
 	Required bool         `yaml:"required,omitempty"`
+	Values   []string     `yaml:"values,omitempty" json:",omitempty"`
 }
 
 // Parse reads one V1 YAML document. It does not read referenced files or

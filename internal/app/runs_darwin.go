@@ -17,6 +17,7 @@ import (
 	"github.com/minhntothex/vela/internal/events"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/storage"
+	"github.com/minhntothex/vela/internal/workflow"
 	"github.com/minhntothex/vela/internal/workspace"
 )
 
@@ -112,6 +113,8 @@ func mapSafeError(err, fallback error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, workflow.ErrLoopsUnavailable):
+		return workflow.ErrLoopsUnavailable
 	case errors.Is(err, workspace.ErrChanged):
 		return safeError{cause: workspace.ErrChanged, message: "Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run."}
 	case errors.Is(err, workspace.ErrBusy):

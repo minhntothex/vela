@@ -15,11 +15,20 @@ export interface Definition {
     "Name": string;
     "Inputs": { [_ in string]?: Input } | null;
     "Steps": Step[] | null;
+    "Loops"?: Loop[] | null;
 }
 
 export interface Input {
     "Type": string;
     "Required": boolean;
+}
+
+export interface Loop {
+    "ID": string;
+    "First": string;
+    "Last": string;
+    "Until": Until;
+    "MaxRounds": number;
 }
 
 export interface Output {
@@ -31,6 +40,7 @@ export interface Output {
      */
     "Path": string;
     "Required": boolean;
+    "Values"?: string[] | null;
 }
 
 export enum OutputSource {
@@ -42,6 +52,7 @@ export enum OutputSource {
     FinalResponse = "final_response",
     Stdout = "stdout",
     File = "file",
+    FinalLine = "final_line",
 };
 
 export interface Retry {
@@ -79,5 +90,10 @@ export enum StepType {
     Command = "command",
     Approval = "approval",
 };
+
+export interface Until {
+    "Output": string;
+    "Equals": string;
+}
 
 export type Version = number;

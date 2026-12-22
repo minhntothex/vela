@@ -10,12 +10,53 @@ import (
 // or truncate a float to an integer. Leave field and shape errors to it.
 func checkYAMLTypes(root *yaml.Node) error {
 	return checkFields(root, func(key string, value *yaml.Node) error {
+		if key == "loops" {
+			if value.Kind != yaml.SequenceNode {
+				return fmt.Errorf("line %d: loops require a sequence", value.Line)
+			}
+			return checkSequence(key, value, func(loop *yaml.Node) error {
+				if loop.Kind != yaml.MappingNode {
+					return fmt.Errorf("line %d: loop requires a mapping", loop.Line)
+				}
+				return checkFields(loop, func(field string, v *yaml.Node) error {
+					switch field {
+					case "max_rounds":
+						return checkInteger(field, v)
+					case "id", "first", "last":
+						return checkString(field, v)
+					case "until":
+						if v.Kind != yaml.MappingNode {
+							return fmt.Errorf("line %d: until requires a mapping", v.Line)
+						}
+						return checkFields(v, func(name string, item *yaml.Node) error {
+							if name == "output" || name == "equals" {
+								return checkString(name, item)
+							}
+							return nil
+						})
+					}
+					return nil
+				})
+			})
+		}
 		if key != "steps" {
 			return nil
 		}
 		return checkSequence("steps", value, func(step *yaml.Node) error {
 			return checkFields(step, func(key string, value *yaml.Node) error {
 				switch key {
+				case "outputs":
+					return checkFields(value, func(_ string, output *yaml.Node) error {
+						return checkFields(output, func(field string, v *yaml.Node) error {
+							if field != "values" {
+								return nil
+							}
+							if v.Kind != yaml.SequenceNode {
+								return fmt.Errorf("line %d: values require a sequence", v.Line)
+							}
+							return checkSequence(field, v, func(item *yaml.Node) error { return checkString(field, item) })
+						})
+					})
 				case "when":
 					if value.Kind != yaml.SequenceNode || len(value.Content) == 0 {
 						return fmt.Errorf("line %d: when requires a nonempty sequence", value.Line)
@@ -49,6 +90,13 @@ func checkYAMLTypes(root *yaml.Node) error {
 			})
 		})
 	})
+}
+
+func checkString(field string, node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!str" {
+		return fmt.Errorf("line %d: %s requires a string", node.Line, field)
+	}
+	return nil
 }
 
 func checkSequence(field string, node *yaml.Node, check func(*yaml.Node) error) error {

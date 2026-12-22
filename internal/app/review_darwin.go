@@ -100,6 +100,9 @@ func (m *Management) prepare(ctx context.Context, projectID, id string, inputs w
 		return prepared{}, errInvalid
 	}
 	f, err := workflow.Freeze(w.Definition, dir, inputs)
+	if errors.Is(err, workflow.ErrLoopsUnavailable) {
+		return prepared{}, workflow.ErrLoopsUnavailable
+	}
 	if err != nil || f.Workspace != dir {
 		return prepared{}, errors.New("check required inputs and workspace prompt files")
 	}

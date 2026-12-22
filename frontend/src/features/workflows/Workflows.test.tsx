@@ -52,6 +52,41 @@ async function editor() {
   await screen.findByLabelText('Prompt')
 }
 
+test('form edits preserve loops and final-line values', async () => {
+  const loops = [{ ID: 'rounds', First: 'build', Last: 'build', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 2 }]
+  const verdict = { Source: OutputSource.FinalLine, Filename: 'verdict.txt', Path: '', Required: true, Values: ['PASS', 'CHANGES'] }
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Loops: loops,
+    Steps: [plan, gate, { ...build, Outputs: { verdict } }] } })
+  await editor()
+  fill('Selected step', '2')
+  click('Outputs (1)')
+  fill('Artifact filename', 'renamed.txt')
+  click('Save')
+  await waitFor(() => expect(api.SaveWorkflow).toHaveBeenCalled())
+  expect(api.SaveWorkflow.mock.lastCall?.[0].definition.Loops).toEqual(loops)
+  expect(api.SaveWorkflow.mock.lastCall?.[0].definition.Steps[2].Outputs.verdict).toEqual({ ...verdict, Filename: 'renamed.txt' })
+})
+
+test('form guidance accepts previous output within its loop', () => {
+  const definition = { ...saved.definition, Loops: [{ ID: 'rounds', First: 'plan', Last: 'build', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 2 }],
+    Steps: [{ ...plan, Prompt: '{{ previous.plan.outputs.spec.content }}' }, build] }
+  expect(stepIssues(definition)[0]).toEqual([])
+  expect(stepIssues({ ...definition, Loops: [] })[0]).toContain('Use a required previous output from the same loop.')
+})
+
+test('form guidance rejects disabled previous producers and keeps self and required checks', () => {
+  const middle = { ...build, ID: 'middle', Disabled: true, Outputs: { o: { Source: OutputSource.Stdout, Filename: 'o', Path: '', Required: true } } }
+  const first = { ...plan, Prompt: '{{ previous.middle.outputs.o.content }}' }
+  const definition = { ...saved.definition, Loops: [{ ID: 'rounds', First: 'plan', Last: 'middle', Until: { Output: 'o', Equals: 'PASS' }, MaxRounds: 2 }], Steps: [first, middle] }
+  expect(stepIssues(definition)[0]).toContain('Enable “middle” to supply “o”.')
+  const enabled = { ...definition, Steps: [first, { ...middle, Disabled: false }] }
+  expect(stepIssues(enabled)[0]).toEqual([])
+  const self = { ...first, Prompt: '{{ previous.plan.outputs.spec.content }}' }
+  expect(stepIssues({ ...enabled, Steps: [self, enabled.Steps[1]] })[0]).toEqual([])
+  const optional = { ...self, Outputs: { spec: { ...self.Outputs.spec, Required: false } } }
+  expect(stepIssues({ ...enabled, Steps: [optional, enabled.Steps[1]] })[0]).toContain('Use a required previous output from the same loop.')
+})
+
 // A *ByRole query over the whole editor computes a role and name for every element.
 // Find the button by its label, then check its role and name among its siblings.
 function button(name: string) {

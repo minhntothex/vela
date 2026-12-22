@@ -27,7 +27,7 @@ func (d Definition) validateCondition(c Condition, index int, steps map[string]i
 		if _, ok := d.Inputs[ref.name]; !ok {
 			return errors.New("unknown condition input")
 		}
-	case "steps":
+	case "steps", "previous":
 		if !strings.HasSuffix(c.Ref, ".content") {
 			return errors.New("condition requires output content")
 		}
