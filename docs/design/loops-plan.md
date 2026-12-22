@@ -10,17 +10,19 @@ The code base is v1.2.0 at `c7bfd22`. veloC0x plans, reviews and integrates. vel
 |---|---|---|---|
 | L1.0 | X1 | Approved design | An output problem after a clean finish is a definite failure with a fixed reason. |
 | L1.1 | X2 | Approved design | The workflow format accepts, validates and round-trips loops. Such a workflow cannot start yet. |
+| L1.1r | X2 | L1.1 | The stop rule accepts `not_equals`. An approval cannot target a loop step. |
 | L1.2 | X1 | L1.0, L1.1 | Vela captures and checks a `final_line` output. |
-| L1.3 | X2 | L1.1 | Pure expansion and round-aware references. |
+| L1.3 | X2 | L1.1r | Pure expansion and round-aware references. |
 | L1.4 | X1 | L1.2, L1.3 | A run stores its expansion, and every storage reader uses it. |
 | L1.5 | X1 | L1.4 | The engine runs rounds, pauses at the limit, continues, resumes and reruns. |
 | L1.6 | X1 | L1.5 | App previews, launch, controls, run detail and the limit notification. Loops can start from the app. |
-| L2.1 | X2 | L1.3 | Edit loops in the workflow editor and YAML. |
+| W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. |
+| L2.1 | X2 | L1.3, W1.0 | Edit loops in the workflow editor and YAML. |
 | L2.2 | X2 | L1.6, L2.1 | Run dialog, monitor and history show rounds and the limit decision. Guide and example. |
 | L3.1 | X1 | L1.6 | Offline acceptance of the example through the app layer, and a 100-step measurement. |
 | L3.2 | X1 | L2.2, L3.1 | Integrated checks, then a capped live run that the user authorizes separately. |
 
-L1.0 and L1.1 run in parallel. L1.2 and L1.3 can overlap once L1.1 is accepted. L2.1 runs beside L1.4 and L1.5. L3.1 runs beside L2.2.
+L1.2 runs beside L1.1r and L1.3. W1.0 and L2.1 run beside L1.4 and L1.5. L3.1 runs beside L2.2. W1.0 does not depend on loops and can be reviewed or dropped alone.
 
 ## Rules for every step
 
@@ -53,6 +55,16 @@ Files: `internal/workflow` (`definition.go`, `validate.go`, `references.go`, `co
 
 Cases: each rule has a passing and a failing example; aliases, nulls, duplicate and unknown keys; `previous` outside a loop, for a step of another loop, as `path` and as evidence; disabled first, middle and last steps; a gate on the first step and on another step; canonical output of existing samples unchanged.
 
+### L1.1r Stop rule and approvals
+
+Files: as in L1.1.
+
+1. `until` has exactly one of `equals` and `not_equals`. The value is listed in `values`, and at least one listed value ends the loop and at least one repeats it. Refuse duplicate values.
+2. Refuse every enabled or disabled approval that targets a loop step, including the first. Remove approval copies from the 100-step count.
+3. The verdict line may be `CHANGES`, `MINOR` or `PASS`, or any other listed text. Vela gives no value a fixed meaning.
+
+Cases: both forms, neither, both at once, a null, an unlisted value, one listed value only; an approval before the loop for a step after it stays valid; the design's example parses and round-trips.
+
 ### L1.2 Verdict capture
 
 Files: `internal/artifacts/store_darwin.go`, `internal/engine/scheduler_darwin.go`, reasons as in L1.0.
@@ -67,7 +79,7 @@ Cases: trailing blank lines, CRLF, Unicode spaces, value inside a longer line, d
 Files: `internal/workflow` only: a new `loops.go`, references and resolution.
 
 1. A pure `Expand` returns the expanded definition with, for each step, its source ID, loop, round and count of generated conditions, plus the limit records. It is deterministic. Round 1 keeps its IDs. Later IDs are legal, and a collision is refused.
-2. Each later step tests all earlier verdicts in order, then the user's `when`. The limit record tests all of them. Copy the approvals that target the first step.
+2. Each later step tests all earlier verdicts in order, then the user's `when`. The limit record tests all of them. A skipped round reads as empty and must never start another round, for `equals` and for `not_equals`.
 3. Rewrite in-loop and `previous` references per round. Resolve references after the loop to the last round whose verdict step ran, from step states passed in by the caller. Prompts, arguments, conditions and evidence share this code.
 4. The expanded form validates through its own checked path. The user path still rejects generated markers. Compute empty-output warnings from the source definition.
 
@@ -90,21 +102,32 @@ Files: `internal/engine`.
 
 1. Dispatch from the stored expansion. Look up prompts and policies by source ID and executables by the row for each generated ID.
 2. Pause on the limit record. Ordinary resume there is refused with a typed reason. After continue, the normal resume path runs.
-3. Each approval copy is opened, checked and expires on its own. Retry stays unavailable for protected steps in every round.
+3. Loops add no approvals. Approvals before and after a loop keep their checks, including evidence from the last round that ran.
 4. Restore, recover, retry and rerun accept rounds and the record. Forecast covers later rounds as undecided.
 
-Cases: attempt counts by marker files for pass in round 1, 2 and never; crash and reopen between any two steps; pause and cancel at each boundary, including just before the record; an approval rejected, expired or made stale in round 2; a hand edit during the limit pause; timeout and definite failure in round 2; a rerun from inside each round with and without an approval before the loop.
+Cases: attempt counts by marker files for pass in round 1, 2 and never; crash and reopen between any two steps; pause and cancel at each boundary, including just before the record; a hand edit during the limit pause; timeout and definite failure in round 2; a rerun from inside each round; an approval before the loop for a step outside it.
 
 ### L1.6 App
 
 Files: `internal/app`, `internal/desktop/notifications.go`, native confirmation text in `cmd/desktop/main.go`, regenerated bindings, typed fixtures.
 
 1. New runs and **Run again** expand. Every other plan uses the stored expansion.
-2. The preview reports rounds, the most agent attempts, the longest time, the approval in each round, and loop steps left unprotected. The native confirmation repeats the last two.
+2. The preview reports rounds, the most agent attempts, the longest time and which steps edit files without asking. The native confirmation repeats the last one.
 3. Run detail exposes source ID, loop, round and whether a skip came from a passed round. Add the continue action with a preview bound to the sequence.
 4. Notify once when a run pauses at the limit. An ordinary pause stays silent.
 
 Cases: preview and dispatch agree for every round; executable changed between rounds; the limit notification after reopen; export and history of a looped run; refused actions give fixed reasons.
+
+### W1.0 Claude edits without asking
+
+Files: `internal/adapters/claude`, profile storage and migration (coordinate the number with X1), `internal/app` profile validation, preview and confirmation, the Agents screen, `docs/testing.md` if a live check is needed later.
+
+1. A separate profile option, off by default, valid only for Claude Code with workspace-write. Existing profiles and runs keep asking. Turning it on changes the review, so the workflow must be reviewed again.
+2. Vela still receives each request and answers it. The existing target check decides, before and after, exactly as if a person had allowed it. The option removes only the question.
+3. Record each allowed edit in the attempt log with its tool and relative path. Never log content.
+4. The row policy, the run preview and the native confirmation say that edits will not be asked.
+
+Cases: allowed Edit and Write; refused absolute, `..`, `.git` in any case, symlinked parent and leaf, a target swapped between checks, an unknown tool; the option off, on a read-only profile and on Codex; cancellation while a request is open; an old database; linked rerun and resume keep the option they were reviewed with.
 
 ### L2.1 Authoring
 
@@ -124,6 +147,6 @@ Files: `frontend/src/features/workflows/RunDialog.tsx`, `frontend/src/features/m
 
 ### L3.1 and L3.2 Acceptance
 
-1. Run the published example with fake CLIs: pass in round 1, pass in round 2, limit then continue, limit then cancel. Check history, export, notifications and a reopen in each.
+1. Run the published example with fake CLIs: `PASS` in round 1, `CHANGES` then `MINOR`, limit then continue, limit then cancel. Check that the step for minor findings and its test run only after `MINOR`, and that a failing final test stops the run. Check history, export, notifications and a reopen in each.
 2. Record time per step boundary and memory for a 100-step run beside a 10-step run. Report the numbers before deciding on any optimization.
 3. Repeat the full CI commands on the merged tree. Ask the user for a live budget, then follow the [live policy](../testing.md#live-agent-turns) with isolated data. Record evidence and gaps before a release decision.

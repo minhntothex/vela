@@ -173,12 +173,14 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | L1.0 | X1 | Approved design | Output problems after a clean finish are definite failures with a fixed reason. | Accepted in `69597c8` |
 | L1.0t | X1 | L1.0 | Make `TestM71ProcessStress10Children` pass on a busy machine without weakening what it proves. | Accepted in `89fe098` |
 | L1.1 | X2 | Approved design | Parse, validate and round-trip loops, `final_line` and `previous`. No execution. | Accepted in `7a9e8b7` |
-| L1.2 | X1 | L1.0, L1.1 | Capture and check the verdict line. | Planned |
-| L1.3 | X2 | L1.1 | Pure expansion and round-aware references. | Planned |
+| L1.1r | X2 | L1.1 | The stop rule accepts `not_equals`. An approval cannot target a loop step. | Active |
+| L1.2 | X1 | L1.0, L1.1 | Capture and check the verdict line. | Active |
+| L1.3 | X2 | L1.1r | Pure expansion and round-aware references. | Planned |
 | L1.4 | X1 | L1.2, L1.3 | Store the expansion, one loader, the limit record and the continue action. | Planned |
-| L1.5 | X1 | L1.4 | Dispatch, limit pause, resume, approvals and rerun by round. | Planned |
+| L1.5 | X1 | L1.4 | Dispatch, limit pause, resume and rerun by round. | Planned |
 | L1.6 | X1 | L1.5 | Previews, launch, controls, run detail and notification. | Planned |
-| L2.1 | X2 | L1.3 | Edit loops in the panel and YAML. | Planned |
+| W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. Off by default. | Planned |
+| L2.1 | X2 | L1.3, W1.0 | Edit loops in the panel and YAML. | Planned |
 | L2.2 | X2 | L1.6, L2.1 | Rounds and the limit decision in the interface. Guide, example and WebView smoke. | Planned |
 | L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Planned |
 | L3.2 | X1 | L2.2, L3.1 | Integrated checks, then a live run authorized by the user. | Planned |

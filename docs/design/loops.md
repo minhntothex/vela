@@ -2,18 +2,22 @@
 
 [Roadmap](../../backlogs/roadmap.md#v130) · [Backlog item](../../backlogs/bounded-loops.md) · [Conditions](conditions.md) · [Workflow format](../workflow.md)
 
-The user approved the four proposed decisions on 2026-12-22, after velaC0's review. Implementation is tracked in the [delivery plan](loops-plan.md).
+The user approved this revision on 2026-12-22. It replaces the version approved earlier that day. Implementation is tracked in the [delivery plan](loops-plan.md).
 
 ## Goal
 
-Repeat implement, test and review until the reviewer passes the work or a limit is reached. Today this needs a hand-made copy of the steps or a linked rerun.
+Repeat implement, test and review until no serious finding is open or a limit is reached. Then fix the smaller findings once.
 
-## Approved decisions
+## Decisions
 
-1. **When does a loop stop?** Only when the last line of the last step is exactly the agreed value, such as `PASS`. An unknown last line stops the run with a clear reason, and a person can retry that step. The alternative is to treat an unknown line as "not passed" and start another round, which needs less attention but can keep editing finished work.
-2. **What happens at the round limit?** Pause, send a notification, and ask whether to continue with the last result or cancel. The alternative is to fail the run. If files are edited by hand during the pause, Vela refuses both continue and linked rerun, as it does today.
-3. **What does an approval before the loop cover?** One round. Vela asks again before each later round, with the same workspace, evidence and expiry checks as today. Someone who wants to approve once can point the approval at a small command step before the loop. The loop steps are then unprotected, and the preview must say so. The alternative is one approval for every round, which is a new and weaker rule: nobody has seen the files that later rounds act on.
-4. **What is limited?** The number of rounds, plus a required timeout on every loop step, since the default timeout can be unset. The preview shows the longest total, excluding approval waits, pauses and manual retries. A step that times out cannot be resumed, retried or rerun from the middle, because Vela cannot know what it left behind. The alternative is a separate limit on total time. Cost waits for [usage analytics](../../backlogs/usage-analytics.md).
+1. **When does a loop stop?** When the last line of the last step meets the loop's rule. The example uses three values. `CHANGES` means that a Critical or Required finding is open, and the loop repeats. `MINOR` means that only Consider or Optional findings are open. `PASS` means none of these. Nit and FYI never count. Any other last line stops the run with a clear reason, and a person can retry that step.
+2. **What happens to minor findings?** After `MINOR`, one more agent step fixes each finding or declines it with a reason. Tests follow. There is no second review, so the user should read the diff.
+3. **What happens at the round limit?** The run pauses, sends a notification, and asks whether to continue with the last result or cancel. If the user continues, the step for minor findings is skipped, because the verdict is still `CHANGES`. If files were edited by hand during the pause, Vela refuses both continue and linked rerun, as it does today.
+4. **What approves the loop?** Pressing Run on the reviewed workflow. v1.3.0 refuses an approval step inside a loop or one that targets a loop step. Approvals for other steps work as today.
+5. **What is limited?** The number of rounds, from 2 to 10, plus a required timeout on every loop step. The example uses 5 rounds. The preview shows the longest total, excluding pauses and manual retries. A step that times out cannot be resumed, retried or rerun from the middle, because Vela cannot know what it left behind. Cost waits for [usage analytics](../../backlogs/usage-analytics.md).
+6. **May Claude edit without asking each time?** Only when a new option in its workspace-write profile is on. It is off by default, and existing profiles keep asking. Writes outside the workspace and into `.git` stay refused, including through links. The preview and the native confirmation say that edits will not be asked. This is a separate step with its own review.
+
+Tests always follow an agent step that edits files, in the loop and after it. This is a rule of the example and the guide. Vela cannot tell what a command step is for, so it does not check it.
 
 ## Workflow format
 
@@ -23,10 +27,11 @@ steps:
     # ...
   - id: implement
     type: agent
-    agent: claude
+    agent: codex
     timeout: 30m
     prompt: |
-      Implement this plan. Fix every finding from the previous review, if there is one.
+      Implement this plan. Fix every open Critical and Required finding from the
+      previous review, if there is one. Leave smaller findings for later.
       Plan: {{ steps.plan.outputs.plan.content }}
       Previous review: {{ previous.review.outputs.report.content }}
   - id: test
@@ -35,43 +40,64 @@ steps:
     args: [test, ./...]
     timeout: 10m
     accepted_exit_codes: [0, 1] # Let the reviewer see failing tests.
-    # ...
+    outputs:
+      results: { source: stdout, filename: tests.txt, required: true }
+  - id: changes
+    type: command
+    executable: sh
+    args: [-c, "echo Changes: && git status --short && git diff HEAD"]
+    timeout: 1m
+    outputs:
+      diff: { source: stdout, filename: changes.diff, required: true }
   - id: review
     type: agent
     agent: claude
     timeout: 15m
-    prompt: |
-      Review the changes and test results. End with one line that says only PASS or CHANGES.
+    prompt_file: prompts/review.md # Reads the plan, test results, diff and previous review.
     outputs:
       report: { source: final_response, filename: review.md, required: true }
-      verdict: { source: final_line, filename: verdict.txt, required: true, values: [PASS, CHANGES] }
+      verdict: { source: final_line, filename: verdict.txt, required: true, values: [CHANGES, MINOR, PASS] }
+  - id: polish
+    type: agent
+    agent: codex
+    when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
+    prompt: |
+      Fix each Consider and Optional finding, or decline it with a reason.
+      {{ steps.review.outputs.report.content }}
+    outputs:
+      answers: { source: final_response, filename: polish.md, required: true }
+  - id: final_test
+    type: command
+    executable: go
+    args: [test, ./...]
+    when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
 
 loops:
   - id: fix_rounds
     first: implement
     last: review
-    until: { output: verdict, equals: PASS }
-    max_rounds: 3
+    until: { output: verdict, not_equals: CHANGES }
+    max_rounds: 5
 ```
 
+The review prompt must treat a failing test as Required and end with one line that holds only the verdict. With these timeouts the loop takes at most 280 minutes.
+
 - `steps` stays a flat list. A file without `loops` keeps its canonical form.
-- `max_rounds` is required, from 2 to 10. An expanded run has at most 100 steps. Loops cannot nest or overlap.
+- `max_rounds` is required. An expanded run has at most 100 steps. Loops cannot nest or overlap.
 - `final_line` is a new output source for agents and commands: the last nonblank line, trimmed before it is stored. It must equal one of `values`. It is never taken from truncated text.
-- `until` names a required `final_line` output of the loop's last step, so nothing edits files after the verdict. That step cannot be disabled or have `when`. The value must be listed in `values`.
-- Inside a loop, `steps.X` means this round when X is earlier in the loop. `previous.X` means the round before and is empty in round 1. It is allowed only inside the loop, for the content of that loop's steps, in prompts, arguments and `when`. It is never evidence.
+- `until` names a required `final_line` output of the loop's last step and has exactly one of `equals` or `not_equals`. Its value must be listed in `values`. That step cannot be disabled or have `when`. At least one listed value must end the loop and at least one must repeat it.
+- Inside a loop, `steps.X` means this round when X is earlier in the loop. `previous.X` means the round before and is empty in round 1. It is allowed only inside the loop, for the content of that loop's enabled steps, in prompts, arguments and `when`. It is never evidence.
 - After the loop, `steps.X` means the last round whose verdict step ran. If X was skipped in that round, the text is empty, never an older round's value.
-- References to loop outputs from inside the loop require outputs marked `required`. A missing optional output fails before an attempt starts, and such a failure cannot be retried.
-- An approval may stand before the loop and target its first step. Other approvals inside a loop, or targeting another loop step, are refused in v1.3.0.
+- References to loop outputs from inside the loop require outputs marked `required`.
 
 ## Expansion
 
-Vela expands the loop when the run is created. Three rounds of three steps become nine step records, plus one limit record and one copy of the approval for each later round.
+Vela expands the loop when the run is created. Three rounds of three steps become nine step records, plus one limit record.
 
 - **Storage.** The expansion lives in the frozen run data, so a linked rerun copies it. One loader serves every reader that needs a run's steps: the run snapshot, the checkpoint and transitions, run detail, and the decision digest. The digest binds the expansion. Runs without one keep their old digest.
 - **Planning.** Only a new run or **Run again** expands the workflow. Resume, retry, rerun and approval plan from the stored expansion. Today `planFrom` reads the catalog definition, which would give wrong rows and refuse later rounds.
 - **Identity.** Round 1 keeps the original IDs. Later rounds get legal generated identifiers. A collision with a user's ID is refused. Prompts and policies are looked up by the original ID.
-- **Conditions.** A step in round N first tests the verdict of every earlier round, in order, then the user's own `when`. Testing only the round before is wrong, because a skipped round reads as empty. Generated and user conditions are recorded so that the monitor can tell them apart.
-- **Approval copies** need no condition of their own. The engine already skips an approval whose target cannot run.
+- **Conditions.** A step in round N first tests that every earlier round failed the stop rule, in order, then the user's own `when`. A skipped round reads as empty, which must never start another round. Generated and user conditions are recorded so that the monitor can tell them apart.
 - **References** are resolved in `internal/workflow`, so the engine, monitor and preview agree on the round. Evidence and the check that allows a manual skip follow the same rule.
 
 ## The limit record
@@ -98,11 +124,16 @@ These existing behaviors make loops fragile. They are useful fixes on their own.
 
 ## Known limits
 
-- A linked rerun cannot cross an earlier approval, so with an approval before the loop only its first step in round 1 can be a starting point.
+- A linked rerun cannot cross an earlier approval. This rule does not change.
 - Each round starts a new agent session and knows only the text it is given. See [Session continuity](../../backlogs/session-continuity.md).
 - Only the previous round's report is offered, because reports can fill the prompt limit.
-- A reviewer can still say `PASS` wrongly. A command as the last step is stricter.
+- Vela checks only the last line. It cannot tell whether the reviewer graded a finding correctly.
 
 ## Out of scope
 
 Nested loops, sub-workflows, parallel steps, adding rounds to a running loop, cost limits, and stopping early because two rounds gave the same result.
+
+## Limits of the review step in v1.3.0
+
+- Vela cannot run a skill such as a code review skill in a Claude step. Copy its rules into the prompt file. Skills wait for [agent capability profiles](../../backlogs/agent-capability-profiles.md) in v1.4.0.
+- A read-only Claude step has no tools. It sees only the text in its prompt, so the example passes it the diff. `git diff` leaves out the content of new untracked files, and output over 64 KiB fails the step.
