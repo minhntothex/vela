@@ -31,7 +31,12 @@ func (d Definition) validateCondition(c Condition, index int, steps map[string]i
 		if !strings.HasSuffix(c.Ref, ".content") {
 			return errors.New("condition requires output content")
 		}
-		return d.validateProducer(ref, index, steps)
+		if err := d.validateProducer(ref, index, steps); err != nil {
+			return err
+		}
+		if d.Steps[index].Type == Approval && d.Steps[steps[ref.producer]].Type == Agent {
+			return errors.New("approval condition cannot reference agent output")
+		}
 	}
 	return nil
 }

@@ -209,3 +209,77 @@ func TestConditionalWarningsArgumentsAndLegacyExport(t *testing.T) {
 		t.Fatalf("legacy canonical output: %v", err)
 	}
 }
+
+func TestApprovalConditionProducerRestrictions(t *testing.T) {
+	const source = `version: 1
+name: gate
+inputs:
+  ticket: {type: string}
+steps:
+  - id: agent
+    type: agent
+    agent: codex
+    prompt: scan
+    outputs:
+      response: {source: final_response, filename: response.txt}
+      file: {source: file, path: agent.txt, filename: agent.txt}
+  - id: command
+    type: command
+    executable: echo
+    outputs:
+      stdout: {source: stdout, filename: stdout.txt}
+      file: {source: file, path: command.txt, filename: command.txt}
+  - id: gate
+    type: approval
+    action: review
+    target: target
+    evidence: [steps.agent.outputs.response, steps.agent.outputs.file]
+    when: [{ref: inputs.ticket, test: present}, {ref: REFERENCE, test: equals, value: secret-value}]
+  - id: target
+    type: command
+    executable: echo
+    when: [{ref: steps.agent.outputs.response.content, test: present}, {ref: steps.agent.outputs.file.content, test: present}]
+  - id: consumer
+    type: agent
+    agent: codex
+    prompt: scan
+    when: [{ref: steps.agent.outputs.response.content, test: present}, {ref: steps.agent.outputs.file.content, test: present}]
+`
+	for _, tc := range []struct {
+		ref     string
+		blocked bool
+	}{
+		{"inputs.ticket", false},
+		{"project.context.notes", false},
+		{"steps.command.outputs.stdout.content", false},
+		{"steps.command.outputs.file.content", false},
+		{"steps.agent.outputs.response.content", true},
+		{"steps.agent.outputs.file.content", true},
+	} {
+		t.Run(tc.ref, func(t *testing.T) {
+			check := func(err error) {
+				t.Helper()
+				if tc.blocked {
+					if err == nil || !strings.Contains(err.Error(), "condition 2: approval condition cannot reference agent output") || strings.Contains(err.Error(), "secret-value") {
+						t.Fatalf("expected safe agent output rejection, got %v", err)
+					}
+				} else if err != nil {
+					t.Fatalf("unexpected rejection: %v", err)
+				}
+			}
+			_, err := Parse(strings.NewReader(strings.Replace(source, "REFERENCE", tc.ref, 1)))
+			check(err)
+			d, err := Parse(strings.NewReader(strings.Replace(source, "REFERENCE", "inputs.ticket", 1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.Steps[2].When[1].Ref = tc.ref
+			check(d.Validate())
+		})
+	}
+	invalidEvidence := strings.Replace(source, "steps.agent.outputs.response, steps.agent.outputs.file", "steps.target.outputs.missing", 1)
+	invalidEvidence = strings.Replace(invalidEvidence, "REFERENCE", "inputs.ticket", 1)
+	if _, err := Parse(strings.NewReader(invalidEvidence)); err == nil || !strings.Contains(err.Error(), "evidence 1:") {
+		t.Fatalf("invalid evidence accepted: %v", err)
+	}
+}
