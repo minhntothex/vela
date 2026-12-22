@@ -126,6 +126,17 @@ func (d Definition) validateText(text string, index int, steps map[string]int) e
 }
 
 func (d Definition) validateProducer(ref reference, consumer int, steps map[string]int) error {
+	if d.expanded != nil {
+		// Check every round that could be read, so that skipping one copy by
+		// hand is refused when a later reference might land on it.
+		ids, err := d.expanded.reads(d.Steps[consumer].ID, ref.producer, ref.root == "previous")
+		for _, id := range ids {
+			if err == nil {
+				err = d.validateEarlier(id, ref.name, consumer, steps)
+			}
+		}
+		return err
+	}
 	index, exists := steps[ref.producer]
 	if ref.root == "previous" {
 		if !exists {
@@ -146,16 +157,8 @@ func (d Definition) validateProducer(ref reference, consumer int, steps map[stri
 		}
 		return fmt.Errorf("previous reference requires the same loop")
 	}
-	switch {
-	case !exists:
-		return fmt.Errorf("unknown producer %q", ref.producer)
-	case index >= consumer:
-		return fmt.Errorf("producer %q must precede its consumer", ref.producer)
-	case d.Steps[index].Disabled:
-		return fmt.Errorf("producer %q is disabled", ref.producer)
-	}
-	if _, exists := d.Steps[index].Outputs[ref.name]; !exists {
-		return fmt.Errorf("unknown output %q on producer %q", ref.name, ref.producer)
+	if err := d.validateEarlier(ref.producer, ref.name, consumer, steps); err != nil {
+		return err
 	}
 	for _, loop := range d.Loops {
 		first, a := steps[loop.First]
@@ -163,6 +166,23 @@ func (d Definition) validateProducer(ref reference, consumer int, steps map[stri
 		if a && b && consumer >= first && consumer <= last && index >= first && index <= last && !d.Steps[index].Outputs[ref.name].Required {
 			return fmt.Errorf("loop references require declared required output")
 		}
+	}
+	return nil
+}
+
+// validateEarlier checks that an enabled step before the consumer declares the output.
+func (d Definition) validateEarlier(producer, output string, consumer int, steps map[string]int) error {
+	index, exists := steps[producer]
+	switch {
+	case !exists:
+		return fmt.Errorf("unknown producer %q", producer)
+	case index >= consumer:
+		return fmt.Errorf("producer %q must precede its consumer", producer)
+	case d.Steps[index].Disabled:
+		return fmt.Errorf("producer %q is disabled", producer)
+	}
+	if _, exists := d.Steps[index].Outputs[output]; !exists {
+		return fmt.Errorf("unknown output %q on producer %q", output, producer)
 	}
 	return nil
 }

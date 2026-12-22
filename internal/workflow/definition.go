@@ -17,6 +17,8 @@ type Definition struct {
 	Inputs  map[string]Input `yaml:"inputs,omitempty"`
 	Steps   []Step           `yaml:"steps"`
 	Loops   []Loop           `yaml:"loops,omitempty" json:",omitempty"`
+
+	expanded *expansion // Set only by Expand, so no document can supply it.
 }
 
 type Loop struct {

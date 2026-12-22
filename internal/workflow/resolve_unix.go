@@ -34,12 +34,22 @@ type ResolveOptions struct {
 	// ReadOutput must return data verified against the accepted attempt's metadata.
 	ReadOutput func(OutputReference) (string, error)
 	// AllowPath evaluates the consuming step's access to a verified path.
-	// A nil policy denies path references.
+	// A nil policy denies path references. An expanded step is passed as its
+	// source ID, under which policies are kept.
 	AllowPath func(stepID, path string) bool
+	// Ran reports whether a step completed; see Definition.Producer. A nil
+	// function fails a reference from after a loop, which is what a forecast
+	// wants while the loop is unfinished.
+	Ran func(stepID string) bool
 }
+
+var errUnexpanded = errors.New("loop definition must be expanded")
 
 // ResolveConditions uses the same verified sources as template resolution.
 func ResolveConditions(d Definition, frozen Frozen, stepID string, options ResolveOptions) (bool, []ConditionResult, error) {
+	if len(d.Loops) > 0 && d.expanded == nil {
+		return false, nil, errUnexpanded
+	}
 	positions := make(map[string]int, len(d.Steps))
 	for i, step := range d.Steps {
 		if _, exists := positions[step.ID]; exists {
@@ -82,6 +92,9 @@ func ResolveConditions(d Definition, frozen Frozen, stepID string, options Resol
 // ResolveStep uses the stored definition and frozen data for one enabled
 // agent or command step. Inserted values are opaque UTF-8 text.
 func ResolveStep(d Definition, frozen Frozen, stepID string, options ResolveOptions) (ResolvedStep, error) {
+	if len(d.Loops) > 0 && d.expanded == nil {
+		return ResolvedStep{}, errUnexpanded
+	}
 	positions := make(map[string]int, len(d.Steps))
 	for i, step := range d.Steps {
 		if _, exists := positions[step.ID]; exists {
@@ -105,7 +118,7 @@ func ResolveStep(d Definition, frozen Frozen, stepID string, options ResolveOpti
 	}()
 	switch step.Type {
 	case Agent:
-		prompt, ok := frozen.Prompts[stepID]
+		prompt, ok := frozen.Prompts[d.sourceID(stepID)]
 		if !ok {
 			return ResolvedStep{}, errors.New("missing frozen prompt")
 		}
@@ -265,14 +278,22 @@ func (r *resolver) load(key valueKey) (string, error) {
 		return value, nil
 	case "project":
 		return r.context(ref.name)
-	case "steps":
+	case "steps", "previous":
 		if r.def.validateProducer(ref, r.consumer, r.positions) != nil || r.options.ReadOutput == nil {
 			return "", errors.New("unavailable producer output")
 		}
 		if key.path && r.options.AllowPath == nil {
 			return "", errors.New("consumer has no artifact path access")
 		}
-		producer := r.def.Steps[r.positions[ref.producer]]
+		consumer := r.def.Steps[r.consumer].ID
+		id, err := r.def.Producer(consumer, ref.producer, ref.root == "previous", r.options.Ran)
+		if err != nil {
+			return "", errors.New("unavailable producer output")
+		}
+		if id == "" {
+			return "", nil
+		}
+		producer := r.def.Steps[r.positions[id]]
 		value, err := r.options.ReadOutput(OutputReference{
 			StepID: producer.ID, Name: ref.name, Output: producer.Outputs[ref.name], Path: key.path,
 		})
@@ -281,7 +302,7 @@ func (r *resolver) load(key valueKey) (string, error) {
 		}
 		if key.path {
 			if !filepath.IsAbs(value) || strings.IndexByte(value, 0) >= 0 ||
-				!r.options.AllowPath(r.def.Steps[r.consumer].ID, value) {
+				!r.options.AllowPath(r.def.sourceID(consumer), value) {
 				return "", errors.New("consumer has no artifact path access")
 			}
 		}

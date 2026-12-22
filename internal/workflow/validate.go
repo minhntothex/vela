@@ -49,7 +49,8 @@ func (d Definition) Validate() error {
 }
 
 func (d Definition) validateLoops(steps map[string]int) error {
-	if len(d.Loops) == 0 {
+	// An expanded definition keeps its loops, which Expand has checked.
+	if len(d.Loops) == 0 || d.expanded != nil {
 		return nil
 	}
 	occupied := make([]bool, len(d.Steps))
@@ -110,6 +111,15 @@ func (d Definition) validateLoops(steps map[string]int) error {
 		if total > 100 {
 			return errors.New("expanded workflow cannot exceed 100 steps")
 		}
+		generated := []string{limitID(loop.ID)}
+		for round := 2; round <= loop.MaxRounds; round++ {
+			for i := first; i <= last; i++ {
+				generated = append(generated, roundID(d.Steps[i].ID, round))
+			}
+		}
+		if slices.ContainsFunc(generated, func(id string) bool { _, used := steps[id]; return used }) {
+			return errors.New("generated loop ID is already used by a step")
+		}
 	}
 	return nil
 }
@@ -122,6 +132,9 @@ func (d Definition) validateStep(step Step, index int, steps map[string]int) err
 		if err := d.validateCondition(condition, index, steps); err != nil {
 			return fmt.Errorf("condition %d: %w", i+1, err)
 		}
+	}
+	if step.Type == loopLimit && d.expanded != nil {
+		return nil
 	}
 	agentFields := step.Agent != "" || step.Profile != "" || step.Prompt != "" || step.PromptFile != ""
 	commandFields := step.Executable != "" || len(step.Args) != 0 || len(step.AcceptedExitCodes) != 0
