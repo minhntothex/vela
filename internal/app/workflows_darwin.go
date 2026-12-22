@@ -160,6 +160,50 @@ func (m *Management) ValidateWorkflowYAML(source string) error {
 	return m.ValidateWorkflow(d)
 }
 
+// WorkflowWarning describes an advisory without including compared values.
+type WorkflowWarning struct {
+	Kind     string `json:"kind"`
+	Consumer string `json:"consumer"`
+	Producer string `json:"producer"`
+	Output   string `json:"output"`
+	Message  string `json:"message"`
+}
+
+// WorkflowWarnings validates a structured definition and returns nonblocking advisories.
+func (m *Management) WorkflowWarnings(d workflow.Definition) ([]WorkflowWarning, error) {
+	if err := m.ValidateWorkflow(d); err != nil {
+		return nil, err
+	}
+	warnings := []WorkflowWarning{}
+	for _, w := range d.ConditionalOutputWarnings(nil) {
+		warnings = append(warnings, WorkflowWarning{Kind: "conditionally_empty", Consumer: w.Consumer, Producer: w.Producer, Output: w.Output, Message: "This output may be empty when its producer is skipped by a condition."})
+	}
+	producers := make(map[string]workflow.Step, len(d.Steps))
+	for _, step := range d.Steps {
+		for _, condition := range step.When {
+			parts := strings.Split(condition.Ref, ".")
+			if len(parts) != 5 || parts[0] != "steps" || parts[2] != "outputs" || parts[4] != "content" || condition.Value == nil || *condition.Value != "" || (condition.Test != "equals" && condition.Test != "not_equals") {
+				continue
+			}
+			producer := producers[parts[1]]
+			if len(producer.When) == 0 && producer.Outputs[parts[3]].Required {
+				warnings = append(warnings, WorkflowWarning{Kind: "required_output_nonempty", Consumer: step.ID, Producer: parts[1], Output: parts[3], Message: "A required output from an unconditional producer cannot be empty on success; check this comparison."})
+			}
+		}
+		producers[step.ID] = step
+	}
+	return result(m, warnings, nil)
+}
+
+// WorkflowYAMLWarnings validates YAML and returns nonblocking advisories.
+func (m *Management) WorkflowYAMLWarnings(source string) ([]WorkflowWarning, error) {
+	d, err := parseWorkflowYAML(source)
+	if err != nil {
+		return nil, err
+	}
+	return m.WorkflowWarnings(d)
+}
+
 func (m *Management) ImportWorkflow(ctx context.Context, source string) (Workflow, error) {
 	return m.saveYAML(ctx, Workflow{}, source)
 }

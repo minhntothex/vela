@@ -16,8 +16,20 @@ type reference struct {
 
 // PromptReferences works on incomplete drafts without reading or resolving files.
 func (d Definition) PromptReferences(index int, contextFiles map[string]string) []string {
-	refs := []string{}
 	if index < 0 || index >= len(d.Steps) || d.Steps[index].Type != Agent {
+		return []string{}
+	}
+	refs := d.ConditionReferences(index, contextFiles)
+	for i := range refs {
+		refs[i] = "{{ " + refs[i] + " }}"
+	}
+	return refs
+}
+
+// ConditionReferences returns bare references for incomplete drafts.
+func (d Definition) ConditionReferences(index int, contextFiles map[string]string) []string {
+	refs := []string{}
+	if index < 0 || index >= len(d.Steps) {
 		return refs
 	}
 	positions := make(map[string]int, len(d.Steps))
@@ -32,13 +44,16 @@ func (d Definition) PromptReferences(index int, contextFiles map[string]string) 
 		if err != nil || ref.root == "steps" && d.validateProducer(ref, index, positions) != nil {
 			return
 		}
-		refs = append(refs, "{{ "+expression+" }}")
+		refs = append(refs, expression)
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Inputs)) {
 		add("inputs." + name)
 	}
 	for _, step := range d.Steps[:index] {
 		if step.Type != Agent && step.Type != Command {
+			continue
+		}
+		if d.Steps[index].Type == Approval && step.Type == Agent {
 			continue
 		}
 		for _, name := range slices.Sorted(maps.Keys(step.Outputs)) {

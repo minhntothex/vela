@@ -384,7 +384,7 @@ func TestPrivacyAndSurface(t *testing.T) {
 	for i := 0; i < typ.NumMethod(); i++ {
 		names = append(names, typ.Method(i).Name)
 	}
-	if strings.Join(names, " ") != "ActiveProject ConfirmWorkflow DuplicateWorkflow ExportWorkflow GetWorkflow ImportWorkflow ListProfiles ListProjects ListWorkflows PromptReferences RemoveProfile RemoveProject RemoveWorkflow ReviewWorkflow RevokeWorkflow SaveProfile SaveProject SaveSettings SaveWorkflow SaveWorkflowYAML SelectProject Settings ValidateWorkflow ValidateWorkflowYAML" {
+	if strings.Join(names, " ") != "ActiveProject ConditionReferences ConfirmWorkflow DuplicateWorkflow ExportWorkflow GetWorkflow ImportWorkflow ListProfiles ListProjects ListWorkflows PromptReferences RemoveProfile RemoveProject RemoveWorkflow ReviewWorkflow RevokeWorkflow SaveProfile SaveProject SaveSettings SaveWorkflow SaveWorkflowYAML SelectProject Settings ValidateWorkflow ValidateWorkflowYAML WorkflowWarnings WorkflowYAMLWarnings" {
 		t.Fatal("review bound surface", names)
 	}
 }
