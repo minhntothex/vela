@@ -153,10 +153,10 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | C1.1a | X1 | Approved design | Parse, validate and evaluate conditions. Preserve legacy YAML and snapshot JSON. | Accepted in `cf91dab` |
 | C1.2a | X2 | Approved design | Controlled editor for all five tests with literal multiline values. | Accepted in `a5fd82a` |
 | C1.1a-gate | X2 | C1.1a | Reject direct references to agent outputs in an approval condition. | Accepted in `b38a036` |
-| C1.1b | X1 | C1.1a | Persist and validate decisions, enforce skips and approvals at dispatch, resume and linked rerun. | Storage accepted in `ea26cbc`, engine in progress |
+| C1.1b | X1 | C1.1a | Persist and validate decisions, enforce skips and approvals at dispatch, resume and linked rerun. | Accepted. Storage in `ea26cbc`, engine in `7351588` |
 | C1.1c-editor-api | X2 | C1.1a-gate | Reference choices, validation advisories and generated clients. | Accepted in `42c2ee1` |
 | C1.1c-history | X2 | C1.1b storage | Run detail exposes each step's recorded condition decision as references, tests and outcomes only. Regenerate the client. | Accepted in `90a511e` |
-| C1.1c | X1 | C1.1b, C1.1c-editor-api, C1.1c-history | Preview, review and controls expose conditional behavior without raw compared text. | Planned |
+| C1.1c | X1 | C1.1b, C1.1c-editor-api, C1.1c-history | Preview, review and controls expose conditional behavior without raw compared text. | Active |
 | C1.2b-authoring | X2 | C1.2a, C1.1c-editor-api | Edit conditions in the panel and YAML, preserve drafts and surface advisories. | Accepted in `1f50772` |
 | C1.2b-monitor | X2 | C1.1c-history | The monitor explains condition skips from recorded decisions. Publish the workflow guide section and a runnable example. | Active |
 | C1.2b | X2 | C1.2b-authoring, C1.2b-monitor, C1.1c | Show conditional behavior in run and control previews. Verify preview and monitor in WebView. | Planned |
