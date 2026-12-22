@@ -130,8 +130,17 @@ func (d Decisions) Revalidate(ctx context.Context, runID, targetID string) error
 		return err
 	}
 	var earliest int64
+	found := false
 	for i, step := range snap.Version.Definition.Steps[:c.NextStep] {
 		if step.Disabled || step.Type != workflow.Approval || step.Target != targetID {
+			continue
+		}
+		found = true
+		exempt, err := gateExemption(c, i)
+		if err != nil {
+			return storage.ErrStale
+		}
+		if exempt {
 			continue
 		}
 		g, err := d.Store.LatestGate(ctx, runID, step.ID)
@@ -152,8 +161,11 @@ func (d Decisions) Revalidate(ctx context.Context, runID, targetID string) error
 			earliest = g.ExpiresMS
 		}
 	}
-	if earliest == 0 {
+	if !found {
 		return storage.ErrStale
+	}
+	if earliest == 0 {
+		return nil
 	}
 	return d.Store.CheckProtectedTarget(ctx, runID, targetID, c.LastSequence, earliest)
 }
