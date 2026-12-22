@@ -162,6 +162,94 @@ func readDecision(ctx context.Context, tx *sql.Tx, runID, stepID string) (Condit
 	return d, digest, nil
 }
 
+// loadConditions returns the run's decisions, or ErrStale when any of them
+// cannot be proven against its event, the definition and the step state.
+// A run without decisions returns nil.
+func loadConditions(ctx context.Context, tx *sql.Tx, runID string, d workflow.Definition, steps []StepRun) (map[string]ConditionDecision, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT step_id FROM condition_decisions WHERE run_id=?`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var decisionSteps []string
+	for rows.Next() {
+		var step string
+		if err := rows.Scan(&step); err != nil {
+			return nil, err
+		}
+		decisionSteps = append(decisionSteps, step)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if len(decisionSteps) == 0 {
+		return nil, nil
+	}
+	if len(d.Steps) != len(steps) {
+		return nil, ErrStale
+	}
+	conditions := make(map[string]ConditionDecision, len(decisionSteps))
+	for _, stepID := range decisionSteps {
+		decision, _, err := readDecision(ctx, tx, runID, stepID)
+		if err != nil {
+			return nil, err
+		}
+		index := -1
+		for i, step := range d.Steps {
+			if step.ID == stepID {
+				index = i
+				break
+			}
+		}
+		if index < 0 || steps[index].StepID != stepID {
+			return nil, ErrStale
+		}
+		status := Skipped
+		if decision.Outcome == ConditionRun {
+			status = Running
+			if d.Steps[index].Type == workflow.Approval {
+				status = AwaitingApproval
+			}
+			current := steps[index]
+			switch current.Status {
+			case Pending:
+				if d.Steps[index].Type == workflow.Approval || len(current.Attempts) == 0 {
+					return nil, ErrStale
+				}
+			case Skipped:
+				if d.Steps[index].Type == workflow.Approval {
+					return nil, ErrStale
+				}
+				var manual bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM run_events e JOIN condition_decisions d ON d.run_id=e.run_id AND d.step_id=e.step_id WHERE e.run_id=? AND e.step_id=? AND e.status='skipped' AND e.sequence>d.event_sequence)`, runID, stepID).Scan(&manual); err != nil || !manual {
+					return nil, ErrStale
+				}
+			case Running:
+				if d.Steps[index].Type == workflow.Approval {
+					return nil, ErrStale
+				}
+			case AwaitingApproval:
+				if d.Steps[index].Type != workflow.Approval {
+					return nil, ErrStale
+				}
+			case Completed, Failed, Cancelled, Interrupted:
+			default:
+				return nil, ErrStale
+			}
+		} else if steps[index].Status != Skipped {
+			return nil, ErrStale
+		}
+		if validateDecision(d, index, decision, status) != nil {
+			return nil, ErrStale
+		}
+		conditions[stepID] = decision
+	}
+	return conditions, nil
+}
+
 func writeDecision(ctx context.Context, tx *sql.Tx, runID, stepID string, d ConditionDecision, sourceRun string, sourceDigest []byte) error {
 	if sourceDigest == nil {
 		sourceDigest = []byte{}

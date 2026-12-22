@@ -75,25 +75,6 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 	if err := rows.Close(); err != nil {
 		return Checkpoint{}, err
 	}
-	decisions, err := tx.QueryContext(ctx, `SELECT step_id FROM condition_decisions WHERE run_id=?`, id)
-	if err != nil {
-		return Checkpoint{}, err
-	}
-	defer decisions.Close()
-	var decisionSteps []string
-	for decisions.Next() {
-		var step string
-		if err := decisions.Scan(&step); err != nil {
-			return Checkpoint{}, err
-		}
-		decisionSteps = append(decisionSteps, step)
-	}
-	if err := decisions.Err(); err != nil {
-		return Checkpoint{}, err
-	}
-	if err := decisions.Close(); err != nil {
-		return Checkpoint{}, err
-	}
 	d, err := conditionDefinition(ctx, tx, id)
 	if err != nil {
 		return Checkpoint{}, err
@@ -101,63 +82,9 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 	if len(d.Steps) != len(c.Steps) {
 		return Checkpoint{}, ErrStale
 	}
-	for _, stepID := range decisionSteps {
-		decision, _, err := readDecision(ctx, tx, id, stepID)
-		if err != nil {
-			return Checkpoint{}, err
-		}
-		index := -1
-		for i, step := range d.Steps {
-			if step.ID == stepID {
-				index = i
-				break
-			}
-		}
-		if index < 0 || c.Steps[index].StepID != stepID {
-			return Checkpoint{}, ErrStale
-		}
-		status := Skipped
-		if decision.Outcome == ConditionRun {
-			status = Running
-			if d.Steps[index].Type == workflow.Approval {
-				status = AwaitingApproval
-			}
-			current := c.Steps[index]
-			switch current.Status {
-			case Pending:
-				if d.Steps[index].Type == workflow.Approval || len(current.Attempts) == 0 {
-					return Checkpoint{}, ErrStale
-				}
-			case Skipped:
-				if d.Steps[index].Type == workflow.Approval {
-					return Checkpoint{}, ErrStale
-				}
-				var manual bool
-				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM run_events e JOIN condition_decisions d ON d.run_id=e.run_id AND d.step_id=e.step_id WHERE e.run_id=? AND e.step_id=? AND e.status='skipped' AND e.sequence>d.event_sequence)`, id, stepID).Scan(&manual); err != nil || !manual {
-					return Checkpoint{}, ErrStale
-				}
-			case Running:
-				if d.Steps[index].Type == workflow.Approval {
-					return Checkpoint{}, ErrStale
-				}
-			case AwaitingApproval:
-				if d.Steps[index].Type != workflow.Approval {
-					return Checkpoint{}, ErrStale
-				}
-			case Completed, Failed, Cancelled, Interrupted:
-			default:
-				return Checkpoint{}, ErrStale
-			}
-		} else if c.Steps[index].Status != Skipped {
-			return Checkpoint{}, ErrStale
-		}
-		if validateDecision(d, index, decision, status) != nil {
-			return Checkpoint{}, ErrStale
-		}
-		if c.Conditions == nil {
-			c.Conditions = make(map[string]ConditionDecision)
-		}
-		c.Conditions[stepID] = decision
+	c.Conditions, err = loadConditions(ctx, tx, id, d, c.Steps)
+	if err != nil {
+		return Checkpoint{}, err
 	}
 	for i, step := range d.Steps {
 		if c.Steps[i].StepID != step.ID || kinds[i] != step.Type || disabled[i] != step.Disabled || positions[i] != i {

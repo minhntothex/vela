@@ -36,6 +36,17 @@ export interface AttemptDetail {
     "artifacts": ArtifactSummary[] | null;
 }
 
+export enum ConditionOutcome {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ConditionRun = "run",
+    ConditionOwnFalse = "own_false",
+    ConditionTargetFalse = "target_false",
+};
+
 /**
  * HistoryFilter selects a consistent paginated slice of runs.
  */
@@ -182,6 +193,24 @@ export enum Status {
     Interrupted = "interrupted",
 };
 
+/**
+ * StepConditionDecision says how a step's condition resolved. It carries
+ * references and outcomes, never compared values.
+ */
+export interface StepConditionDecision {
+    "outcome": ConditionOutcome;
+    "results": StepConditionResult[] | null;
+}
+
+/**
+ * StepConditionResult mirrors workflow.ConditionResult with client keys.
+ */
+export interface StepConditionResult {
+    "ref": string;
+    "test": string;
+    "match": boolean;
+}
+
 export interface StepDetail {
     "stepId": string;
     "position": number;
@@ -195,6 +224,12 @@ export interface StepDetail {
     "reusedFrom"?: ReusedAttemptRef | null;
     "attempts": AttemptDetail[] | null;
     "artifacts"?: ArtifactSummary[] | null;
+
+    /**
+     * ConditionDecision is set only for a verified record. A step skipped
+     * after a "run" outcome was skipped manually.
+     */
+    "conditionDecision"?: StepConditionDecision | null;
 }
 
 export interface Usage {

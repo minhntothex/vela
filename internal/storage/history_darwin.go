@@ -109,6 +109,23 @@ type StepDetail struct {
 	ReusedFrom *ReusedAttemptRef `json:"reusedFrom,omitempty"`
 	Attempts   []AttemptDetail   `json:"attempts"`
 	Artifacts  []ArtifactSummary `json:"artifacts,omitempty"`
+	// ConditionDecision is set only for a verified record. A step skipped
+	// after a "run" outcome was skipped manually.
+	ConditionDecision *StepConditionDecision `json:"conditionDecision,omitempty"`
+}
+
+// StepConditionDecision says how a step's condition resolved. It carries
+// references and outcomes, never compared values.
+type StepConditionDecision struct {
+	Outcome ConditionOutcome      `json:"outcome"`
+	Results []StepConditionResult `json:"results"`
+}
+
+// StepConditionResult mirrors workflow.ConditionResult with client keys.
+type StepConditionResult struct {
+	Ref   string `json:"ref"`
+	Test  string `json:"test"`
+	Match bool   `json:"match"`
 }
 
 type ReusedAttemptRef struct {
@@ -503,6 +520,7 @@ func matchesRunQuery(item RunSummary, queryLower string) bool {
 
 // LoadRunDetail reads a consistent snapshot of one run, including its exact
 // LastSequence cursor, steps, attempts, artifacts, approvals, and live permissions.
+// It returns ErrStale when a stored condition decision cannot be verified.
 func (s *Store) LoadRunDetail(ctx context.Context, runID string) (RunDetail, error) {
 	if strings.TrimSpace(runID) == "" {
 		return RunDetail{}, ErrInvalidFilter
@@ -680,6 +698,29 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 	}
 	if err := stepRows.Err(); err != nil {
 		return RunDetail{}, err
+	}
+
+	stored := make([]StepRun, len(detail.Steps))
+	for i, step := range detail.Steps {
+		stored[i] = StepRun{StepID: step.StepID, Status: step.Status}
+		for _, a := range step.Attempts {
+			stored[i].Attempts = append(stored[i].Attempts, Attempt{ID: a.ID, Status: a.Status, Reason: a.Reason})
+		}
+	}
+	conditions, err := loadConditions(ctx, tx, runID, def, stored)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	for i := range detail.Steps {
+		decision, ok := conditions[detail.Steps[i].StepID]
+		if !ok {
+			continue
+		}
+		results := make([]StepConditionResult, len(decision.Results))
+		for j, result := range decision.Results {
+			results[j] = StepConditionResult(result)
+		}
+		detail.Steps[i].ConditionDecision = &StepConditionDecision{Outcome: decision.Outcome, Results: results}
 	}
 
 	detail.Approvals, detail.PendingApproval, err = loadRunApprovals(ctx, tx, runID)
