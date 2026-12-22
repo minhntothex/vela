@@ -69,7 +69,7 @@ Not assigned to a version.
 - [Standalone runner and API](standalone-runner-and-api.md)
 - [Usage analytics](usage-analytics.md)
 - [Workflow canvas](workflow-canvas.md)
-- Tests that can fail on a busy machine: `LiveLog.perf`, profile saving in `Management`, keyboard navigation in `Shell`, and `TestM71ProcessStress10Children`. They pass alone.
+- Tests that can fail on a busy machine: `LiveLog.perf`, profile saving in `Management` and keyboard navigation in `Shell`. They pass alone.
 
 ## Dropped
 
