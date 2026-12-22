@@ -172,7 +172,7 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 |---|---|---|---|---|
 | L1.0 | X1 | Approved design | Output problems after a clean finish are definite failures with a fixed reason. | Accepted in `35c50df` |
 | L1.0t | X1 | L1.0 | Make `TestM71ProcessStress10Children` pass on a busy machine without weakening what it proves. | Active |
-| L1.1 | X2 | Approved design | Parse, validate and round-trip loops, `final_line` and `previous`. No execution. | Active |
+| L1.1 | X2 | Approved design | Parse, validate and round-trip loops, `final_line` and `previous`. No execution. | Accepted in `50283c0` |
 | L1.2 | X1 | L1.0, L1.1 | Capture and check the verdict line. | Planned |
 | L1.3 | X2 | L1.1 | Pure expansion and round-aware references. | Planned |
 | L1.4 | X1 | L1.2, L1.3 | Store the expansion, one loader, the limit record and the continue action. | Planned |
