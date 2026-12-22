@@ -112,7 +112,7 @@ Cases: reopen after every transition; tampered expansion, digest or record; cont
 Files: `internal/engine`.
 
 1. Dispatch from the stored expansion. Look up prompts and policies by source ID and executables by the row for each generated ID.
-2. Pause on the limit record. Ordinary resume there is refused with a typed reason. After continue, the normal resume path runs.
+2. Pause on the limit record. Ordinary resume there is refused with a typed reason. An error while its conditions are read pauses the run and never marks the record failed, because storage refuses that. The continue action authorizes its caller and checks the workspace fingerprint like skip does, then calls storage. After it, the normal resume path runs.
 3. Loops add no approvals. Approvals before and after a loop keep their checks, including evidence from the last round that ran.
 4. Every reader that parses references itself uses `Producer`: evidence, the open-target check and the condition reader. Otherwise it reads round 1 after a loop. Manual skip looks up prompts by source ID.
 5. Restore, recover, retry and rerun accept rounds and the record. Forecast covers later rounds as undecided.
@@ -123,10 +123,11 @@ Cases: attempt counts by marker files for pass in round 1, 2 and never; crash an
 
 Files: `internal/app`, `internal/desktop/notifications.go`, native confirmation text in `cmd/desktop/main.go`, regenerated bindings, typed fixtures.
 
-1. New runs and **Run again** expand. Every other plan uses the stored expansion.
+1. New runs and **Run again** expand the stored version of the workflow, never a definition built in memory. Every other plan uses the stored expansion. A run whose stored rounds do not match gives a fixed reason that the interface can show.
 2. The preview reports rounds, the most agent attempts, the longest time and which steps edit files without asking. The native confirmation repeats the last one.
 3. Run detail exposes source ID, loop, round and whether a skip came from a passed round. Add the continue action with a preview bound to the sequence.
 4. Notify once when a run pauses at the limit. An ordinary pause stays silent.
+5. The native confirmation has an 8192-byte limit and refuses a longer text. Show each loop step once with its rounds, not once per round, and keep every command and policy visible.
 
 Cases: preview and dispatch agree for every round; executable changed between rounds; the limit notification after reopen; export and history of a looped run; refused actions give fixed reasons.
 
