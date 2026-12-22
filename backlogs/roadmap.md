@@ -55,6 +55,7 @@ Easier authoring. No engine change.
 Not assigned to a version.
 
 - [OpenCode adapter](opencode-adapter.md)
+- A Codex prompt over the 256 KiB request limit fails before it is sent. Make that a definite failure with a clear reason, and check whether the CLI accepts larger requests.
 - [Team workflow parity](team-workflow-parity.md)
 - [Session continuity](session-continuity.md)
 - [Agent questions](agent-questions.md)
