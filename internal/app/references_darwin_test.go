@@ -89,3 +89,44 @@ func TestPromptReferences(t *testing.T) {
 	d.Steps = nil
 	expect(0)
 }
+
+func TestConditionReferences(t *testing.T) {
+	m := open(t, filepath.Join(t.TempDir(), "refs.db"))
+	ctx := t.Context()
+	root := t.TempDir()
+	path := filepath.Join(root, "notes.txt")
+	check(t, os.WriteFile(path, []byte("private text"), 0600))
+	project, err := m.SaveProject(ctx, storage.Project{Name: "Demo", Root: root, ContextFiles: map[string]string{"notes": "notes.txt"}})
+	check(t, err)
+	check(t, m.SelectProject(ctx, project.ID))
+	check(t, os.Remove(path))
+	d := workflow.Definition{Inputs: map[string]workflow.Input{"ticket": {}}, Steps: []workflow.Step{
+		{ID: "agent", Type: workflow.Agent, Outputs: map[string]workflow.Output{"file": {Source: workflow.File}}},
+		{ID: "disabled", Type: workflow.Command, Disabled: true, Outputs: map[string]workflow.Output{"out": {}}},
+		{ID: "command", Type: workflow.Command, Outputs: map[string]workflow.Output{"out": {}}},
+		{ID: "gate", Type: workflow.Approval},
+		{ID: "target", Type: workflow.Command},
+		{ID: "normal", Type: workflow.Agent},
+	}}
+	for _, tc := range []struct {
+		index int
+		want  []string
+	}{
+		{3, []string{"inputs.ticket", "steps.command.outputs.out.content", "project.context.notes"}},
+		{4, []string{"inputs.ticket", "steps.agent.outputs.file.content", "steps.command.outputs.out.content", "project.context.notes"}},
+		{5, []string{"inputs.ticket", "steps.agent.outputs.file.content", "steps.command.outputs.out.content", "project.context.notes"}},
+		{-1, []string{}},
+	} {
+		got, err := m.ConditionReferences(ctx, d, tc.index)
+		check(t, err)
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("index %d: %q", tc.index, got)
+		}
+	}
+	d.Steps[1].ID = "agent"
+	got, err := m.ConditionReferences(ctx, d, 3)
+	check(t, err)
+	if len(got) != 0 {
+		t.Fatal(got)
+	}
+}

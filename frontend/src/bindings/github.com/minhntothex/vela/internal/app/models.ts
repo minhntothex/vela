@@ -276,3 +276,14 @@ export interface WorkflowSummary {
     "versionId": string;
     "name": string;
 }
+
+/**
+ * WorkflowWarning describes an advisory without including compared values.
+ */
+export interface WorkflowWarning {
+    "kind": string;
+    "consumer": string;
+    "producer": string;
+    "output": string;
+    "message": string;
+}

@@ -4,6 +4,12 @@
 // @ts-ignore: Unused imports
 import * as time$0 from "../../../../../time/models.js";
 
+export interface Condition {
+    "Ref": string;
+    "Test": string;
+    "Value": string | null;
+}
+
 export interface Definition {
     "Version": Version;
     "Name": string;
@@ -49,6 +55,7 @@ export interface Step {
     "Timeout": time$0.Duration;
     "Retry": Retry | null;
     "Outputs": { [_ in string]?: Output } | null;
+    "When"?: Condition[] | null;
     "Agent": string;
     "Profile": string;
     "Prompt": string;

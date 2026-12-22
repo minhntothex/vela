@@ -25,6 +25,13 @@ export function ActiveProject(): $CancellablePromise<string> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ActiveProject");
 }
 
+/**
+ * ConditionReferences returns bare choices for a zero-based step index.
+ */
+export function ConditionReferences(d: workflow$0.Definition, index: number): $CancellablePromise<string[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ConditionReferences", d, index);
+}
+
 export function ConfirmWorkflow(projectID: string, id: string, versionID: string, digest: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ConfirmWorkflow", projectID, id, versionID, digest);
 }
@@ -121,4 +128,18 @@ export function ValidateWorkflow(d: workflow$0.Definition): $CancellablePromise<
 
 export function ValidateWorkflowYAML(source: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ValidateWorkflowYAML", source);
+}
+
+/**
+ * WorkflowWarnings validates a structured definition and returns nonblocking advisories.
+ */
+export function WorkflowWarnings(d: workflow$0.Definition): $CancellablePromise<$models.WorkflowWarning[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.WorkflowWarnings", d);
+}
+
+/**
+ * WorkflowYAMLWarnings validates YAML and returns nonblocking advisories.
+ */
+export function WorkflowYAMLWarnings(source: string): $CancellablePromise<$models.WorkflowWarning[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.WorkflowYAMLWarnings", source);
 }
