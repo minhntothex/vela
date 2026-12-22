@@ -129,10 +129,25 @@ func (s *Store) BeginAttempt(ctx context.Context, key executor.AttemptKey) error
 	return err
 }
 
+// BeginConditionalAttempt claims a step and its decision at the observed sequence.
+func (s *Store) BeginConditionalAttempt(ctx context.Context, key executor.AttemptKey, sequence int64, decision ConditionDecision) error {
+	if strings.TrimSpace(key.AttemptID) == "" {
+		return ErrStale
+	}
+	_, err := s.transition(ctx, key, Running, "", nil, OutcomeOptions{decision: &decision, sequence: sequence})
+	return err
+}
+
 // FinishPending records a disabled step, a gate or a failure before dispatch.
 // Paused holds the run for fresh review without changing the pending step.
 func (s *Store) FinishPending(ctx context.Context, runID, stepID string, status Status) error {
 	_, err := s.transition(ctx, executor.AttemptKey{RunID: runID, StepID: stepID}, status, "", nil, OutcomeOptions{})
+	return err
+}
+
+// FinishConditionalPending commits a gate or conditional skip at the observed sequence.
+func (s *Store) FinishConditionalPending(ctx context.Context, runID, stepID string, status Status, sequence int64, decision ConditionDecision) error {
+	_, err := s.transition(ctx, executor.AttemptKey{RunID: runID, StepID: stepID}, status, "", nil, OutcomeOptions{decision: &decision, sequence: sequence})
 	return err
 }
 
@@ -175,6 +190,8 @@ type OutcomeOptions struct {
 	Workspace workspace.Fingerprint
 	Uncertain bool
 	AutoRetry bool
+	decision  *ConditionDecision
+	sequence  int64
 }
 
 func (s *Store) CommitOutcome(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata, opt OutcomeOptions) (Status, error) {
@@ -272,6 +289,33 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 			return Cancelled, context.Canceled
 		}
 	}
+	if current == Pending && !finishing && (status == Running || status == Skipped || status == AwaitingApproval) {
+		d, err := conditionDefinition(ctx, tx, k.RunID)
+		if err != nil {
+			return "", err
+		}
+		index := -1
+		for i, step := range d.Steps {
+			if step.ID == k.StepID {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			return "", ErrStale
+		}
+		if opt.decision != nil {
+			var sequence int64
+			if err := tx.QueryRowContext(ctx, `SELECT last_sequence FROM workflow_runs WHERE run_id=?`, k.RunID).Scan(&sequence); err != nil {
+				return "", err
+			}
+			if sequence != opt.sequence || validateDecision(d, index, *opt.decision, status) != nil {
+				return "", ErrStale
+			}
+		} else if len(d.Steps[index].When) != 0 && !disabled {
+			return "", ErrStale
+		}
+	}
 	switch {
 	case finishing:
 		if request == CancelRequested && reason != "cleanup failed" {
@@ -306,7 +350,7 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		s.emitEvents(emitted)
 		return Paused, nil
 	case status == Skipped:
-		if !disabled || kind == workflow.Approval {
+		if (!disabled || kind == workflow.Approval) && (opt.decision == nil || opt.decision.Outcome == ConditionRun) {
 			return "", ErrStale
 		}
 	case status == AwaitingApproval:
@@ -329,6 +373,11 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 	}
 	if err = recordEvent(ctx, tx, &emitted, k, status); err != nil {
 		return "", err
+	}
+	if opt.decision != nil {
+		if err = writeDecision(ctx, tx, k.RunID, k.StepID, *opt.decision, "", nil); err != nil {
+			return "", err
+		}
 	}
 
 	if finishing && status == Failed && reason != "cleanup failed" && reason != "timeout" && opt.AutoRetry && !opt.Uncertain && request == Running {

@@ -38,6 +38,47 @@ type ResolveOptions struct {
 	AllowPath func(stepID, path string) bool
 }
 
+// ResolveConditions uses the same verified sources as template resolution.
+func ResolveConditions(d Definition, frozen Frozen, stepID string, options ResolveOptions) (bool, []ConditionResult, error) {
+	positions := make(map[string]int, len(d.Steps))
+	for i, step := range d.Steps {
+		if _, exists := positions[step.ID]; exists {
+			return false, nil, errors.New("duplicate step identity")
+		}
+		positions[step.ID] = i
+	}
+	i, ok := positions[stepID]
+	if !ok || d.Steps[i].Disabled {
+		return false, nil, errors.New("unknown or disabled consumer step")
+	}
+	r := resolver{def: d, frozen: frozen, options: options, positions: positions, consumer: i, values: make(map[valueKey]string)}
+	defer func() {
+		if r.root != nil {
+			r.root.Close()
+		}
+	}()
+	return d.EvaluateConditions(stepID, func(expression string) (string, error) {
+		ref, err := parseReference(expression, false)
+		if err != nil {
+			return "", err
+		}
+		if ref.root == "inputs" && !d.Inputs[ref.name].Required {
+			if _, present := frozen.Inputs[ref.name]; !present {
+				return "", nil
+			}
+		}
+		value, err := r.lookup(valueKey{ref: ref})
+		if err != nil {
+			return "", err
+		}
+		var checked strings.Builder
+		if err := appendText(&checked, value, MaxInlineBytes); err != nil {
+			return "", err
+		}
+		return value, nil
+	})
+}
+
 // ResolveStep uses the stored definition and frozen data for one enabled
 // agent or command step. Inserted values are opaque UTF-8 text.
 func ResolveStep(d Definition, frozen Frozen, stepID string, options ResolveOptions) (ResolvedStep, error) {

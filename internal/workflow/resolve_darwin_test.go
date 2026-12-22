@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,36 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestResolveConditionsFrozenSources(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "rules.md"), []byte("reviewed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := Definition{Version: 1, Name: "conditions", Inputs: map[string]Input{
+		"optional": {Type: "string"}, "required": {Type: "string", Required: true},
+	}, Steps: []Step{{ID: "run", Type: Command, Executable: "echo", When: []Condition{
+		{Ref: "inputs.optional", Test: "absent"}, {Ref: "inputs.required", Test: "present"},
+		{Ref: "project.context.rules", Test: "present"},
+	}}}}
+	frozen := Frozen{Workspace: root, Inputs: NonsecretInputs{"required": "yes"}, Managed: true,
+		Context: map[string]ContextReference{"rules": {Path: "rules.md", SHA256: sha256.Sum256([]byte("reviewed"))}}}
+	ok, results, err := ResolveConditions(d, frozen, "run", ResolveOptions{})
+	if err != nil || !ok || len(results) != 3 {
+		t.Fatalf("resolution: %v %#v %v", ok, results, err)
+	}
+	delete(frozen.Inputs, "required")
+	if _, _, err := ResolveConditions(d, frozen, "run", ResolveOptions{}); err == nil {
+		t.Fatal("missing required input accepted")
+	}
+	frozen.Inputs["required"] = "yes"
+	if err := os.WriteFile(filepath.Join(root, "rules.md"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ResolveConditions(d, frozen, "run", ResolveOptions{}); err == nil || strings.Contains(err.Error(), "changed") {
+		t.Fatalf("changed context accepted or leaked: %v", err)
+	}
+}
 
 func TestResolveFrozenPromptAndArguments(t *testing.T) {
 	const inserted = " {{ inputs.other }} $(never-run) \r\nΔ "

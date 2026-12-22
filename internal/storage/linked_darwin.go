@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -108,7 +109,14 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		}
 		switch {
 		case step.Disabled && record.Status == Skipped:
+		case !step.Disabled && record.Status == Skipped && c.Conditions[step.ID].Outcome == ConditionOwnFalse:
+			if validateDecision(snap.Version.Definition, i, c.Conditions[step.ID], Skipped) != nil {
+				return ErrStale
+			}
 		case record.Status == Completed && !step.Disabled:
+			if len(step.When) != 0 && validateDecision(snap.Version.Definition, i, c.Conditions[step.ID], Running) != nil {
+				return ErrStale
+			}
 			source, ok := c.Reused[step.ID]
 			if !ok {
 				n := len(record.Attempts)
@@ -130,6 +138,15 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		}
 		if err = recordEvent(ctx, tx, &emitted, executor.AttemptKey{RunID: req.RunID, StepID: step.ID}, record.Status); err != nil {
 			return err
+		}
+		if decision, exists := c.Conditions[step.ID]; exists {
+			parent, digest, err := readDecision(ctx, tx, req.ParentID, step.ID)
+			if err != nil || !reflect.DeepEqual(parent, decision) {
+				return ErrStale
+			}
+			if err = writeDecision(ctx, tx, req.RunID, step.ID, decision, req.ParentID, digest); err != nil {
+				return err
+			}
 		}
 	}
 	if err = tx.Commit(); err != nil {
