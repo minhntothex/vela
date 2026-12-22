@@ -13,6 +13,7 @@ const safeReasons = new Set([
   'Choose an approval target outside the loop.',
   'List each final-line value only once.',
   'Reduce loops to at most 100 expanded steps.',
+  'Rename the step whose ID a loop generates, such as one ending in -r2 or -limit.',
   'Use final-line output only on an agent or command.',
   'Add allowed values to the final-line output.',
   'Use nonblank single-line values without surrounding whitespace.',

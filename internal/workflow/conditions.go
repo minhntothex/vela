@@ -99,8 +99,12 @@ type ConditionalOutputWarning struct {
 }
 
 // ConditionalOutputWarnings inspects inline text and optional frozen prompts
-// keyed by step ID. It never reads files.
+// keyed by step ID. It never reads files. An expanded definition reports its
+// source, because generated conditions would flag every later round.
 func (d Definition) ConditionalOutputWarnings(frozenPrompts map[string][]byte) []ConditionalOutputWarning {
+	if d.expanded != nil {
+		return d.expanded.source.ConditionalOutputWarnings(frozenPrompts)
+	}
 	positions := make(map[string]int, len(d.Steps))
 	for i, step := range d.Steps {
 		positions[step.ID] = i

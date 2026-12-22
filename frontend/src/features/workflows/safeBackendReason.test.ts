@@ -14,6 +14,7 @@ describe('safeBackendReason', () => {
       'List at least two final-line values for the loop verdict.',
       'List each final-line value only once.',
       'Choose an approval target outside the loop.',
+      'Rename the step whose ID a loop generates, such as one ending in -r2 or -limit.',
     ]) {
       expect(safeBackendReason(new Error(reason))).toBe(reason)
     }

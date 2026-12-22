@@ -464,7 +464,14 @@ steps:
   - id: changes
     type: command
     executable: sh
-    args: [-c, "echo Changes: && git status --short && git diff HEAD"]
+    args:
+      - -c
+      - |
+        # A copy of the index shows new files without changing yours.
+        index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index" || exit 1
+        export GIT_INDEX_FILE="$index"
+        git add -N . && echo Changes: && git status --short && git diff HEAD
+        result=$?; rm -f "$index"; exit $result
     timeout: 1m
     outputs:
       diff: { source: stdout, filename: changes.diff, required: true }
@@ -480,6 +487,7 @@ steps:
     type: agent
     agent: codex
     when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
+    timeout: 15m
     prompt: |
       Fix each Consider and Optional finding, or decline it with a reason.
       {{ steps.review.outputs.report.content }}
@@ -490,6 +498,7 @@ steps:
     executable: go
     args: [test, ./...]
     when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
+    timeout: 15m
 
 loops:
   - id: fix_rounds
@@ -519,5 +528,10 @@ func TestLoopDesignExample(t *testing.T) {
 	stable, err := Marshal(again)
 	if err != nil || string(stable) != string(source) {
 		t.Fatalf("export changed: %v", err)
+	}
+	// Plan, five rounds of four steps, the limit record and the two steps after.
+	out, err := Expand(d)
+	if err != nil || len(out.Steps) != 24 {
+		t.Fatalf("expanded: %d %v", len(out.Steps), err)
 	}
 }

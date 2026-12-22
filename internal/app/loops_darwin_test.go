@@ -82,6 +82,8 @@ func TestLoopValidationAdvice(t *testing.T) {
 		{"empty equals", comparison, "equals: ''", "Choose a required final-line verdict and a listed value on the unconditional last step."},
 		{"null not_equals", comparison, "not_equals: null", "Use a string for this field."},
 		{"empty not_equals", comparison, "not_equals: ''", "Choose a required final-line verdict and a listed value on the unconditional last step."},
+		{"step using a round ID", "steps:\n", "steps:\n  - {id: check-r2, type: command, executable: echo}\n", "Rename the step whose ID a loop generates, such as one ending in -r2 or -limit."},
+		{"step using the limit ID", "steps:\n", "steps:\n  - {id: rounds-limit, type: command, executable: echo}\n", "Rename the step whose ID a loop generates, such as one ending in -r2 or -limit."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			altered := strings.Replace(source, tc.old, tc.new, 1)

@@ -55,6 +55,7 @@ func workflowProblem(err error, editing bool) error {
 		{"approval cannot target a loop", "Choose an approval target outside the loop."},
 		{"final_line values must be unique", "List each final-line value only once."},
 		{"expanded workflow cannot", "Reduce loops to at most 100 expanded steps."},
+		{"generated loop ID", "Rename the step whose ID a loop generates, such as one ending in -r2 or -limit."},
 		{"final_line requires an agent", "Use final-line output only on an agent or command."},
 		{"final_line requires values", "Add allowed values to the final-line output."},
 		{"final_line values must", "Use nonblank single-line values without surrounding whitespace."},
