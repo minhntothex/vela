@@ -6,7 +6,7 @@ import {
   RespondPermission,
 } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { PermissionInteraction } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
-import { Status, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Status, type ApprovalSummary, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { artifactKey } from './liveState'
 import { safeBackendReason } from './ExecutionControls'
 
@@ -25,14 +25,94 @@ function defaultRerunTargetForGate(detail: RunDetail, gateStepId: string): strin
   return lastAgent?.stepId ?? search[0]?.stepId ?? ''
 }
 
+// Keyed by run and approval, so a draft, error or pending call cannot outlive its gate.
+function PendingApproval({
+  runId,
+  approval,
+  onRunChanged,
+  onInspectEvidence,
+}: {
+  runId: string
+  approval: ApprovalSummary
+  onRunChanged: () => void
+  onInspectEvidence: (stepId: string, key: string) => void
+}) {
+  const [feedback, setFeedback] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [decisionError, setDecisionError] = useState('')
+
+  async function submitApproval(decision: 'approved' | 'rejected') {
+    setSubmitting(true)
+    setDecisionError('')
+    try {
+      await DecideApproval({
+        runId,
+        stepId: approval.stepId,
+        approvalId: approval.id,
+        evidenceVersion: approval.evidenceVersion,
+        decision,
+        feedback,
+      })
+      onRunChanged()
+    } catch (err) {
+      const reason = safeBackendReason(err)
+      setDecisionError(reason ?? 'Decision was rejected because the approval gate is stale, expired, or evidence changed.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return <section className="em-decision-card" aria-label="Workflow approval">
+    <div className="em-decision-head">
+      <span className="em-kind-badge">Workflow decision</span>
+      <strong>{approval.action || `Approve ${approval.target}`}</strong>
+      <small>Step {approval.stepId} · Target {approval.target} · Evidence {approval.evidenceVersion.slice(0, 12)}</small>
+    </div>
+
+    {(approval.evidence?.length ?? 0) > 0 && <div className="em-evidence-row">
+      <small>Evidence:</small>
+      {(approval.evidence as ArtifactSummary[]).map(art => (
+        <button
+          key={artifactKey(art)}
+          type="button"
+          className="link"
+          onClick={() => onInspectEvidence(approval.stepId, artifactKey(art))}
+        >
+          Inspect {art.filename}
+        </button>
+      ))}
+    </div>}
+
+    <label className="em-feedback-field">
+      <span>Feedback (optional, non-secret)</span>
+      <textarea
+        aria-label="Approval feedback"
+        rows={2}
+        placeholder="Add review notes or requested changes"
+        value={feedback}
+        onChange={e => setFeedback(e.target.value)}
+      />
+    </label>
+
+    {decisionError && <div className="em-inline-error" role="alert">{decisionError}</div>}
+
+    <div className="em-confirm-actions">
+      <button type="button" className="action" disabled={submitting} onClick={() => void submitApproval('approved')}>
+        {submitting ? 'Submitting…' : 'Approve and continue'}
+      </button>
+      <button type="button" className="em-danger-btn" disabled={submitting} onClick={() => void submitApproval('rejected')}>
+        Reject
+      </button>
+    </div>
+  </section>
+}
+
 export function DecisionPanel({
   detail,
   onRunChanged,
   onInspectEvidence,
   onRequestRerunWithFeedback,
 }: DecisionPanelProps) {
-  const [feedback, setFeedback] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [decisionError, setDecisionError] = useState('')
 
@@ -48,7 +128,6 @@ export function DecisionPanel({
   const runningClaude = detail.steps?.some(step => step.agent === 'claude' && step.status === Status.Running)
 
   useEffect(() => {
-    setFeedback('')
     setDecisionError('')
   }, [detail.runId, pendingApproval?.id])
 
@@ -84,29 +163,6 @@ export function DecisionPanel({
     const timer = runningClaude ? window.setInterval(refresh, 1500) : undefined
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [detail.runId, runningClaude, detail.lastSequence, pendingPermCount, detail.pendingPermissions])
-
-  async function submitApproval(decision: 'approved' | 'rejected') {
-    if (!pendingApproval) return
-    setSubmitting(true)
-    setDecisionError('')
-    try {
-      await DecideApproval({
-        runId: detail.runId,
-        stepId: pendingApproval.stepId,
-        approvalId: pendingApproval.id,
-        evidenceVersion: pendingApproval.evidenceVersion,
-        decision,
-        feedback,
-      })
-      setFeedback('')
-      onRunChanged()
-    } catch (err) {
-      const reason = safeBackendReason(err)
-      setDecisionError(reason ?? 'Decision was rejected because the approval gate is stale, expired, or evidence changed.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
 
   async function handleReopenApproval() {
     if (!awaitingStep) return
@@ -162,49 +218,13 @@ export function DecisionPanel({
       </div>
     </section>}
 
-    {pendingApproval && <section className="em-decision-card" aria-label="Workflow approval">
-      <div className="em-decision-head">
-        <span className="em-kind-badge">Workflow decision</span>
-        <strong>{pendingApproval.action || `Approve ${pendingApproval.target}`}</strong>
-        <small>Step {pendingApproval.stepId} · Target {pendingApproval.target} · Evidence {pendingApproval.evidenceVersion.slice(0, 12)}</small>
-      </div>
-
-      {(pendingApproval.evidence?.length ?? 0) > 0 && <div className="em-evidence-row">
-        <small>Evidence:</small>
-        {(pendingApproval.evidence as ArtifactSummary[]).map(art => (
-          <button
-            key={artifactKey(art)}
-            type="button"
-            className="link"
-            onClick={() => onInspectEvidence(pendingApproval.stepId, artifactKey(art))}
-          >
-            Inspect {art.filename}
-          </button>
-        ))}
-      </div>}
-
-      <label className="em-feedback-field">
-        <span>Feedback (optional, non-secret)</span>
-        <textarea
-          aria-label="Approval feedback"
-          rows={2}
-          placeholder="Add review notes or requested changes"
-          value={feedback}
-          onChange={e => setFeedback(e.target.value)}
-        />
-      </label>
-
-      {decisionError && <div className="em-inline-error" role="alert">{decisionError}</div>}
-
-      <div className="em-confirm-actions">
-        <button type="button" className="action" disabled={submitting} onClick={() => void submitApproval('approved')}>
-          {submitting ? 'Submitting…' : 'Approve and continue'}
-        </button>
-        <button type="button" className="em-danger-btn" disabled={submitting} onClick={() => void submitApproval('rejected')}>
-          Reject
-        </button>
-      </div>
-    </section>}
+    {pendingApproval && <PendingApproval
+      key={`${detail.runId}:${pendingApproval.id}`}
+      runId={detail.runId}
+      approval={pendingApproval}
+      onRunChanged={onRunChanged}
+      onInspectEvidence={onInspectEvidence}
+    />}
 
     {latestRejected && <section className="em-decision-card em-decision-rejected" aria-label="Rejected approval">
       <div className="em-decision-head">
