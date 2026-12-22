@@ -6,6 +6,7 @@ import (
 
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 )
 
@@ -23,6 +24,8 @@ type StepResolver struct {
 	Accepted     map[string]AcceptedOutputs // Indexed by producer step ID.
 	Artifacts    *artifacts.Store
 	AllowPath    func(stepID, path string) bool
+	conditions   map[string]storage.ConditionDecision
+	steps        map[string]Status
 }
 
 // Resolve prepares a step from its run snapshot and accepted producer outputs.
@@ -32,9 +35,20 @@ func (r StepResolver) Resolve(d workflow.Definition, frozen workflow.Frozen, ste
 	}
 	return workflow.ResolveStep(d, frozen, stepID, workflow.ResolveOptions{
 		ContextFiles: r.ContextFiles,
-		ReadOutput:   r.readOutput,
+		ReadOutput:   r.readTextOutput,
 		AllowPath:    r.AllowPath,
 	})
+}
+
+func (r StepResolver) readTextOutput(ref workflow.OutputReference) (string, error) {
+	if !ref.Path && r.steps[ref.StepID] == Skipped && r.conditions[ref.StepID].Outcome == storage.ConditionOwnFalse {
+		return "", nil
+	}
+	return r.readOutput(ref)
+}
+
+func (r StepResolver) conditionsFor(d workflow.Definition, frozen workflow.Frozen, stepID string) (bool, []workflow.ConditionResult, error) {
+	return workflow.ResolveConditions(d, frozen, stepID, workflow.ResolveOptions{ContextFiles: r.ContextFiles, ReadOutput: r.readTextOutput})
 }
 
 func (r StepResolver) readOutput(ref workflow.OutputReference) (string, error) {

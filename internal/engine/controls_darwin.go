@@ -86,16 +86,27 @@ func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status)
 	}
 	d := snap.Version.Definition
 	step := d.Steps[c.NextStep]
-	var prepared workflow.ResolvedStep
+	// Refuse the claim when a step that will run cannot be prepared. A step its
+	// condition skips is never prepared, and an unreadable condition is left to
+	// dispatch, which fails the run.
+	var prepared *workflow.ResolvedStep
 	if !step.Disabled {
 		resolver := s.resolver(out)
-		if step.Type == workflow.Approval {
-			_, err = verifyEvidence(resolver, d, step)
-		} else {
-			prepared, err = resolver.Resolve(d, snap.Frozen, step.ID)
+		if s.reviewedContextOnly(ctx, snap) {
+			resolver.ContextFiles = nil
 		}
-		if err != nil {
-			return out, err
+		decision, err := decide(resolver, d, snap.Frozen, c.Conditions, c.NextStep)
+		if err == nil && (decision == nil || decision.Outcome == storage.ConditionRun) {
+			if step.Type == workflow.Approval {
+				_, err = verifyEvidence(resolver, d, step)
+			} else {
+				var resolved workflow.ResolvedStep
+				resolved, err = resolver.Resolve(d, snap.Frozen, step.ID)
+				prepared = &resolved
+			}
+			if err != nil {
+				return out, err
+			}
 		}
 	}
 	s.mu.Lock()
@@ -119,7 +130,7 @@ func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status)
 	if s.OnStarted != nil {
 		s.OnStarted(id)
 	}
-	return s.dispatch(ctx, snap, out, c.NextStep, &prepared)
+	return s.dispatch(ctx, snap, out, c.NextStep, prepared)
 }
 
 // register is called under mu immediately after claiming the run.
@@ -155,7 +166,7 @@ func (s *Scheduler) restore(ctx context.Context, snap storage.RunSnapshot, c sto
 			return Execution{}, errors.New("missing required input")
 		}
 	}
-	out := Execution{Run: c.Run, reused: c.Reused, Accepted: make(map[string]AcceptedOutputs)}
+	out := Execution{Run: c.Run, reused: c.Reused, conditions: c.Conditions, Accepted: make(map[string]AcceptedOutputs)}
 	for i, record := range c.Steps {
 		step := d.Steps[i]
 		if record.StepID != step.ID {
@@ -173,7 +184,13 @@ func (s *Scheduler) restore(ctx context.Context, snap storage.RunSnapshot, c sto
 			continue
 		}
 		if step.Type == workflow.Approval {
-			if step.Disabled || record.Status != Completed || len(record.Attempts) != 0 {
+			if step.Disabled || len(record.Attempts) != 0 {
+				return Execution{}, storage.ErrStale
+			}
+			if record.Status == Skipped && c.Conditions[step.ID].Outcome == storage.ConditionTargetFalse {
+				continue
+			}
+			if _, err := gateExemption(c, i); err != nil {
 				return Execution{}, storage.ErrStale
 			}
 			continue

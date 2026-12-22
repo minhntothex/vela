@@ -54,9 +54,10 @@ type Scheduler struct {
 // and is populated only when the entire gate has been verified.
 type Execution struct {
 	Run
-	Accepted map[string]AcceptedOutputs
-	Evidence []artifacts.Metadata
-	reused   map[string]executor.AttemptKey
+	Accepted   map[string]AcceptedOutputs
+	Evidence   []artifacts.Metadata
+	reused     map[string]executor.AttemptKey
+	conditions map[string]storage.ConditionDecision
 }
 
 // Run stops at the first failure or approval. An ErrCleanup requires the
@@ -92,20 +93,37 @@ func (s *Scheduler) Run(ctx context.Context, runID string) (Execution, error) {
 	return s.dispatch(ctx, snap, out, 0, nil)
 }
 
+// reviewedContextOnly reports that live context files must not be read.
+func (s *Scheduler) reviewedContextOnly(ctx context.Context, snap storage.RunSnapshot) bool {
+	return snap.Frozen.Managed || len(s.ContextFiles) > 0 && !s.Snapshots.AllowsLiveContext(ctx, snap.Version.ID)
+}
+
 func (s *Scheduler) resolver(out Execution) StepResolver {
-	return StepResolver{sources: out.reused, RunID: out.ID, Accepted: out.Accepted, Artifacts: s.Artifacts, ContextFiles: s.ContextFiles, AllowPath: s.AllowPath}
+	steps := make(map[string]Status, len(out.Steps))
+	for _, step := range out.Steps {
+		steps[step.StepID] = step.Status
+	}
+	return StepResolver{sources: out.reused, RunID: out.ID, Accepted: out.Accepted, Artifacts: s.Artifacts, ContextFiles: s.ContextFiles, AllowPath: s.AllowPath, conditions: out.conditions, steps: steps}
 }
 
 var ErrReviewRequired = errors.New("fresh approval review required")
 
 func (s *Scheduler) checkProtection(ctx context.Context, d workflow.Definition, out Execution, target string) error {
+	c, err := s.Snapshots.LoadCheckpoint(ctx, out.ID)
+	if err != nil {
+		return err
+	}
 	protected := false
 	for i, gate := range d.Steps {
 		if gate.Disabled || gate.Type != workflow.Approval || gate.Target != target {
 			continue
 		}
-		if out.Steps[i].Status != Completed {
-			return ErrReviewRequired
+		exempt, err := gateExemption(c, i)
+		if err != nil {
+			return err
+		}
+		if exempt {
+			continue
 		}
 		protected = true
 	}
@@ -121,6 +139,54 @@ func (s *Scheduler) checkProtection(ctx context.Context, d workflow.Definition, 
 	return nil
 }
 
+func gateExemption(c storage.Checkpoint, index int) (bool, error) {
+	if index < 0 || index >= len(c.Steps) {
+		return false, ErrReviewRequired
+	}
+	step := c.Steps[index]
+	if step.Status == Completed {
+		return false, nil
+	}
+	if step.Status == Skipped && c.Conditions[step.StepID].Outcome == storage.ConditionOwnFalse {
+		return true, nil
+	}
+	return false, ErrReviewRequired
+}
+
+// decide returns what to record when the step at index advances, or nil when
+// no condition applies. A saved decision is reused. A gate is skipped for its
+// target only when the target is already known to be ineligible. A target value
+// that cannot be read yet, such as a later producer's output, keeps the gate.
+func decide(r StepResolver, d workflow.Definition, frozen workflow.Frozen, saved map[string]storage.ConditionDecision, index int) (*storage.ConditionDecision, error) {
+	step := d.Steps[index]
+	if prior, ok := saved[step.ID]; ok {
+		return &prior, nil
+	}
+	if step.Type == workflow.Approval {
+		// Unreviewed live files must neither exempt a gate nor prove its target
+		// ineligible: an earlier step can write them.
+		r.ContextFiles = nil
+	}
+	var decision *storage.ConditionDecision
+	if len(step.When) != 0 {
+		match, results, err := r.conditionsFor(d, frozen, step.ID)
+		if err != nil {
+			return nil, err
+		}
+		decision = &storage.ConditionDecision{Outcome: storage.ConditionRun, Results: results}
+		if !match {
+			decision.Outcome = storage.ConditionOwnFalse
+			return decision, nil
+		}
+	}
+	if step.Type == workflow.Approval {
+		if match, results, err := r.conditionsFor(d, frozen, step.Target); err == nil && !match {
+			decision = &storage.ConditionDecision{Outcome: storage.ConditionTargetFalse, Results: results}
+		}
+	}
+	return decision, nil
+}
+
 func (s *Scheduler) scanContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	timeout := s.ScanTimeout
 	if timeout <= 0 {
@@ -131,9 +197,8 @@ func (s *Scheduler) scanContext(ctx context.Context) (context.Context, context.C
 
 func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out Execution, start int, prepared *workflow.ResolvedStep) (Execution, error) {
 	d := snap.Version.Definition
-	resolver := s.resolver(out)
-	if snap.Frozen.Managed || len(resolver.ContextFiles) > 0 && !s.Snapshots.AllowsLiveContext(ctx, snap.Version.ID) {
-		resolver.ContextFiles = nil
+	reviewedOnly := s.reviewedContextOnly(ctx, snap)
+	if reviewedOnly {
 		prepared = nil
 	}
 	for i := start; i < len(d.Steps); i++ {
@@ -148,19 +213,55 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			}
 			continue
 		}
+		checkpoint, err := s.Snapshots.LoadCheckpoint(ctx, out.ID)
+		if err != nil {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			return out.finishPending(ctx, s.Snapshots, record, errorStatus(err), err)
+		}
+		out.conditions = checkpoint.Conditions
+		resolver := s.resolver(out)
+		if reviewedOnly {
+			resolver.ContextFiles = nil
+		}
+		decision, err := decide(resolver, d, snap.Frozen, checkpoint.Conditions, i)
+		if err != nil {
+			return out.finishPending(ctx, s.Snapshots, record, Failed, err)
+		}
+		if decision != nil && decision.Outcome != storage.ConditionRun {
+			writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			err := s.Snapshots.FinishConditionalPending(writeCtx, out.ID, step.ID, Skipped, checkpoint.LastSequence, *decision)
+			cancel()
+			if err != nil {
+				return out.pendingError(record, err)
+			}
+			// Storage arbitrates a pending request before skipping, so the run
+			// is still running or this was the last step.
+			record.Status = Skipped
+			continue
+		}
 		if step.Type == workflow.Approval {
 			evidence, err := verifyEvidence(resolver, d, step)
 			if err != nil {
 				return out.finishPending(ctx, s.Snapshots, record, Failed, err)
 			}
-			if _, err := out.finishPending(ctx, s.Snapshots, record, AwaitingApproval, nil); err != nil || out.Status != AwaitingApproval {
+			if decision != nil {
+				writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				err := s.Snapshots.FinishConditionalPending(writeCtx, out.ID, step.ID, AwaitingApproval, checkpoint.LastSequence, *decision)
+				cancel()
+				if err != nil {
+					return out.pendingError(record, err)
+				}
+				record.Status, out.Status = AwaitingApproval, AwaitingApproval
+			} else if _, err := out.finishPending(ctx, s.Snapshots, record, AwaitingApproval, nil); err != nil || out.Status != AwaitingApproval {
 				return out, err
 			}
 			out.Evidence = evidence
 			return out, nil
 		}
 		var resolved workflow.ResolvedStep
-		var err error
+		err = nil
 		if i == start && prepared != nil {
 			resolved = *prepared
 		} else {
@@ -227,7 +328,11 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			step.Timeout = snap.Frozen.DefaultTimeout
 		}
 		beginCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		err = s.Snapshots.BeginAttempt(beginCtx, key)
+		if decision != nil {
+			err = s.Snapshots.BeginConditionalAttempt(beginCtx, key, checkpoint.LastSequence, *decision)
+		} else {
+			err = s.Snapshots.BeginAttempt(beginCtx, key)
+		}
 		stop()
 		if err != nil {
 			return out.pendingError(record, err)
