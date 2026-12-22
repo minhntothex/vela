@@ -45,6 +45,14 @@ checkpoint, three artifacts and zero protected attempts. The parent checks
 the exact plan bytes in the implementation prompt, test output in review
 and the four expected fixture starts. It stops before a decision.
 
+The same command also runs `TestRenderedConditions` as a second window, 640
+points wide. It imports a three-step workflow and leaves its optional input
+empty. The preview must show the skipped step, the unchecked command and the
+approval bypass, and Start stays disabled until the warning is acknowledged.
+The run must complete with no approval requested, the monitor must show the
+recorded reasons and no compared value, and the parent requires that only the
+final command started. It stops after previewing **Run again**.
+
 On macOS 14.8.1 x86_64 with Go 1.27.2 and Node 22.21.1, three consecutive
 launches reported `DOM: Vela | Desktop connected · darwin/amd64`. As a negative
 control, changing only the Go architecture field to `smoke-control` produced

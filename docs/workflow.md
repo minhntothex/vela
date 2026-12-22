@@ -84,6 +84,14 @@ An empty output is not a clean scan. Empty required output fails the step. Empty
 
 The [conditions sample](examples/conditions.yaml) takes an optional ticket. Without one, `intake` is skipped and `checklist` receives empty text. `scan` prints `clean` or `changed` and fails if Git does, and `approve_changes` asks only when the result is not `clean`. It needs a Git repository, `sh` and Claude.
 
+### Before you confirm
+
+The run preview shows what your inputs and project files already decide. A step may read **Condition met**, **May be skipped** or **Will be skipped**, followed by **Depends on** with the references and tests involved. Approval steps are listed too. An enabled step with no such line runs. A step that will be skipped and was not checked reads **Command not checked.** The compared value is not part of these lines.
+
+If an approval can be bypassed, **Warning: approval can be bypassed** names each approval and its target, as in "Approval confirm will not be asked before step check." A line that says "may not be asked" instead depends on a later result. The target can still be skipped by its own condition. **Start run** stays disabled until you select **I understand that these approvals can be bypassed**, and a new preview clears the checkbox. The native confirmation repeats the warning.
+
+Resume, retry, rerun and run again show the same warning before **Confirm**, without a checkbox. They list **Steps that may be skipped** and **Steps skipped by a condition** apart from the steps that will run. When you approve a gate, warnings about later approvals appear only in the native confirmation.
+
 ## Running the example
 
 Use a disposable Go module with a test suite, Git, and both agents available. Review commands, project instructions, and CLI permission settings before starting. Keep plan and review on the default read-only policy. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each step's policy in Run preview. Remove environment references from the project and profiles before running.

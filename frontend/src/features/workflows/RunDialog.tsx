@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
-import type { Review, RunPreview, RunResult, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { Review, RunPreview, RunResult, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import { BypassWarning, describeTests } from './ConditionNotes'
 import { safeBackendReason } from './safeBackendReason'
 import './run.css'
 
@@ -26,16 +27,43 @@ function Scope({ review }: { review: Review }) {
   </>
 }
 
-function Preview({ preview }: { preview: RunPreview }) {
+const OUTLOOKS: Record<string, string> = { run: 'Condition met', may_skip: 'May be skipped', skip: 'Will be skipped' }
+
+// The outcome can depend on any of the tests, so none is reported as failed.
+function ConditionLine({ item }: { item: StepCondition }) {
+  return <div className="condition-line">{OUTLOOKS[item.outcome] ?? item.outcome} · Depends on {describeTests(item.tests)}</div>
+}
+
+function Preview({ preview, acknowledged, onAcknowledge }:
+  { preview: RunPreview; acknowledged: boolean; onAcknowledge: (checked: boolean) => void }) {
+  const conditions = new Map((preview.conditions ?? []).map(item => [item.stepId, item]))
+  // Approval gates have conditions but no preview row.
+  const gates = (preview.conditions ?? []).filter(item => !preview.steps?.some(step => step.id === item.stepId))
   return <>
     <h3>Run preview</h3>
     <p>{preview.workspace}</p>
-    {preview.steps?.map(step => <section key={step.id}>
-      <strong>{step.id}</strong> · {step.policy} {step.profile}
-      <pre>{step.executable}</pre>
-      {step.pending?.length ? <small className="pending">Pending outputs · {step.pending.join(', ')}</small> : null}
-      <pre>{step.prompt || JSON.stringify(step.args)}</pre>
+    <BypassWarning bypasses={preview.bypasses}>
+      <label><input type="checkbox" checked={acknowledged} onChange={e => onAcknowledge(e.target.checked)} />
+        {' '}I understand that these approvals can be bypassed</label>
+    </BypassWarning>
+    {gates.map(item => <section key={item.stepId}>
+      <strong>{item.stepId}</strong> · Approval
+      <ConditionLine item={item} />
     </section>)}
+    {preview.steps?.map(step => {
+      const condition = conditions.get(step.id)
+      return <section key={step.id}>
+        <strong>{step.id}</strong> · {step.policy} {step.profile}
+        {condition && <ConditionLine item={condition} />}
+        {step.advisory && <div className="condition-line">Note: {step.advisory}</div>}
+        {/* A step that was not checked has no executable. */}
+        {!step.executable ? <p>Command not checked.</p> : <>
+          <pre>{step.executable}</pre>
+          {step.pending?.length ? <small className="pending">Pending outputs · {step.pending.join(', ')}</small> : null}
+          {(step.prompt || step.args) && <pre>{step.prompt || JSON.stringify(step.args)}</pre>}
+        </>}
+      </section>
+    })}
   </>
 }
 
@@ -53,6 +81,9 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
   const missing = Object.entries(workflow.definition.Inputs ?? {}).some(([name, input]) => input?.Required && !inputs[name].trim())
+  // Tied to the preview object, so any new preview needs a new acknowledgement.
+  const [acknowledged, setAcknowledged] = useState<RunPreview>()
+  const blocked = Boolean(preview?.bypasses?.length) && acknowledged !== preview
 
   useEffect(() => {
     mounted.current = true
@@ -99,7 +130,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
     } finally { setBusy(false) }
   }
   async function start() {
-    if (!preview || running) return
+    if (!preview || running || blocked) return
     setRunning(true)
     setError('')
     setCancelling(false)
@@ -137,7 +168,8 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
         <p>Run {result.id} {result.step && ' · Step ' + result.step}</p>
         {result.cleanupUncertain && <p>The workspace is reserved until cleanup can be verified.</p>}
       </> : running ? <p aria-live="polite">{cancelling ? 'Waiting for cleanup…' : 'Confirming and starting run…'}</p>
-        : preview ? <Preview preview={preview} /> : review ? <>
+        : preview ? <Preview preview={preview} acknowledged={acknowledged === preview}
+          onAcknowledge={checked => setAcknowledged(checked ? preview : undefined)} /> : review ? <>
           <h3>Run inputs</h3>
           <p>Use nonsecret values. Vela stores them with this run.</p>
           {missing && <p>Fill in every required run input.</p>}
@@ -156,7 +188,10 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
           setPreview(undefined)
         }}>Edit inputs</button>}
         {!result && review && (preview
-          ? <button className="action" onClick={start}>Start run</button>
+          ? <>
+            {blocked && <small id="run-blocked">Acknowledge the approval warning to start.</small>}
+            <button className="action" disabled={blocked} aria-describedby={blocked ? 'run-blocked' : undefined} onClick={start}>Start run</button>
+          </>
           : <button className="action" disabled={busy || missing} onClick={prepare}>
             {review.trusted ? 'Preview run' : 'Trust this version and preview'}
           </button>)}
