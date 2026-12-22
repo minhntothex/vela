@@ -39,7 +39,9 @@ type Request struct {
 type AskPermission func(context.Context, executor.AttemptKey, string, string) bool
 
 type Adapter struct {
-	Ask       AskPermission
+	Ask AskPermission
+	// AutoEdit lets edits run without Ask. Nil asks for every edit.
+	AutoEdit  *AutoEdit
 	Transport Transport
 	Model     string
 	Effort    string
@@ -125,7 +127,11 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	stream := turn{ctx: ctx, send: send}
 	if a.Ask != nil {
 		stream.permission = func(f frame) []byte {
-			return permissionReply(ctx, attempt, f, a.Ask)
+			return permissionReply(ctx, attempt, f, a.Ask,
+				func(rel string) bool { return a.AutoEdit.mustAsk(attempt.Workspace, rel) },
+				func(edit string) {
+					send(executor.Event{Kind: executor.Activity, Text: "Allowed without asking: " + edit})
+				})
 		}
 		req.Reply = func() []byte {
 			reply := stream.reply

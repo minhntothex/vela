@@ -50,6 +50,7 @@ const safeReasons = new Set([
   'Executable missing or not runnable. Check its path and execute permission.',
   'Check the step references and available outputs.',
   'Choose read-only or workspace-write permission.',
+  'Editing without asking needs Claude Code with workspace-write permission.',
   'Remove environment references from the agent profile. Vela cannot apply them.',
   'Profile not found. Select an existing profile or use the CLI default.',
   'More than one profile matches. Rename the conflicting profile.',

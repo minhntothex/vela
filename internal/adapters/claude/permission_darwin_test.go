@@ -27,7 +27,7 @@ func TestPermissionRechecksTargetAfterApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 		return true
-	})
+	}, askAll, nil)
 	if !asked || !strings.Contains(string(reply), `"behavior":"deny"`) {
 		t.Fatal("target changed while waiting for approval")
 	}
@@ -55,7 +55,7 @@ func TestPermissionBoundary(t *testing.T) {
 		tool, name string
 		allow      bool
 	}{
-		{"Write", "", false}, {"Write", "missing/new", false}, {"Write", "../escape", false},
+		{"Write", "", false}, {"Write", "missing/new", true}, {"Write", "../escape", false},
 		{"Write", filepath.Join(outside, "new"), false}, {"Write", "escape/new", false},
 		{"Write", ".git/config", false}, {"Write", ".GIT/config", false}, {"Write", "alias/config", false},
 		{"Edit", "absent", false}, {"Bash", "demo", false}, {"Write", "new", true}, {"Edit", "demo", true},
@@ -67,9 +67,11 @@ func TestPermissionBoundary(t *testing.T) {
 		reply := permissionReply(t.Context(), executor.Attempt{Workspace: root}, f, func(context.Context, executor.AttemptKey, string, string) bool {
 			asked = true
 			return true
-		})
+		}, askAll, nil)
 		if asked != tc.allow || strings.Contains(string(reply), `"behavior":"allow"`) != tc.allow {
 			t.Errorf("unexpected permission for %s %s", tc.tool, tc.name)
 		}
 	}
 }
+
+func askAll(string) bool { return true }

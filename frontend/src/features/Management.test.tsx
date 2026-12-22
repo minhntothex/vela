@@ -134,6 +134,32 @@ test('switching agents resets model and effort and offers max only for Claude', 
   expect(profiles[0]).toMatchObject({ agent: 'claude', model: 'sonnet', effort: 'max', permission: 'workspace-write' })
 })
 
+test('editing without asking is offered only for Claude with workspace write and cleared by a change', async () => {
+  await start('Agents')
+  await click('Add profile')
+  change('Profile name', 'Writer')
+  const option = () => screen.queryByLabelText('Edit without asking') as HTMLInputElement | null
+  change('Permission', 'workspace-write')
+  expect(option()).toBeNull()
+  change('Agent', 'claude')
+  expect(option()!.checked).toBe(false)
+  screen.getByText(/Later command steps run the edited code with your account's access\./)
+  fireEvent.click(option()!)
+  change('Permission', 'read-only')
+  expect(option()).toBeNull()
+  change('Permission', 'workspace-write')
+  expect(option()!.checked).toBe(false)
+  fireEvent.click(option()!)
+  change('Agent', 'codex')
+  expect(option()).toBeNull()
+  change('Agent', 'claude')
+  expect(option()!.checked).toBe(false)
+  fireEvent.click(option()!)
+  await click('Save profile')
+  await screen.findByText('Writer')
+  expect(profiles[0]).toMatchObject({ agent: 'claude', permission: 'workspace-write', editWithoutAsking: true })
+})
+
 test('one Check CLI updates matching profiles and a failed recheck clears only that group', async () => {
   const base = { agent: 'codex', executable: '', model: '', effort: '', permission: 'read-only', environmentRefs: [] }
   profiles = [

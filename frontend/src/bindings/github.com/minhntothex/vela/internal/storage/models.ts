@@ -100,6 +100,12 @@ export interface Profile {
     "model": string;
     "effort": string;
     "permission": string;
+
+    /**
+     * EditWithoutAsking lets Claude change files without a question. An absent
+     * field is off.
+     */
+    "editWithoutAsking"?: boolean;
     "environmentRefs": string[] | null;
 }
 

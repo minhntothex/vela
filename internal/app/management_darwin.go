@@ -210,6 +210,8 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 		return storage.Profile{}, errors.New("Choose Claude Code or Codex.")
 	case !slices.Contains([]string{"", "read-only", "workspace-write"}, p.Permission):
 		return storage.Profile{}, errPermission
+	case p.EditWithoutAsking && (p.Agent != "claude" || p.Permission != "workspace-write"):
+		return storage.Profile{}, errAutoEdit
 	case p.Executable != "" && (!filepath.IsAbs(p.Executable) || strings.ContainsAny(p.Executable, "\r\n")):
 		return storage.Profile{}, errors.New("Enter an absolute executable path or leave it blank to search PATH.")
 	}
