@@ -1,6 +1,6 @@
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import type { RunEvent } from '../../bindings/github.com/minhntothex/vela/internal/events/models'
-import { Status, type ArtifactSummary, type AttemptDetail, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { ConditionOutcome, Status, type ArtifactSummary, type AttemptDetail, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { duration } from './fixtures'
 
 export interface LogChunk {
@@ -100,6 +100,27 @@ export function statusClass(status: string): string {
       return 'Awaiting'
     default:
       return 'Pending'
+  }
+}
+
+// Why a step was skipped, from the verified condition record. Only references
+// and tests are named; compared values are never shown.
+export function skipReason(step: StepDetail): { label: string; explanation: string } | null {
+  const decision = step.conditionDecision
+  if (step.status !== Status.Skipped || !decision) return null
+  switch (decision.outcome) {
+    case ConditionOutcome.ConditionOwnFalse: {
+      const failed = decision.results?.find(result => !result.match)
+      const check = failed ? ` Failed check: ${failed.ref} (test: ${failed.test}).` : ''
+      const exposed = step.kind === 'approval' ? ` Its target step ${step.target} could run without this approval.` : ''
+      return { label: 'Condition not met', explanation: `Its condition was not met.${check}${exposed}` }
+    }
+    case ConditionOutcome.ConditionTargetFalse:
+      return { label: 'Target will not run', explanation: `Its target step ${step.target} will not run.` }
+    case ConditionOutcome.ConditionRun:
+      return { label: 'Skipped manually', explanation: 'Its condition was met, and the step was then skipped manually.' }
+    default:
+      return null
   }
 }
 

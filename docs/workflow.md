@@ -35,6 +35,55 @@ Resolve templates once. Inserted text is data and cannot introduce another templ
 
 An output declares a source and an artifact filename. `final_response` captures the agent's final answer, `stdout` captures a command stream, and `file` copies an explicitly declared workspace file after validating its location and freshness. Filenames are relative to the attempt's artifact directory. Validate required content before publishing it.
 
+## Conditions
+
+Any step may have a `when` list. The step runs only when every entry holds, and is skipped otherwise. This is skipping, not branching: a workflow still runs top to bottom. `disabled: true` is a static skip and `when` is a dynamic one. A run whose steps are all completed or skipped finishes as completed. See the [conditions sample](examples/conditions.yaml).
+
+```yaml
+when:
+  - ref: inputs.ticket
+    test: present
+```
+
+Each entry names a reference and one test. Entries are combined with AND, checked in order, and checking stops at the first false one. A `when` list cannot be empty. There are no expressions, no `or` and no nesting. A step that needs `or` is two steps, or a command that prints one answer.
+
+| Test | Holds when the referenced text | `value` |
+|---|---|---|
+| `present` | is not empty after trimming | Not allowed |
+| `absent` | is empty after trimming | Not allowed |
+| `equals` | is exactly `value` | Required |
+| `not_equals` | is not exactly `value` | Required |
+| `contains` | contains `value` | Required |
+
+The last three compare text as it is, so case, spaces and a trailing newline count.
+
+Write a reference without braces. It may name:
+
+- A declared input, such as `inputs.ticket`. A missing optional input is empty text. A missing required input still fails.
+- A project context file, such as `project.context.conventions`. Only its content is compared.
+- Text from an earlier enabled step's output, such as `steps.scan.outputs.changes.content`. A `path` or `file` reference cannot be a condition.
+
+A condition that cannot be read fails the run. The recorded decision holds only the reference, test and outcome, not the compared text. Run inputs, outputs and the workflow's own `value` are stored as usual. The monitor shows why a step was skipped.
+
+### Skipped outputs
+
+A step skipped by `when` has no outputs. Later references to the text content of its declared outputs resolve to empty text, and **Validate** shows a warning that does not block saving. Write the consumer so it makes sense with nothing there.
+
+This applies only to a producer skipped by its condition. Evidence, paths, missing artifacts and failed producers keep their usual checks, and a disabled or manually skipped producer does not count as skipped by its condition.
+
+An empty output is not a clean scan. Empty required output fails the step. Empty optional stdout creates no artifact, so a consumer cannot treat it as a verified clean result. Have a scan print a definite word, such as `clean` or `changed`, mark that output required, and keep the approval with `test: not_equals` and `value: "clean"`. Any other nonempty output then keeps the approval.
+
+### Conditions and approvals
+
+- An approval must target a later enabled agent or command. A target may have no approvals, one or several.
+- An approval's own condition may use inputs, project context and earlier command outputs. It cannot reference agent output directly. A reviewed command may still consume agent data, so inspect its inputs before trusting it to control an approval.
+- Only a verified false result of an approval's own condition exempts that approval for a target that runs. Each remaining approval needs a fresh decision. **If every approval is exempt, the target can run without human approval.**
+- An approval is also skipped when its target is provably not going to run. If that depends on a future output, the approval stays. The target's condition is checked again before it starts.
+- Linked reruns keep their usual boundaries. A rerun rewinds adjacent approvals and cannot cross earlier ones, including exempt ones. Manual and automatic retry stay unavailable for protected targets.
+- A linked rerun from a step re-evaluates conditions from that step onward against the saved outputs of earlier steps. Earlier steps keep their recorded decisions.
+
+The [conditions sample](examples/conditions.yaml) takes an optional ticket. Without one, `intake` is skipped and `checklist` receives empty text. `scan` prints `clean` or `changed` and fails if Git does, and `approve_changes` asks only when the result is not `clean`. It needs a Git repository, `sh` and Claude.
+
 ## Running the example
 
 Use a disposable Go module with a test suite, Git, and both agents available. Review commands, project instructions, and CLI permission settings before starting. Keep plan and review on the default read-only policy. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each step's policy in Run preview. Remove environment references from the project and profiles before running.

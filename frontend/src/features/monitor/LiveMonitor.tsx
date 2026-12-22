@@ -28,6 +28,7 @@ import {
   saveSelection,
   statusClass,
   statusLabel,
+  skipReason,
   stepArtifacts,
   unwrapBatch,
   type ExecutionBatch,
@@ -50,7 +51,8 @@ function stepMetaText(step: StepDetail, nowMs: number): string {
   const attempts = step.attempts ?? []
   if (!attempts.length) {
     if (step.reusedFrom) return `Reused from ${step.reusedFrom.runId}`
-    return step.status === Status.AwaitingApproval ? 'Waiting for decision' : 'Not started'
+    if (step.status === Status.AwaitingApproval) return 'Waiting for decision'
+    return skipReason(step)?.label ?? 'Not started'
   }
   const latest = attempts[attempts.length - 1]
   const elapsed = formatElapsed(latest.startedAt, latest.finishedAt, nowMs)
@@ -373,7 +375,8 @@ export function LiveMonitor({
         }
       } catch {
         if (cancelled) return
-        setLoadError('Unable to load execution snapshot.')
+        // The service reports every storage failure alike, including an unverifiable condition record.
+        setLoadError('Unable to load execution snapshot. The run record may be unavailable or could not be verified.')
         setLoading(false)
       }
     })()
@@ -587,6 +590,7 @@ export function LiveMonitor({
   const progress = liveRunProgress(detail)
   const activeState = activeAttempt?.status ?? activeStep?.status ?? detail.status
   const currentArtifacts = stepArtifacts(detail, activeStep, activeAttempt)
+  const skip = activeStep ? skipReason(activeStep) : null
   const finishedAt = detail.status === Status.Running ? undefined : detail.updatedAt
 
   return <section className="em" aria-label={`Run ${detail.runId}`}>
@@ -732,6 +736,11 @@ export function LiveMonitor({
           Outcome uncertainty was flagged for this attempt. Review persisted state before repeating external actions.
         </div>}
 
+        {skip && <div className="em-inline-note" role="status">
+          <strong>Step skipped</strong>
+          <span>{skip.explanation}</span>
+        </div>}
+
         <div className="em-tabs" role="tablist" aria-label="Inspector views">
           <button type="button" role="tab" aria-selected={activeTab === 'logs'}
             onClick={() => updateSelection({ tab: 'logs' })}>
@@ -766,10 +775,12 @@ export function LiveMonitor({
             prependedVersion={prependState.version}
           />
           : <div className="em-empty" role="status">
-            <strong>{activeStep.status === Status.AwaitingApproval ? 'Awaiting manual approval' : 'Step has not started'}</strong>
+            <strong>{activeStep.status === Status.AwaitingApproval ? 'Awaiting manual approval' : skip ? 'Step did not run' : 'Step has not started'}</strong>
             <p>
               {activeStep.status === Status.AwaitingApproval
                 ? 'Inspect the completed outputs and evidence before approving this step.'
+                : skip
+                ? 'There are no logs or attempts for this step.'
                 : progress.failedIndex >= 0 && progress.failedIndex < activeStepIndex
                   ? `Blocked because step ${progress.failedIndex + 1} (${steps[progress.failedIndex].stepId}) failed.`
                   : 'Logs and attempt details will appear once execution reaches this step.'}

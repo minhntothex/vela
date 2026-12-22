@@ -2,6 +2,8 @@ package workflow_test
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -212,5 +214,86 @@ func TestRejectInvalidWorkflow(t *testing.T) {
 				t.Fatalf("got %v, want error containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestConditionsSample(t *testing.T) {
+	data, err := os.ReadFile("../../docs/examples/conditions.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, err := workflow.Parse(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Inputs["ticket"] != (workflow.Input{Type: "string"}) || len(def.Steps) != 5 {
+		t.Fatalf("unexpected sample inputs or steps: %+v", def)
+	}
+	warnings := def.ConditionalOutputWarnings(nil)
+	if !slices.Equal(warnings, []workflow.ConditionalOutputWarning{{Consumer: "checklist", Producer: "intake", Output: "brief"}}) {
+		t.Fatalf("warnings: %+v", warnings)
+	}
+	for _, tc := range []struct {
+		step, ref, value string
+		run              bool
+	}{
+		{"intake", "inputs.ticket", "", false},
+		{"intake", "inputs.ticket", "  ", false},
+		{"intake", "inputs.ticket", "ABC-1", true},
+		{"approve_changes", "steps.scan.outputs.changes.content", "clean", false},
+		{"approve_changes", "steps.scan.outputs.changes.content", "changed", true},
+		{"approve_changes", "steps.scan.outputs.changes.content", "clean\n", true},
+	} {
+		run, _, err := def.EvaluateConditions(tc.step, func(ref string) (string, error) {
+			if ref != tc.ref {
+				t.Fatalf("%s reads %s", tc.step, ref)
+			}
+			return tc.value, nil
+		})
+		if err != nil || run != tc.run {
+			t.Fatalf("%s with %q: run=%v err=%v", tc.step, tc.value, run, err)
+		}
+	}
+}
+
+// The sample's approval depends on the scan printing exactly clean or changed,
+// and on failing rather than printing clean when Git fails.
+func TestConditionsSampleScan(t *testing.T) {
+	for _, name := range []string{"sh", "git"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skip(name + " is unavailable")
+		}
+	}
+	data, err := os.ReadFile("../../docs/examples/conditions.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, err := workflow.Parse(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := def.Steps[2]
+	dir := t.TempDir()
+	run := func(executable string, args ...string) (string, error) {
+		cmd := exec.Command(executable, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	if out, err := run(scan.Executable, scan.Args...); err == nil || out != "" {
+		t.Fatalf("outside a repository: %q, %v", out, err)
+	}
+	if _, err := run("git", "init", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(scan.Executable, scan.Args...); err != nil || out != "clean" {
+		t.Fatalf("clean repository: %q, %v", out, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(scan.Executable, scan.Args...); err != nil || out != "changed" {
+		t.Fatalf("changed repository: %q, %v", out, err)
 	}
 }
