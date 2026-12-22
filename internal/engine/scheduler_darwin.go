@@ -500,7 +500,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 	var result executor.Result
 	var diagnostic redact.ProviderError
 	known := true
-	var input artifacts.Input
+	input := artifacts.Input{StepType: step.Type}
 	switch step.Type {
 	case workflow.Agent:
 		if s.Adapter == nil {

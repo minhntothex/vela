@@ -37,17 +37,19 @@ type Text struct {
 type Input struct {
 	FinalResponse Text
 	Stdout        Text
+	StepType      workflow.StepType
 }
 
 // OutputError identifies a deterministic output validation failure.
 type OutputError string
 
 const (
-	OutputMissing   OutputError = "missing output"
-	OutputEmpty     OutputError = "empty output"
-	OutputTruncated OutputError = "truncated output"
-	OutputTooLarge  OutputError = "output too large"
-	OutputUnchanged OutputError = "unchanged output"
+	OutputMissing        OutputError = "missing output"
+	OutputEmpty          OutputError = "empty output"
+	OutputTruncated      OutputError = "truncated output"
+	OutputTooLarge       OutputError = "output too large"
+	OutputUnchanged      OutputError = "unchanged output"
+	OutputInvalidVerdict OutputError = "invalid verdict"
 )
 
 func (e OutputError) Error() string { return string(e) }
@@ -57,7 +59,7 @@ func OutputFailure(err error) (string, bool) {
 	e, ok := err.(OutputError)
 	if ok {
 		switch e {
-		case OutputMissing, OutputEmpty, OutputTruncated, OutputTooLarge, OutputUnchanged:
+		case OutputMissing, OutputEmpty, OutputTruncated, OutputTooLarge, OutputUnchanged, OutputInvalidVerdict:
 			return e.Error(), true
 		}
 	}
@@ -113,6 +115,8 @@ func (s *Store) Begin(attempt executor.Attempt, outputs map[string]workflow.Outp
 		baseline: make(map[string][sha256.Size]byte),
 	}
 	for name, out := range c.outputs {
+		out.Values = slices.Clone(out.Values)
+		c.outputs[name] = out
 		if out.Source != workflow.File {
 			continue
 		}
@@ -239,12 +243,25 @@ func (c *Capture) content(name string, out workflow.Output, input Input) ([]byte
 			return nil, OutputUnchanged
 		}
 	} else {
-		text := input.Stdout
-		if out.Source == workflow.FinalResponse {
+		var text Text
+		switch {
+		case out.Source == workflow.FinalResponse, out.Source == workflow.FinalLine && input.StepType == workflow.Agent:
 			text = input.FinalResponse
+		case out.Source == workflow.Stdout, out.Source == workflow.FinalLine && input.StepType == workflow.Command:
+			text = input.Stdout
+		default:
+			return nil, errors.New("artifact source does not match the step")
 		}
 		if text.Truncated {
 			return nil, OutputTruncated
+		}
+		if out.Source == workflow.FinalLine {
+			// Trimmed first, the text ends with its last nonblank line.
+			rest := strings.TrimSpace(text.Value)
+			text.Value = strings.TrimSpace(rest[strings.LastIndexByte(rest, '\n')+1:])
+			if text.Value != "" && !slices.Contains(out.Values, text.Value) {
+				return nil, OutputInvalidVerdict
+			}
 		}
 		if int64(len(text.Value)) > c.store.limit {
 			return nil, OutputTooLarge
@@ -332,7 +349,7 @@ func validateOutputs(outputs map[string]workflow.Output) error {
 		}
 		seen[out.Filename] = true
 		switch out.Source {
-		case workflow.FinalResponse, workflow.Stdout:
+		case workflow.FinalResponse, workflow.Stdout, workflow.FinalLine:
 			if out.Path != "" {
 				return errors.New("only file outputs may specify a workspace path")
 			}
