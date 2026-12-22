@@ -41,7 +41,7 @@ func (d Definition) ConditionReferences(index int, contextFiles map[string]strin
 	}
 	add := func(expression string) {
 		ref, err := parseReference(expression, false)
-		if err != nil || ref.root == "steps" && d.validateProducer(ref, index, positions) != nil {
+		if err != nil || (ref.root == "steps" || ref.root == "previous") && d.validateProducer(ref, index, positions) != nil {
 			return
 		}
 		refs = append(refs, expression)
@@ -59,6 +59,16 @@ func (d Definition) ConditionReferences(index int, contextFiles map[string]strin
 		for _, name := range slices.Sorted(maps.Keys(step.Outputs)) {
 			// Desktop preview and execution supply no AllowPath policy.
 			add("steps." + step.ID + ".outputs." + name + ".content")
+		}
+	}
+	if d.Steps[index].Type != Approval {
+		for _, step := range d.Steps {
+			if step.Type != Agent && step.Type != Command {
+				continue
+			}
+			for _, name := range slices.Sorted(maps.Keys(step.Outputs)) {
+				add("previous." + step.ID + ".outputs." + name + ".content")
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(contextFiles)) {

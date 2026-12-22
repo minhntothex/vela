@@ -104,7 +104,7 @@ const safeReasons = new Set([
   'Use final_response only on an agent.',
   'Use stdout only on a command.',
   'Set a workspace-relative path for the file output.',
-  'Choose stdout, final_response or file as the output source.',
+  'Choose stdout, final_response, final_line or file as the output source.',
   'Remove the path from non-file outputs.',
   'Check the template reference syntax.',
   'Close the template reference with }}.',

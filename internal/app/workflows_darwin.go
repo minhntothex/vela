@@ -92,7 +92,7 @@ func workflowProblem(err error, editing bool) error {
 		{"requires an agent", "Use final_response only on an agent."},
 		{"requires a command", "Use stdout only on a command."},
 		{"relative workspace path", "Set a workspace-relative path for the file output."},
-		{"unknown source", "Choose stdout, final_response or file as the output source."},
+		{"unknown source", "Choose stdout, final_response, final_line or file as the output source."},
 		{"specify path only", "Remove the path from non-file outputs."},
 		{"malformed reference", "Check the template reference syntax."},
 		{"unclosed template", "Close the template reference with }}."},

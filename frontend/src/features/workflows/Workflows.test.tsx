@@ -52,11 +52,114 @@ async function editor() {
   await screen.findByLabelText('Prompt')
 }
 
+const group = (n: number) => within(screen.getByRole('group', { name: 'Loop ' + n }))
+const choice = (n: number, name: string) => group(n).getByLabelText(name) as HTMLSelectElement
+const set = (n: number, name: string, value: string) => fireEvent.change(choice(n, name), { target: { value } })
+
+test.each([
+  ['renaming', () => fill('Step ID', 'renamed'), 'Step “plan” is not available. Choose another step.'],
+  ['disabling', () => click('Disable'), 'Step “plan” is disabled. Enable it or choose another step.'],
+  ['deleting', () => click('Delete step'), 'Step “plan” is not available. Choose another step.'],
+  ['moving', () => click('↓'), 'The first step comes after the last step. Choose steps in workflow order.'],
+])('%s a loop boundary step keeps the loop and names the problem', async (_name, change, problem) => {
+  const Loops = [{ ID: 'rounds', First: 'plan', Last: 'build', Until: { Output: 'verdict', NotEquals: 'CHANGES' }, MaxRounds: 3 }]
+  // No template reference, so only the loop can be wrong and Validate stays enabled.
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Loops, Steps: [{ ...plan, Timeout: 60e9 }, { ...build, Args: null, Timeout: 60e9 }] } })
+  await editor()
+  expect(screen.queryByText(/Repeat steps needs fixing/)).toBeNull()
+  change()
+  expect(group(1).getByText(problem)).toBeTruthy()
+  expect(screen.getByText(/Repeat steps needs fixing/)).toBeTruthy()
+  expect(choice(1, 'First step').value).toBe('plan')
+  expect(choice(1, 'Last step').value).toBe('build')
+  api.ValidateWorkflow.mockRejectedValue(new Error('Choose existing loop endpoints in workflow order.'))
+  click('Validate')
+  expect((await screen.findByText('Choose existing loop endpoints in workflow order.')).getAttribute('role')).toBe('alert')
+  expect(api.SaveWorkflow).not.toHaveBeenCalled()
+  expect(choice(1, 'First step').value).toBe('plan')
+})
+
+test('two loops survive the form, the YAML tab and the form again', async () => {
+  const Steps = ['a', 'b'].map(ID => ({ ...build, ID, Args: null, Timeout: 60e9 }))
+  let stored: Workflow = { ...saved, definition: { ...saved.definition, Steps } }
+  api.GetWorkflow.mockImplementation(async () => stored)
+  api.SaveWorkflow.mockImplementation(async (w: Workflow) => stored = { ...w, versionId: 'v2' })
+  // JSON stands in for YAML; the Go tests cover the format itself.
+  api.ExportWorkflow.mockImplementation(async () => JSON.stringify(stored.definition))
+  api.SaveWorkflowYAML.mockImplementation(async (id: string, _version: string, source: string) =>
+    stored = { id, versionId: 'v3', definition: JSON.parse(source) })
+  await library()
+  click('Release')
+  await screen.findByLabelText('Step ID')
+  for (const [n, id] of [[1, 'a'], [2, 'b']] as const) {
+    click('+ Add loop')
+    set(n, 'First step', id)
+    set(n, 'Last step', id)
+    fireEvent.click(group(n).getByText('Add verdict output'))
+  }
+  set(2, 'Stop rule', 'stop')
+  set(2, 'Verdict value', 'PASS')
+  click('YAML')
+  expect(await screen.findByText('Save form changes before opening YAML.')).toBeTruthy()
+
+  api.ValidateWorkflow.mockRejectedValueOnce(new Error('Set a positive timeout for every loop step.'))
+  click('Save')
+  expect(await screen.findByText('Set a positive timeout for every loop step.')).toBeTruthy()
+  expect(api.SaveWorkflow).not.toHaveBeenCalled()
+
+  click('Save')
+  await screen.findByText('Saved locally')
+  const loops = [
+    { ID: 'loop', First: 'a', Last: 'a', Until: { Output: 'verdict', NotEquals: 'CHANGES' }, MaxRounds: 5 },
+    { ID: 'loop_2', First: 'b', Last: 'b', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 5 },
+  ]
+  expect(stored.definition.Loops).toEqual(loops)
+  click('YAML')
+  const source = await screen.findByLabelText('Workflow YAML') as HTMLTextAreaElement
+  fireEvent.change(source, { target: { value: source.value.replace('"Release"', '"Edited"') } })
+  click('Save')
+  await screen.findByText('Saved locally · Review before use')
+  expect(stored.definition.Loops).toEqual(loops)
+  expect(choice(1, 'Stop rule').value).toBe('repeat')
+  expect(choice(1, 'Verdict value').value).toBe('CHANGES')
+  expect(choice(2, 'Stop rule').value).toBe('stop')
+  expect(choice(2, 'Verdict value').value).toBe('PASS')
+  expect(stored.definition.Steps![1].Outputs!.verdict!.Values).toEqual(['CHANGES', 'MINOR', 'PASS'])
+})
+
+test('a changed loop or required output reloads the condition choices', async () => {
+  await editor()
+  await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(1))
+  click('+ Add loop')
+  await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(2))
+  expect(api.ConditionReferences.mock.lastCall?.[0].Loops).toHaveLength(1)
+  click('Outputs (1)')
+  fireEvent.click(screen.getByLabelText('Required'))
+  await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(3))
+})
+
+test('keeps edited output values in the draft during navigation', async () => {
+  await editor()
+  click('Outputs (1)')
+  fill('Source', OutputSource.FinalLine)
+  expect(screen.getByText('The last line of the output must be exactly one of the allowed values.')).toBeTruthy()
+  click('+ Add allowed value')
+  expect(document.activeElement).toBe(screen.getByLabelText('Allowed value 1'))
+  click('+ Add allowed value')
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Allowed value 2' }))
+  expect(document.activeElement).toBe(screen.getByText('+ Add allowed value'))
+  fill('Allowed value 1', '  draft  ')
+  fill('Selected step', '1')
+  fill('Selected step', '0')
+  click('Outputs (1)')
+  expect((screen.getByLabelText('Allowed value 1') as HTMLTextAreaElement).value).toBe('  draft  ')
+})
+
 test.each([{ Equals: 'PASS' }, { NotEquals: 'CHANGES' }])('form edits preserve loops and final-line values with %o', async rule => {
   const loops = [{ ID: 'rounds', First: 'review', Last: 'review', Until: { Output: 'verdict', ...rule }, MaxRounds: 2 }]
   const verdict = { Source: OutputSource.FinalLine, Filename: 'verdict.txt', Path: '', Required: true, Values: ['PASS', 'CHANGES'] }
   api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Loops: loops,
-    Steps: [plan, gate, build, { ...build, ID: 'review', Outputs: { verdict } }] } })
+    Steps: [plan, gate, build, { ...build, ID: 'review', Outputs: { verdict }, Timeout: 60e9 }] } })
   await editor()
   fill('Selected step', '3')
   click('Outputs (1)')
