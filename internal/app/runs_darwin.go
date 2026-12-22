@@ -330,7 +330,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	}
 	shown := t.plan.preview
 	if len(survivors) > 0 {
-		shown.Warning = survivorWarning
+		addWarning(&shown, survivorWarning)
 	}
 	confirmCtx := WithConfirmAction(preCtx, ConfirmAction{Kind: "start"})
 	if r.confirm == nil || !r.confirm(confirmCtx, t.plan.review, shown, true) {

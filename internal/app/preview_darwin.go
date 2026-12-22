@@ -12,6 +12,7 @@ import (
 	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
+	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/process"
 	"github.com/minhntothex/vela/internal/storage"
@@ -36,13 +37,16 @@ type StepPreview struct {
 	Prompt     string   `json:"prompt"`
 	Args       []string `json:"args"`
 	Pending    []string `json:"pending"`
+	Advisory   string   `json:"advisory,omitempty"`
 }
 
 type RunPreview struct {
-	Token     string        `json:"token"`
-	Workspace string        `json:"workspace"`
-	Steps     []StepPreview `json:"steps"`
-	Warning   string        `json:"-"` // shown only in the native confirmation
+	Token      string           `json:"token"`
+	Workspace  string           `json:"workspace"`
+	Steps      []StepPreview    `json:"steps"`
+	Conditions []StepCondition  `json:"conditions,omitempty"`
+	Bypasses   []ApprovalBypass `json:"bypasses,omitempty"`
+	Warning    string           `json:"-"` // shown only in the native confirmation
 }
 
 var (
@@ -160,7 +164,55 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	return row, nil
 }
 
+// resolveRow resolves a step with placeholders for outputs that do not exist
+// yet. Content of a producer that empty reports is blank, as it is at run time.
+func resolveRow(d workflow.Definition, frozen workflow.Frozen, stepID string, empty func(producer string) bool) (workflow.ResolvedStep, []string, error) {
+	var pending []string
+	resolved, err := workflow.ResolveStep(d, frozen, stepID, workflow.ResolveOptions{
+		ReadOutput: func(ref workflow.OutputReference) (string, error) {
+			if !ref.Path && empty(ref.StepID) {
+				return "", nil
+			}
+			name := ref.StepID + "." + ref.Name
+			pending = append(pending, name)
+			return "[Pending output " + name + "]", nil
+		},
+	})
+	return resolved, pending, err
+}
+
+func blankPrompt(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "prompt is blank")
+}
+
+// resolveProblem explains a resolution error. missing reports an unresolved
+// reference, which a certainly skipped step may keep.
+func resolveProblem(err error) (problem error, missing bool) {
+	switch {
+	case strings.Contains(err.Error(), "missing template input"):
+		return errors.New("Supply a value for the input used in the template."), true
+	case strings.Contains(err.Error(), "artifact path access"):
+		return errors.New("This step cannot read artifact paths. Reference the output content instead."), true
+	case strings.Contains(err.Error(), "project context has changed"):
+		return errors.New("A context file changed. Review the workflow again."), false
+	case strings.Contains(err.Error(), "project context"):
+		return errors.New("Check that each referenced context file is configured and readable."), true
+	case strings.Contains(err.Error(), "byte limit"):
+		return errors.New("Resolved text exceeds 1 MiB. Shorten inputs or use an output path."), false
+	case strings.Contains(err.Error(), "shell options"):
+		return errors.New("Keep shell options and scripts static. Pass inputs as separate arguments."), false
+	case blankPrompt(err):
+		return errors.New("The resolved prompt is blank. Add text or fill in its inputs."), true
+	}
+	return errPreview, false
+}
+
 func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
+	return r.planFrom(ctx, req, earlier{})
+}
+
+// planFrom previews a run that continues from what prior has already decided.
+func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*launchPlan, error) {
 	m := r.m
 	active, err := m.ActiveProject(ctx)
 	if err != nil {
@@ -226,41 +278,50 @@ func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 	l.ask = r.askClaude
 	l.preview.Workspace = v.frozen.Workspace
 	d := v.review.Workflow.Definition
+	f := forecast(d, v.frozen, prior)
+	l.preview.Conditions, l.preview.Bypasses = f.conditions, f.bypasses
+	l.preview.Warning = bypassNotice(f.bypasses)
+	outlooks := make(map[string]engine.Outlook, len(d.Steps))
+	for i, s := range d.Steps {
+		outlooks[s.ID] = f.outlooks[i]
+	}
+	certainlyEmpty := func(id string) bool { return outlooks[id] == engine.WillSkip }
+	possiblyEmpty := func(id string) bool { return outlooks[id] != engine.WillRun }
 	for _, s := range d.Steps {
 		if s.Disabled || s.Type == workflow.Approval {
 			continue
 		}
-		row, err := l.configure(s, profiles)
-		if err != nil {
-			return nil, err
-		}
-		resolved, err := workflow.ResolveStep(d, v.frozen, s.ID, workflow.ResolveOptions{
-			ReadOutput: func(ref workflow.OutputReference) (string, error) {
-				name := ref.StepID + "." + ref.Name
-				row.Pending = append(row.Pending, name)
-				return "[Pending output " + name + "]", nil
-			},
-		})
-		if err != nil {
-			switch {
-			case strings.Contains(err.Error(), "missing template input"):
-				return nil, errors.New("Supply a value for the input used in the template.")
-			case strings.Contains(err.Error(), "artifact path access"):
-				return nil, errors.New("This step cannot read artifact paths. Reference the output content instead.")
-			case strings.Contains(err.Error(), "project context has changed"):
-				return nil, errors.New("A context file changed. Review the workflow again.")
-			case strings.Contains(err.Error(), "project context"):
-				return nil, errors.New("Check that each referenced context file is configured and readable.")
-			case strings.Contains(err.Error(), "byte limit"):
-				return nil, errors.New("Resolved text exceeds 1 MiB. Shorten inputs or use an output path.")
-			case strings.Contains(err.Error(), "shell options"):
-				return nil, errors.New("Keep shell options and scripts static. Pass inputs as separate arguments.")
-			case strings.Contains(err.Error(), "prompt is blank"):
-				return nil, errors.New("The resolved prompt is blank. Add text or fill in its inputs.")
+		skipped := certainlyEmpty(s.ID)
+		row, problem := l.configure(s, profiles)
+		tolerated := problem != nil
+		if problem == nil {
+			resolved, pending, err := resolveRow(d, v.frozen, s.ID, certainlyEmpty)
+			if s.Type == workflow.Agent && !skipped {
+				if blankPrompt(err) {
+					// Blank only because a producer is skipped: the step stays
+					// reviewed, and fails if it runs.
+					if _, _, e := resolveRow(d, v.frozen, s.ID, func(string) bool { return false }); e == nil {
+						resolved, err, row.Advisory = workflow.ResolvedStep{}, nil, advisoryEmptyPrompt
+					}
+				} else if err == nil {
+					if _, _, e := resolveRow(d, v.frozen, s.ID, possiblyEmpty); blankPrompt(e) {
+						row.Advisory = advisoryEmptyPrompt
+					}
+				}
 			}
-			return nil, errPreview
+			if err != nil {
+				problem, tolerated = resolveProblem(err)
+			}
+			row.Prompt, row.Args, row.Pending = resolved.Prompt, resolved.Args, pending
 		}
-		row.Prompt, row.Args = resolved.Prompt, resolved.Args
+		if problem != nil {
+			// Only a step that certainly will not run may stay unverified. Its
+			// row has no executable, so it cannot be dispatched.
+			if !skipped || !tolerated {
+				return nil, problem
+			}
+			row = StepPreview{ID: s.ID, Policy: policySkippedUnverified}
+		}
 		l.preview.Steps = append(l.preview.Steps, row)
 	}
 	if len(l.preview.Steps) == 0 {

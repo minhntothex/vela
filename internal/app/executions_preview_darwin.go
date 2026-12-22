@@ -127,6 +127,9 @@ type ResolvedStepInputs struct {
 	Pending    []string          `json:"pending,omitempty"`
 	Feedback   string            `json:"feedback,omitempty"`
 	Truncated  bool              `json:"truncated,omitempty"`
+	// SkippedByCondition steps never resolve, so nothing is pending for them.
+	SkippedByCondition bool   `json:"skippedByCondition,omitempty"`
+	Note               string `json:"note,omitempty"`
 }
 
 type exportedLogLine struct {
@@ -473,6 +476,18 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 		out.Feedback = e.redact(snap.Feedback)
 	}
 
+	// A step skipped by hand keeps a "run" outcome, or none.
+	skipped := make(map[string]storage.ConditionOutcome)
+	for _, step := range detail.Steps {
+		if d := step.ConditionDecision; d != nil && d.Outcome != storage.ConditionRun && step.Status == storage.Skipped {
+			skipped[step.StepID] = d.Outcome
+		}
+	}
+	if _, ok := skipped[stepID]; ok {
+		out.SkippedByCondition = true
+		return out, nil
+	}
+
 	if targetStep.Disabled || targetStep.Type == workflow.Approval {
 		return out, nil
 	}
@@ -482,6 +497,12 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 	truncated := false
 	resolved, err := workflow.ResolveStep(snap.Version.Definition, snap.Frozen, stepID, workflow.ResolveOptions{
 		ReadOutput: func(ref workflow.OutputReference) (string, error) {
+			if skipped[ref.StepID] == storage.ConditionOwnFalse {
+				if ref.Path {
+					return "[Unavailable output " + ref.StepID + "." + ref.Name + "]", nil
+				}
+				return "", nil
+			}
 			stepArts := accepted[ref.StepID]
 			summary, ok := stepArts[ref.Name]
 			if !ok {
@@ -522,6 +543,10 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 		},
 		AllowPath: func(string, string) bool { return true },
 	})
+	if blankPrompt(err) {
+		problem, _ := resolveProblem(err)
+		out.Note = problem.Error()
+	}
 	if err != nil {
 		return out, nil
 	}

@@ -55,6 +55,10 @@ type ControlPreview struct {
 	Summary          string   `json:"summary"`
 	NeedsFeedback    bool     `json:"needsFeedback,omitempty"`
 	Sequence         int64    `json:"sequence"`
+	// SkippedByCondition steps appear in none of the three lists above.
+	SkippedByCondition []string         `json:"skippedByCondition,omitempty"`
+	MayBeSkipped       []string         `json:"mayBeSkipped,omitempty"`
+	Bypasses           []ApprovalBypass `json:"bypasses,omitempty"`
 }
 
 // StepControlRequest binds a retry or skip request to a specific checkpoint sequence.
@@ -345,6 +349,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 	def := snap.Version.Definition
 	steps := def.Steps
 	out := ControlPreview{Action: action, Sequence: c.LastSequence}
+	rerunFrom := ""
 	checkActiveProject := func() (string, error) {
 		if !snap.Frozen.Managed || detail.ProjectID == "" || detail.WorkflowID == "" {
 			return mapSafeError(ErrReviewRequired, errControlStale).Error(), nil
@@ -413,7 +418,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 			out.StepsToRun = enabledStepIDs(steps[c.NextStep:])
 			out.Summary = fmt.Sprintf("Resume from step %s without repeating completed earlier steps.", steps[c.NextStep].ID)
-			return out, nil
+			break
 		}
 		if r.canContinueApproved(ctx, runID, c) {
 			reason, projErr := checkActiveProject()
@@ -436,7 +441,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 			out.StepsToRun = enabledStepIDs(steps[c.NextStep:])
 			out.Summary = fmt.Sprintf("Continue approved execution from step %s after revalidating evidence.", steps[c.NextStep].ID)
-			return out, nil
+			break
 		}
 		out.Reason = "Only a paused or approved-boundary execution can be resumed."
 	case "retry":
@@ -451,6 +456,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		target := steps[c.NextStep].ID
 		if stepID != "" && stepID != target {
 			out.Reason = fmt.Sprintf("Only the failed step (%s) can be retried in place; use Rerun from step for earlier steps.", target)
+			return out, nil
+		}
+		if exemptedTarget(def, c, target) {
+			out.Reason = reasonExemptRetry
 			return out, nil
 		}
 		if protectedStep(def, target) {
@@ -493,6 +502,9 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		if !canSkipDefinitionStep(def, snap.Frozen, target) {
 			out.Reason = "This step produces required outputs or is an approval gate and cannot be skipped."
+			if conditionReader(def, target) {
+				out.Reason = reasonConditionReader
+			}
 			return out, nil
 		}
 		if reason := checkReopened(); reason != "" {
@@ -546,6 +558,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		out.Allowed = true
+		rerunFrom = steps[start].ID
 		out.ReusedSteps = enabledStepIDs(steps[:start])
 		out.StepsToRun = enabledStepIDs(steps[start:])
 		for i := start; i < len(c.Steps); i++ {
@@ -578,6 +591,19 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		out.Summary = "Start a brand new run from step 1 with a fresh snapshot. No prior attempts, outputs, or approvals are reused."
 	default:
 		return ControlPreview{}, errInvalid
+	}
+	if out.Allowed && action != "pause" && action != "cancel" {
+		prior := continuation(snap, c, ConfirmAction{Kind: action, StepID: rerunFrom})
+		frozen := snap.Frozen
+		switch action {
+		case "skip":
+			// The current step is skipped by hand, so no condition decides it.
+			prior.from++
+		case "run_again":
+			// The new run reviews context again, so its values are not known here.
+			frozen.Context = map[string]workflow.ContextReference{}
+		}
+		applyForecast(&out, def, forecast(def, frozen, prior), prior.from)
 	}
 	return out, nil
 }
@@ -645,6 +671,9 @@ func (r *Runs) SkipStep(ctx context.Context, req StepControlRequest) error {
 		},
 	}
 	if err := s.Skip(ctx, runID, stepID, req.Sequence); err != nil {
+		if !canSkipDefinitionStep(snap.Version.Definition, snap.Frozen, stepID) && conditionReader(snap.Version.Definition, stepID) {
+			return errors.New(reasonConditionReader)
+		}
 		return errControlStale
 	}
 	return nil
@@ -693,7 +722,7 @@ func (r *Runs) ReopenApproval(ctx context.Context, runID, stepID string) (storag
 
 // planExisting enforces the same trust, active-project, version, and binary checks
 // as StartRun before any continuation, retry, linked rerun, approval dispatch, or run-again.
-func (r *Runs) planExisting(ctx context.Context, runID string) (*launchPlan, storage.RunDetail, storage.RunSnapshot, error) {
+func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAction) (*launchPlan, storage.RunDetail, storage.RunSnapshot, error) {
 	detail, err := r.m.db.LoadRunDetail(ctx, runID)
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, errStore
@@ -719,13 +748,17 @@ func (r *Runs) planExisting(ctx context.Context, runID string) (*launchPlan, sto
 	if !v.review.Trusted || v.key.VersionID != snap.Version.ID || v.frozen.Workspace != snap.Frozen.Workspace {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrReviewRequired
 	}
-	l, err := r.plan(ctx, RunRequest{
+	c, err := r.m.db.LoadCheckpoint(ctx, runID)
+	if err != nil {
+		return nil, storage.RunDetail{}, storage.RunSnapshot{}, errStore
+	}
+	l, err := r.planFrom(ctx, RunRequest{
 		ProjectID:  active,
 		WorkflowID: detail.WorkflowID,
 		VersionID:  snap.Version.ID,
 		Digest:     v.key.Digest,
 		Inputs:     snap.Frozen.Inputs,
-	})
+	}, continuation(snap, c, action))
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, err
 	}
@@ -746,7 +779,7 @@ func (r *Runs) runReviewed(
 	beforeDispatch func(ctx context.Context, checked *launchPlan) error,
 	execute func(runCtx context.Context, s *engine.Scheduler, checked *launchPlan) (engine.Execution, error),
 ) (RunResult, error) {
-	initialPlan, detail, snap, err := r.planExisting(ctx, sourceRunID)
+	initialPlan, detail, snap, err := r.planExisting(ctx, sourceRunID, action)
 	if err != nil {
 		return RunResult{}, mapSafeError(err, errControlStale)
 	}
@@ -760,7 +793,7 @@ func (r *Runs) runReviewed(
 	}
 	shown := initialPlan.preview
 	if len(survivors) > 0 {
-		shown.Warning = survivorWarning
+		addWarning(&shown, survivorWarning)
 	}
 	confirmCtx := WithConfirmAction(ctx, action)
 	if r.confirm == nil || !r.confirm(confirmCtx, initialPlan.review, shown, true) {
@@ -843,7 +876,7 @@ func (r *Runs) runReviewed(
 		return RunResult{}, mapSafeError(leaseErr, errStart)
 	}
 
-	checked, _, _, err := r.planExisting(ctx, sourceRunID)
+	checked, _, _, err := r.planExisting(ctx, sourceRunID, action)
 	if err != nil {
 		return RunResult{}, mapSafeError(err, errStart)
 	}
@@ -976,6 +1009,14 @@ func (r *Runs) RetryStep(ctx context.Context, req StepControlRequest) (RunResult
 	}
 	if c.Status != storage.Failed || c.LastSequence != req.Sequence || c.Uncertain || c.NextStep >= len(c.Steps) || c.Steps[c.NextStep].StepID != stepID {
 		return RunResult{}, errControlStale
+	}
+	snap, err := r.m.db.LoadRunSnapshot(ctx, runID)
+	if err != nil {
+		return RunResult{}, errStore
+	}
+	// Refuse before asking for confirmation: the engine would refuse anyway.
+	if exemptedTarget(snap.Version.Definition, c, stepID) {
+		return RunResult{}, errors.New(reasonExemptRetry)
 	}
 	return r.runReviewed(ctx, ConfirmAction{Kind: "retry", StepID: stepID}, runID, runID, "", nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
 		return s.Retry(runCtx, runID, stepID, req.Sequence)

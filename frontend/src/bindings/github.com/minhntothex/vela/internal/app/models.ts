@@ -11,6 +11,18 @@ import * as storage$0 from "../storage/models.js";
 import * as workflow$0 from "../workflow/models.js";
 
 /**
+ * ApprovalBypass is a gate its own condition exempts. Certain means that
+ * condition is already false, though the target may still be skipped. Otherwise
+ * it depends on a value that does not exist yet.
+ */
+export interface ApprovalBypass {
+    "gateId": string;
+    "targetId": string;
+    "certain": boolean;
+    "tests": ConditionTest[] | null;
+}
+
+/**
  * ApprovalDecisionRequest submits an explicit workflow decision bound to a gate ID and evidence digest.
  */
 export interface ApprovalDecisionRequest {
@@ -60,6 +72,14 @@ export interface CleanupPreview {
 }
 
 /**
+ * ConditionTest names a condition without the value it compares against.
+ */
+export interface ConditionTest {
+    "ref": string;
+    "test": string;
+}
+
+/**
  * ControlPreview explains the exact step impact before applying an execution control.
  */
 export interface ControlPreview {
@@ -72,6 +92,13 @@ export interface ControlPreview {
     "summary": string;
     "needsFeedback"?: boolean;
     "sequence": number;
+
+    /**
+     * SkippedByCondition steps appear in none of the three lists above.
+     */
+    "skippedByCondition"?: string[] | null;
+    "mayBeSkipped"?: string[] | null;
+    "bypasses"?: ApprovalBypass[] | null;
 }
 
 /**
@@ -206,6 +233,12 @@ export interface ResolvedStepInputs {
     "pending"?: string[] | null;
     "feedback"?: string;
     "truncated"?: boolean;
+
+    /**
+     * SkippedByCondition steps never resolve, so nothing is pending for them.
+     */
+    "skippedByCondition"?: boolean;
+    "note"?: string;
 }
 
 /**
@@ -225,6 +258,8 @@ export interface RunPreview {
     "token": string;
     "workspace": string;
     "steps": StepPreview[] | null;
+    "conditions"?: StepCondition[] | null;
+    "bypasses"?: ApprovalBypass[] | null;
 }
 
 /**
@@ -247,6 +282,16 @@ export interface RunResult {
 }
 
 /**
+ * StepCondition is "run", "may_skip" or "skip" for one step or approval gate.
+ * A step that is not listed runs.
+ */
+export interface StepCondition {
+    "stepId": string;
+    "outcome": string;
+    "tests": ConditionTest[] | null;
+}
+
+/**
  * StepControlRequest binds a retry or skip request to a specific checkpoint sequence.
  */
 export interface StepControlRequest {
@@ -263,6 +308,7 @@ export interface StepPreview {
     "prompt": string;
     "args": string[] | null;
     "pending": string[] | null;
+    "advisory"?: string;
 }
 
 export interface Workflow {

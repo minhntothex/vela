@@ -1,0 +1,190 @@
+package app
+
+import (
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/minhntothex/vela/internal/engine"
+	"github.com/minhntothex/vela/internal/storage"
+	"github.com/minhntothex/vela/internal/workflow"
+)
+
+const (
+	advisoryEmptyPrompt     = "The prompt is empty if its conditional producer is skipped, and the step would fail."
+	reasonConditionReader   = "Another step's condition reads this step's output, so it cannot be skipped."
+	reasonExemptRetry       = "Steps protected by an approval cannot be retried, even when a condition skipped that approval. Start a linked rerun."
+	policySkippedUnverified = "Skipped by its condition · not checked"
+)
+
+// ConditionTest names a condition without the value it compares against.
+type ConditionTest struct {
+	Ref  string `json:"ref"`
+	Test string `json:"test"`
+}
+
+// StepCondition is "run", "may_skip" or "skip" for one step or approval gate.
+// A step that is not listed runs.
+type StepCondition struct {
+	StepID  string          `json:"stepId"`
+	Outcome string          `json:"outcome"`
+	Tests   []ConditionTest `json:"tests"`
+}
+
+// ApprovalBypass is a gate its own condition exempts. Certain means that
+// condition is already false, though the target may still be skipped. Otherwise
+// it depends on a value that does not exist yet.
+type ApprovalBypass struct {
+	GateID   string          `json:"gateId"`
+	TargetID string          `json:"targetId"`
+	Certain  bool            `json:"certain"`
+	Tests    []ConditionTest `json:"tests"`
+}
+
+// earlier is what a continued run has already fixed. The zero value is a new run.
+type earlier struct {
+	from     int
+	recorded map[string]storage.ConditionDecision
+	frozen   *workflow.Frozen
+}
+
+// continuation returns what the action keeps of its source run. The step named
+// by a rerun action is where the rerun starts.
+func continuation(snap storage.RunSnapshot, c storage.Checkpoint, action ConfirmAction) earlier {
+	prior := earlier{from: c.NextStep, recorded: c.Conditions, frozen: &snap.Frozen}
+	steps := snap.Version.Definition.Steps
+	switch action.Kind {
+	case "run_again":
+		return earlier{}
+	case "rerun":
+		prior.from = slices.IndexFunc(steps, func(s workflow.Step) bool { return s.ID == action.StepID })
+		prior.recorded = make(map[string]storage.ConditionDecision)
+		for _, s := range steps[:max(prior.from, 0)] {
+			if decision, ok := c.Conditions[s.ID]; ok {
+				prior.recorded[s.ID] = decision
+			}
+		}
+	default:
+		// The gate being approved was already decided.
+		if c.Status == storage.AwaitingApproval {
+			prior.from++
+		}
+	}
+	return prior
+}
+
+func conditionTests(when []workflow.Condition) []ConditionTest {
+	tests := make([]ConditionTest, 0, len(when))
+	for _, c := range when {
+		tests = append(tests, ConditionTest{c.Ref, c.Test})
+	}
+	return tests
+}
+
+type runForecast struct {
+	outlooks   []engine.Outlook
+	conditions []StepCondition
+	bypasses   []ApprovalBypass
+}
+
+func forecast(d workflow.Definition, frozen workflow.Frozen, prior earlier) runForecast {
+	if prior.frozen != nil {
+		frozen = *prior.frozen
+	}
+	outlooks, bypasses := engine.Forecast(d, frozen, prior.recorded, prior.from)
+	out := runForecast{outlooks: outlooks}
+	exempt := make(map[int]bool, len(bypasses))
+	for _, b := range bypasses {
+		exempt[b.Gate] = true
+		out.bypasses = append(out.bypasses, ApprovalBypass{
+			GateID: d.Steps[b.Gate].ID, TargetID: d.Steps[b.Target].ID, Certain: b.Certain,
+			Tests: conditionTests(d.Steps[b.Gate].When),
+		})
+	}
+	for i, step := range d.Steps {
+		_, decided := prior.recorded[step.ID]
+		conditional := len(step.When) > 0 && (decided || i >= prior.from)
+		if step.Disabled || !conditional && outlooks[i] == engine.WillRun {
+			continue
+		}
+		tests := conditionTests(step.When)
+		// A gate that is not exempt is skipped because of its target.
+		if step.Type == workflow.Approval && outlooks[i] != engine.WillRun && !exempt[i] {
+			for _, target := range d.Steps {
+				if target.ID == step.Target {
+					tests = append(tests, conditionTests(target.When)...)
+				}
+			}
+		}
+		out.conditions = append(out.conditions, StepCondition{step.ID, string(outlooks[i]), tests})
+	}
+	return out
+}
+
+// bypassNotice is the native confirmation text. No colon or equals sign follows
+// a step ID, so an ID such as "token" cannot read as a credential.
+func bypassNotice(bypasses []ApprovalBypass) string {
+	if len(bypasses) == 0 {
+		return ""
+	}
+	lines := []string{"NOTICE. Conditions can bypass approval."}
+	for _, b := range bypasses {
+		state := "may be bypassed"
+		if b.Certain {
+			state = "will be bypassed"
+		}
+		lines = append(lines, "Approval "+b.GateID+" "+state+" for step "+b.TargetID)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// addWarning appends a native confirmation notice without dropping another.
+func addWarning(preview *RunPreview, warning string) {
+	preview.Warning = strings.TrimPrefix(preview.Warning+"\n"+warning, "\n")
+}
+
+// applyForecast moves conditionally skipped steps out of the control lists.
+func applyForecast(out *ControlPreview, d workflow.Definition, f runForecast, from int) {
+	skipped := make(map[string]bool)
+	for i, step := range d.Steps {
+		switch {
+		case step.Disabled:
+		case f.outlooks[i] == engine.WillSkip:
+			skipped[step.ID] = true
+			out.SkippedByCondition = append(out.SkippedByCondition, step.ID)
+		case f.outlooks[i] == engine.MaySkip && i >= from:
+			out.MayBeSkipped = append(out.MayBeSkipped, step.ID)
+		}
+	}
+	isSkipped := func(id string) bool { return skipped[id] }
+	out.ReusedSteps = slices.DeleteFunc(out.ReusedSteps, isSkipped)
+	out.StepsToRun = slices.DeleteFunc(out.StepsToRun, isSkipped)
+	out.InvalidatedSteps = slices.DeleteFunc(out.InvalidatedSteps, isSkipped)
+	out.Bypasses = f.bypasses
+}
+
+// exemptedTarget reports that conditions skipped every approval gate of target.
+func exemptedTarget(d workflow.Definition, c storage.Checkpoint, target string) bool {
+	for _, step := range d.Steps {
+		if step.Type == workflow.Approval && !step.Disabled && step.Target == target &&
+			c.Conditions[step.ID].Outcome != storage.ConditionOwnFalse {
+			return false
+		}
+	}
+	return protectedStep(d, target)
+}
+
+// conditionReader reports that a skippable step feeds another step's condition.
+func conditionReader(d workflow.Definition, stepID string) bool {
+	for _, step := range d.Steps {
+		if step.ID == stepID && (step.Type == workflow.Approval || slices.ContainsFunc(slices.Collect(maps.Values(step.Outputs)),
+			func(o workflow.Output) bool { return o.Required })) {
+			return false
+		}
+	}
+	return slices.ContainsFunc(d.Steps, func(s workflow.Step) bool {
+		return !s.Disabled && slices.ContainsFunc(s.When, func(c workflow.Condition) bool {
+			return strings.HasPrefix(c.Ref, "steps."+stepID+".")
+		})
+	})
+}
