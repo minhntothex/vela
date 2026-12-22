@@ -46,6 +46,14 @@ func (d Definition) Validate() error {
 }
 
 func (d Definition) validateStep(step Step, index int, steps map[string]int) error {
+	if step.When != nil && len(step.When) == 0 {
+		return errors.New("when requires a nonempty sequence")
+	}
+	for i, condition := range step.When {
+		if err := d.validateCondition(condition, index, steps); err != nil {
+			return fmt.Errorf("condition %d: %w", i+1, err)
+		}
+	}
 	agentFields := step.Agent != "" || step.Profile != "" || step.Prompt != "" || step.PromptFile != ""
 	commandFields := step.Executable != "" || len(step.Args) != 0 || len(step.AcceptedExitCodes) != 0
 	approvalFields := step.Action != "" || step.Target != "" || step.Reason != "" || len(step.Evidence) != 0

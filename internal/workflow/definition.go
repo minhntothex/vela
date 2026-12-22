@@ -52,6 +52,7 @@ type Step struct {
 	Timeout  time.Duration     `yaml:"timeout,omitempty"`
 	Retry    *Retry            `yaml:"retry,omitempty"`
 	Outputs  map[string]Output `yaml:"outputs,omitempty"`
+	When     []Condition       `yaml:"when,omitempty" json:",omitempty"`
 
 	Agent      string `yaml:"agent,omitempty"`
 	Profile    string `yaml:"profile,omitempty"`
@@ -66,6 +67,12 @@ type Step struct {
 	Target   string   `yaml:"target,omitempty"`
 	Reason   string   `yaml:"reason,omitempty"`
 	Evidence []string `yaml:"evidence,omitempty"`
+}
+
+type Condition struct {
+	Ref   string  `yaml:"ref"`
+	Test  string  `yaml:"test"`
+	Value *string `yaml:"value,omitempty"`
 }
 
 type Retry struct {

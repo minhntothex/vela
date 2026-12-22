@@ -16,6 +16,21 @@ func checkYAMLTypes(root *yaml.Node) error {
 		return checkSequence("steps", value, func(step *yaml.Node) error {
 			return checkFields(step, func(key string, value *yaml.Node) error {
 				switch key {
+				case "when":
+					if value.Kind != yaml.SequenceNode || len(value.Content) == 0 {
+						return fmt.Errorf("line %d: when requires a nonempty sequence", value.Line)
+					}
+					return checkSequence(key, value, func(condition *yaml.Node) error {
+						if condition.Kind != yaml.MappingNode {
+							return fmt.Errorf("line %d: condition requires a mapping", condition.Line)
+						}
+						return checkFields(condition, func(field string, value *yaml.Node) error {
+							if (field == "ref" || field == "test" || field == "value") && (value.Kind != yaml.ScalarNode || value.ShortTag() != "!!str") {
+								return fmt.Errorf("line %d: condition %s requires a string", value.Line, field)
+							}
+							return nil
+						})
+					})
 				case "args", "evidence":
 					return checkSequence(key, value, nil)
 				case "accepted_exit_codes":
