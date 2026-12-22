@@ -70,6 +70,10 @@ export function stepIssues(definition: Definition) {
     }
     if (step.Type === StepType.Approval) {
       const target = positions.get(step.Target)
+      if (target !== undefined && definition.Loops?.some(loop => {
+        const first = positions.get(loop.First), last = positions.get(loop.Last)
+        return first !== undefined && last !== undefined && target >= first && target <= last
+      })) issues.add('Choose an approval target outside the loop.')
       if (target === undefined || steps[target].Disabled || steps[target].Type === StepType.Approval)
         issues.add('Choose an enabled agent or command as the target.')
       else if (target <= index) issues.add('Move “' + id + '” before its target “' + step.Target + '”.')

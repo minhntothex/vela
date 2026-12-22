@@ -84,22 +84,29 @@ func (d Definition) validateLoops(steps map[string]int) error {
 			}
 		}
 		verdict, ok := d.Steps[last].Outputs[loop.Until.Output]
-		if !ok || verdict.Source != FinalLine || !verdict.Required || len(d.Steps[last].When) != 0 || !slices.Contains(verdict.Values, loop.Until.Equals) {
+		if (loop.Until.Equals == nil) == (loop.Until.NotEquals == nil) {
+			return errors.New("loop requires exactly one stop comparison")
+		}
+		value := loop.Until.Equals
+		if value == nil {
+			value = loop.Until.NotEquals
+		}
+		if !ok || verdict.Source != FinalLine || !verdict.Required || len(d.Steps[last].When) != 0 || !slices.Contains(verdict.Values, *value) {
 			return errors.New("loop requires an unconditional required final_line verdict with a listed value")
 		}
-		gates := 0
+		// With distinct values, one then ends the loop and another repeats it.
+		if len(verdict.Values) < 2 {
+			return errors.New("loop verdict requires at least two values")
+		}
 		for _, step := range d.Steps {
 			if step.Type != Approval {
 				continue
 			}
 			if target, ok := steps[step.Target]; ok && target >= first && target <= last {
-				if target != first {
-					return errors.New("approval may target only the first loop step")
-				}
-				gates++
+				return errors.New("approval cannot target a loop step")
 			}
 		}
-		total += (last-first+1+gates)*(loop.MaxRounds-1) + 1
+		total += (last-first+1)*(loop.MaxRounds-1) + 1
 		if total > 100 {
 			return errors.New("expanded workflow cannot exceed 100 steps")
 		}
@@ -210,10 +217,15 @@ func validateOutputs(step Step) error {
 			if len(out.Values) == 0 {
 				return errors.New("final_line requires values")
 			}
+			seen := map[string]bool{}
 			for _, value := range out.Values {
 				if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, "\r\n") {
 					return errors.New("final_line values must be nonblank single lines without surrounding whitespace")
 				}
+				if seen[value] {
+					return errors.New("final_line values must be unique")
+				}
+				seen[value] = true
 			}
 		case FinalResponse:
 			if step.Type != Agent {
