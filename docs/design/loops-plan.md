@@ -34,7 +34,7 @@ L1.0 and L1.1 run in parallel. L1.2 and L1.3 can overlap once L1.1 is accepted. 
 
 ### L1.0 Output failures
 
-Files: `internal/artifacts/store_darwin.go`, `internal/engine/scheduler_darwin.go`, `AttemptReason` in `internal/storage/runs_darwin.go`, their tests. If a displayed reason needs a safe entry, `safeBackendReason.ts` and its test.
+Files: `internal/artifacts/store_darwin.go`, `internal/engine/scheduler_darwin.go`, `AttemptReason` in `internal/storage/runs_darwin.go`, their tests.
 
 1. A typed error for an output that is missing, empty, truncated, too large or unchanged. Read, write, rename and root errors are not of this type.
 2. The engine treats this type as definite only when the attempt ended cleanly. Failed cleanup, a log failure, a failed workspace scan, a timeout and a cancellation keep their current result.
