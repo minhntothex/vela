@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -434,82 +435,12 @@ func TestLoopStopYAMLAndJSON(t *testing.T) {
 	}
 }
 
-// The example of docs/design/loops.md. The note leaves out the plan step.
-const designExample = `version: 1
-name: Implement and review
-steps:
-  - id: plan
-    type: agent
-    agent: claude
-    prompt: Plan the change.
-    outputs:
-      plan: { source: final_response, filename: plan.md, required: true }
-  - id: implement
-    type: agent
-    agent: codex
-    timeout: 30m
-    prompt: |
-      Implement this plan. Fix every open Critical and Required finding from the
-      previous review, if there is one. Leave smaller findings for later.
-      Plan: {{ steps.plan.outputs.plan.content }}
-      Previous review: {{ previous.review.outputs.report.content }}
-  - id: test
-    type: command
-    executable: go
-    args: [test, ./...]
-    timeout: 10m
-    accepted_exit_codes: [0, 1] # Let the reviewer see failing tests.
-    outputs:
-      results: { source: stdout, filename: tests.txt, required: true }
-  - id: changes
-    type: command
-    executable: sh
-    args:
-      - -c
-      - |
-        # A copy of the index shows new files without changing yours.
-        index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index" || exit 1
-        export GIT_INDEX_FILE="$index"
-        git add -N . && echo Changes: && git status --short && git diff HEAD
-        result=$?; rm -f "$index"; exit $result
-    timeout: 1m
-    outputs:
-      diff: { source: stdout, filename: changes.diff, required: true }
-  - id: review
-    type: agent
-    agent: claude
-    timeout: 15m
-    prompt_file: prompts/review.md # Reads the plan, test results, diff and previous review.
-    outputs:
-      report: { source: final_response, filename: review.md, required: true }
-      verdict: { source: final_line, filename: verdict.txt, required: true, values: [CHANGES, MINOR, PASS] }
-  - id: polish
-    type: agent
-    agent: codex
-    when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
-    timeout: 15m
-    prompt: |
-      Fix each Consider and Optional finding, or decline it with a reason.
-      {{ steps.review.outputs.report.content }}
-    outputs:
-      answers: { source: final_response, filename: polish.md, required: true }
-  - id: final_test
-    type: command
-    executable: go
-    args: [test, ./...]
-    when: [{ ref: steps.review.outputs.verdict.content, test: equals, value: MINOR }]
-    timeout: 15m
-
-loops:
-  - id: fix_rounds
-    first: implement
-    last: review
-    until: { output: verdict, not_equals: CHANGES }
-    max_rounds: 5
-`
-
 func TestLoopDesignExample(t *testing.T) {
-	d, err := Parse(strings.NewReader(designExample))
+	data, err := os.ReadFile("../../docs/examples/loops.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := Parse(strings.NewReader(string(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,9 +460,35 @@ func TestLoopDesignExample(t *testing.T) {
 	if err != nil || string(stable) != string(source) {
 		t.Fatalf("export changed: %v", err)
 	}
-	// Plan, five rounds of four steps, the limit record and the two steps after.
 	out, err := Expand(d)
 	if err != nil || len(out.Steps) != 24 {
 		t.Fatalf("expanded: %d %v", len(out.Steps), err)
+	}
+	prompt, err := os.ReadFile("../../docs/examples/prompts/review.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "prompts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "prompts", "review.md"), prompt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	frozen, err := Freeze(out, root, NonsecretInputs{"ticket": "synthetic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range d.Steps {
+		if item.PromptFile != "" {
+			found = true
+			if !bytes.Equal(frozen.Prompts[item.ID], prompt) {
+				t.Fatal("frozen prompt differs")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("prompt file missing")
 	}
 }

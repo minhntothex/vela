@@ -92,11 +92,74 @@ If an approval can be bypassed, **Warning: approval can be bypassed** names each
 
 Resume, retry, rerun and run again show the same warning before **Confirm**, without a checkbox. They list **Steps that may be skipped** and **Steps skipped by a condition** apart from the steps that will run. When you approve a gate, warnings about later approvals appear only in the native confirmation.
 
+## Repeating steps
+
+Loop definitions can be saved and validated now. The app still refuses to run them while loop execution is being completed. The limit behavior below describes the planned execution.
+
+### Fields
+
+The [loop sample](examples/loops.yaml) repeats implementation, tests and review. Its `loops` block has these fields:
+
+| Field | Meaning |
+|---|---|
+| `id` | A unique name for the loop |
+| `first`, `last` | The first and last step IDs, inclusive |
+| `until.output` | A required `final_line` output on the last step |
+| `until.equals` | Stop when the verdict equals this value |
+| `until.not_equals` | Repeat while the verdict equals this value |
+| `max_rounds` | Maximum rounds, from 2 to 10 |
+
+Use exactly one stop rule. Its value must be listed in the output's `values`, which must contain at least two distinct values. The last step cannot be disabled or conditional.
+
+- Every step in the loop needs a positive timeout.
+- Loops cannot overlap. An approval cannot be inside a loop or target any of its steps.
+- With `equals`, the named value stops the loop and the other values repeat it. With `not_equals`, the named value repeats the loop and the other values stop it.
+
+The sample repeats while the verdict is `CHANGES`; `MINOR` or `PASS` stops it. After `MINOR`, the sample fixes or declines smaller findings and runs tests once more. There is no second review of those edits.
+
+### Verdict line
+
+`final_line` takes the last nonblank line of the agent's final response or command stdout and trims surrounding whitespace. The entire line must exactly match one listed value. `**PASS**` and `Verdict: PASS` are not `PASS`. An unknown or missing line fails the step; you can retry it.
+
+### Reading other steps
+
+Within a loop, `steps.X.outputs.Y.content` reads an earlier step in the current round. `previous.X.outputs.Y.content` reads the preceding round and is empty in round 1. It can name only enabled steps in the same loop, and only their required output content.
+
+After a loop, `steps.X` reads the last round whose verdict step ran. If that round skipped X, its output is empty, not an older result. A condition-skipped step also reads as empty under the existing skipped-output rules.
+
+### Generated IDs and limits
+
+Round 1 keeps each step ID. Later copies reserve IDs such as `test-r2`; the loop also reserves `fix_rounds-limit`. Do not use generated IDs for your own steps. A workflow can have at most 100 expanded steps, including steps outside the loop and its limit record.
+
+- A Codex request is limited to 256 KiB of encoded JSON, including its prompt. A larger request fails and its attempt is uncertain.
+- A declared output over 1 MiB is refused.
+- A workspace file output whose content did not change since dispatch is refused. Prefer `final_response` or `stdout` for reports that may repeat identical text.
+
+### At the round limit
+
+When execution is available, reaching the round limit without a stop verdict will pause the run and offer continue or cancel. If you edit files by hand during that pause, Vela will refuse to continue or make a linked rerun. If the sample continues after `CHANGES`, its conditional polish and final test are skipped.
+
+### Editing without asking
+
+For Claude workspace-write profiles, **Edit without asking** is off by default. When enabled, ordinary workspace edits and writes can proceed without a question. Paths with a dot-prefixed part, `AGENTS.md`, `CLAUDE.md`, `AGENTS.override.md`, `CLAUDE.local.md`, workflow prompt files and project context files still ask. Writes outside the workspace or into `.git` are refused, including through links.
+
+Codex workspace-write already permits edits without asking. **Later command steps run the edited code with your account's access and no sandbox.** Review the workflow and its commands before starting.
+
+### Running the loop sample
+
+Use a disposable Go module with tests, a Git repository with a commit and an index, and both agents. Copy [the review prompt](examples/prompts/review.md) to `prompts/review.md` in the project. A `prompt_file` path is relative to the workspace. Supply a ticket when starting.
+
+Choose a Codex **Workspace write** profile for `implement` and `polish`. Keep `plan` and `review` read-only. The read-only reviewer sees only the text in its prompt, so the sample supplies the plan, test results, diff and previous review.
+
+The sample allows up to five rounds with two agent turns per round, plus the plan and polish turns: at most 12 agent turns. The loop timeouts total at most 280 minutes, and polish and its test add at most 30 minutes. The plan uses the default timeout, which can be unset, so there is no fixed total unless you set one. These figures exclude pauses and manual retries.
+
+The changes command copies the Git index and uses the copy to include new, non-ignored files in the diff without changing your index. It fails outside a Git repository, in a repository with no index yet, or before the first commit. Make a commit and ensure an index exists before running it. Ignored files are not included.
+
 ## Running the example
 
 Use a disposable Go module with a test suite, Git, and both agents available. Review commands, project instructions, and CLI permission settings before starting. Keep plan and review on the default read-only policy. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each step's policy in Run preview. Remove environment references from the project and profiles before running.
 
-Read-only disables Claude Code tools and selects the Codex read-only sandbox. With `workspace-write`, Codex can edit inside the sandbox without network access. Vela declines every Codex approval request. Claude Code gets only Read, Edit, Write, Glob and Grep. For Write and Edit, check the relative target in the monitor and choose Allow or Deny. Vela rejects paths outside the workspace, Git metadata, symbolic links and unresolved parents without prompting. Only Write can create a missing file. Write runs hold the workspace exclusively. Local commands retain their usual permissions.
+Read-only disables Claude Code tools and selects the Codex read-only sandbox. With `workspace-write`, Codex can edit inside the sandbox without network access. Vela declines every Codex approval request. Claude Code gets only Read, Edit, Write, Glob and Grep. For Write and Edit, check the relative target in the monitor and choose Allow or Deny. Vela rejects paths outside the workspace, Git metadata and symbolic links without prompting. Write may create a missing file and its missing folders when allowed. Write and Edit refuse a file with more than one hard link. Write runs hold the workspace exclusively. Local commands retain their usual permissions.
 
 The sample uses a read-only `git diff --stat` command after approval so a first trial has no remote side effects. The implementation step can still modify local files. A failed test stops the run. A rejected gate prevents the final command. To fix a failure, start a linked rerun from implementation and review fresh evidence.
 
