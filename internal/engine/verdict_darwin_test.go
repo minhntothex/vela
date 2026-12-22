@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,10 +122,24 @@ func TestCommandVerdictSelectsBranch(t *testing.T) {
 	}
 }
 
+// printedBefore prints size bytes, then a line with a passing verdict.
+func printedBefore(size int) workflow.Definition {
+	script := fmt.Sprintf(`head -c %d /dev/zero | tr '\0' x; printf '\nPASS\n'`, size)
+	return verdictFlow(workflow.Step{ID: "review", Type: workflow.Command, Executable: "/bin/sh", Args: []string{"-c", script},
+		Outputs: map[string]workflow.Output{"verdict": verdictOutput}})
+}
+
+func TestLongCommandVerdict(t *testing.T) {
+	s, root, _ := setupRun(t, printedBefore(200<<10))
+	out, err := s.Run(t.Context(), "run")
+	check(t, err)
+	if out.Status != Completed || markers(t, root) != "after" {
+		t.Fatalf("status %s, markers %q", out.Status, markers(t, root))
+	}
+}
+
 func TestTruncatedCommandVerdict(t *testing.T) {
-	script := `head -c 70000 /dev/zero | tr '\0' x; printf '\nPASS\n'`
-	s, root, _ := setupRun(t, verdictFlow(workflow.Step{ID: "review", Type: workflow.Command, Executable: "/bin/sh", Args: []string{"-c", script},
-		Outputs: map[string]workflow.Output{"verdict": verdictOutput}}))
+	s, root, _ := setupRun(t, printedBefore(1<<20))
 	_, err := s.Run(t.Context(), "run")
 	if !errors.Is(err, artifacts.OutputTruncated) {
 		t.Fatalf("truncated verdict: %v", err)
