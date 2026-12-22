@@ -22,7 +22,7 @@ const workflow = { id: 'flow', versionId: 'one', definition: {
 const project = { id: 'p', name: 'Demo', contextFiles: { rules: 'rules.md' } }
 const review = { workflow, project, workspace: '/demo', digest: 'digest', trusted: false }
 const preview = { workspace: '/demo', token: 'ticket', steps: [
-  { id: 'plan', prompt: '<img src=x> [Pending output prior.plan]', pending: ['prior.plan'], policy: 'Read only' },
+  { id: 'plan', executable: '/bin/claude', prompt: '<img src=x> [Pending output prior.plan]', pending: ['prior.plan'], policy: 'Read only' },
 ] }
 
 beforeEach(() => {

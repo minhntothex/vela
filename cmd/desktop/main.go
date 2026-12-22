@@ -60,8 +60,8 @@ func confirmProbe(ctx context.Context, agent, path string) bool {
 	}
 }
 
-func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, start bool) bool {
-	title, action := app.ConfirmDialogCopy(app.ConfirmActionFromContext(ctx), start)
+// confirmMessage is the text the native dialog shows before trust or a run.
+func confirmMessage(review app.Review, preview app.RunPreview, start bool) string {
 	lines := []string{review.Workflow.Definition.Name, review.Workspace}
 	if preview.Warning != "" {
 		lines = append(lines, preview.Warning)
@@ -69,6 +69,11 @@ func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, 
 	if start {
 		lines = append(lines, "Commands can change files. Agents may send prompts to their provider.")
 		for _, step := range preview.Steps {
+			// A step that was not checked has no command to show.
+			if step.Executable == "" {
+				lines = append(lines, step.ID+" · "+step.Policy)
+				continue
+			}
 			argv, _ := json.Marshal(append([]string{step.Executable}, step.Args...))
 			lines = append(lines, step.ID+" · "+step.Policy+" "+string(argv))
 		}
@@ -82,7 +87,12 @@ func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, 
 			}
 		}
 	}
-	message := strings.Join(lines, "\n")
+	return strings.Join(lines, "\n")
+}
+
+func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, start bool) bool {
+	title, action := app.ConfirmDialogCopy(app.ConfirmActionFromContext(ctx), start)
+	message := confirmMessage(review, preview, start)
 	if len(message) > 8192 {
 		return false
 	}

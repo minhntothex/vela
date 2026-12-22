@@ -11,6 +11,7 @@ import {
 } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { ControlPreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { BypassWarning } from '../workflows/ConditionNotes'
 
 export type ControlAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'skip' | 'run_again'
 
@@ -25,6 +26,8 @@ const SAFE_CONTROL_REASONS = new Set([
   'Confirmation was cancelled.',
   'Maximum concurrent runs reached. Wait for an active run to finish.',
   'Execution state changed; refresh before repeating this action.',
+  'Another step\'s condition reads this step\'s output, so it cannot be skipped.',
+  'Steps protected by an approval cannot be retried, even when a condition skipped that approval. Start a linked rerun.',
 ])
 
 export function safeBackendReason(err: unknown): string | null {
@@ -241,11 +244,16 @@ export function ExecutionControls({
   const canRerun = status === Status.Completed || status === Status.Failed || status === Status.Cancelled
   const canRunAgain = canRerun || status === Status.Interrupted
 
+  // Not stepsToRun[0]: a start step that its condition skips is not in that list.
   const pendingDisplayStepId = pendingAction
     ? (pendingAction.action === 'rerun'
-      ? (pendingAction.preview.stepsToRun?.[0] || effectiveRerunStartStepId(steps, pendingAction.stepId))
+      ? effectiveRerunStartStepId(steps, pendingAction.stepId)
       : pendingAction.stepId)
     : ''
+
+  // A step that may be skipped is still in stepsToRun; list it only once.
+  const mayBeSkipped = pendingAction?.preview.mayBeSkipped ?? []
+  const stepsToRun = (pendingAction?.preview.stepsToRun ?? []).filter(id => !mayBeSkipped.includes(id))
 
   return <div className="em-controls-wrap">
     <div className="em-controls" role="toolbar" aria-label="Execution controls">
@@ -312,13 +320,21 @@ export function ExecutionControls({
         {(pendingAction.preview.reusedSteps?.length ?? 0) > 0 && (
           <div><dt>Reused steps</dt><dd>{pendingAction.preview.reusedSteps!.join(', ')}</dd></div>
         )}
-        {(pendingAction.preview.stepsToRun?.length ?? 0) > 0 && (
-          <div><dt>Steps that will run</dt><dd>{pendingAction.preview.stepsToRun!.join(', ')}</dd></div>
+        {stepsToRun.length > 0 && (
+          <div><dt>Steps that will run</dt><dd>{stepsToRun.join(', ')}</dd></div>
+        )}
+        {mayBeSkipped.length > 0 && (
+          <div><dt>Steps that may be skipped</dt><dd>{mayBeSkipped.join(', ')}</dd></div>
+        )}
+        {(pendingAction.preview.skippedByCondition?.length ?? 0) > 0 && (
+          <div><dt>Steps skipped by a condition</dt><dd>{pendingAction.preview.skippedByCondition!.join(', ')}</dd></div>
         )}
         {(pendingAction.preview.invalidatedSteps?.length ?? 0) > 0 && (
           <div><dt>Invalidated results</dt><dd>{pendingAction.preview.invalidatedSteps!.join(', ')}</dd></div>
         )}
       </dl>}
+
+      {pendingAction.preview.allowed && <BypassWarning bypasses={pendingAction.preview.bypasses} />}
 
       {pendingAction.preview.allowed && pendingAction.action === 'rerun' && pendingAction.preview.needsFeedback && (
         <label className="em-feedback-field">

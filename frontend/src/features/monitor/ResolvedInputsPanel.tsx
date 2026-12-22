@@ -77,6 +77,12 @@ export function ResolvedInputsPanel({ detail, step, refreshKey }: ResolvedInputs
         Pending upstream outputs: {pending.join(', ')}
       </div>}
 
+      {resolved.skippedByCondition && <div className="em-inline-note" role="status">
+        Skipped by a condition. Its inputs were not resolved.
+      </div>}
+
+      {resolved.note && <div className="em-inline-note" role="status">{resolved.note}</div>}
+
       {resolved.feedback && <div className="em-inputs-section">
         <div className="em-toolbar"><strong>Reviewer feedback</strong></div>
         <pre className="em-inputs-code">{resolved.feedback}</pre>

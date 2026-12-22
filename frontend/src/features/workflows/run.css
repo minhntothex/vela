@@ -13,7 +13,7 @@
 .wf-run-title, .wf-run-actions, .wf-run > .scroll { padding: 18px 24px }
 .wf-run-title { border-bottom: 1px solid var(--border); flex: none }
 .wf-run-title h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.wf-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; border-top: 1px solid var(--border) }
+.wf-run-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 16px; border-top: 1px solid var(--border) }
 .wf-run-actions button:first-child { margin-right: auto }
 .wf-run p { color: var(--muted); font-size: 13px; margin: 6px 0 14px }
 .wf-run dl > div { display: contents }
