@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
+import { ConditionReferences, ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { OutputSource, StepType, uniqueID, validID, type Definition, type Step, type Output } from './definition'
 import { PromptField } from './PromptField'
+import { Conditions } from './Conditions'
 
 function NamedFields<T extends { Required: boolean }>({ title, values, create, change, children }: {
   title: string
@@ -80,16 +81,31 @@ function ProfileField({ agent, value, change }: { agent: string; value: string; 
   </select></label>
 }
 
-export function Fields({ definition, index, step, patch, file, switchSource }: {
+export function Fields({ definition, index, step, patch, file, switchSource, active }: {
   definition: Definition
   index: number
   step: Step
   patch: (changes: Partial<Step>) => void
   file: boolean
   switchSource: (file: boolean) => void
+  active: boolean
 }) {
   const agent = step.Type === StepType.Agent
   const source = agent ? OutputSource.FinalResponse : OutputSource.Stdout
+  const choiceKey = JSON.stringify([Object.keys(definition.Inputs ?? {}), definition.Steps?.map(s =>
+    [s.ID, s.Type, s.Disabled, Object.keys(s.Outputs ?? {})])])
+  const [choices, setChoices] = useState<{ key: string; index: number; refs?: string[] }>()
+  useEffect(() => {
+    if (!active) { setChoices(undefined); return }
+    let current = true
+    const timer = setTimeout(() => {
+      Promise.resolve().then(() => ConditionReferences(definition, index)).then(refs => {
+        if (current) setChoices({ key: choiceKey, index, refs: refs ?? [] })
+      }, () => { if (current) setChoices({ key: choiceKey, index }) })
+    }, 250)
+    return () => { current = false; clearTimeout(timer) }
+  }, [active, choiceKey, index])
+  const currentChoices = choices?.key === choiceKey && choices.index === index ? choices : undefined
   return <>
     <div className="fields">
       <label>Step ID<input value={step.ID} onChange={e => patch({ ID: e.target.value })} /></label>
@@ -103,6 +119,11 @@ export function Fields({ definition, index, step, patch, file, switchSource }: {
         onChange={e => patch({ Executable: e.target.value })} /></label>}
       {step.Type === StepType.Approval && <label>Target step ID<input value={step.Target}
         onChange={e => patch({ Target: e.target.value })} /></label>}
+    </div>
+    <div className="wf-conditions">
+      <Conditions conditions={step.When} references={currentChoices?.refs ?? [...new Set(step.When?.map(c => c.Ref).filter(Boolean) ?? [])]}
+        approval={step.Type === StepType.Approval} onChange={When => patch({ When })} />
+      {currentChoices && !currentChoices.refs && <small>Could not load condition references. Try editing again.</small>}
     </div>
     {agent && <PromptField key={String(file)} definition={definition} index={index} file={file}
       switchSource={switchSource} value={file ? step.PromptFile : step.Prompt}

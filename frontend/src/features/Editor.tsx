@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon'
 import { moveSelection } from '../components/navigation'
 import { Fields, Settings } from './workflows/Fields'
 import { StepType, newStep, uniqueID, type Definition, type Step } from './workflows/definition'
+import type { WorkflowWarning } from '../bindings/github.com/minhntothex/vela/internal/app/models'
 
 function tool(step: Step) {
   if (step.Type === StepType.Command) return 'Command'
@@ -20,10 +21,11 @@ interface Props {
   active: boolean
   definition: Definition
   issues: string[][]
+  warnings: WorkflowWarning[]
   update: (definition: Definition) => void
 }
 
-export function Editor({ hidden, active, definition, issues, update }: Props) {
+export function Editor({ hidden, active, definition, issues, warnings, update }: Props) {
   const [index, select] = useState(0)
   const [width, setWidth] = useState(31)
   const [height, setHeight] = useState(25)
@@ -185,7 +187,9 @@ export function Editor({ hidden, active, definition, issues, update }: Props) {
             <button onClick={() => replace(rows.filter((_, i) => i !== index), Math.max(0, index - 1))}>Delete step</button>
           </div>
           {view.inactive && <small>Only the selected prompt source is saved. The other draft stays available until you close this workflow.</small>}
-          <Fields definition={definition} index={index} step={step} patch={patch} file={view.file} switchSource={switchSource} />
+          {warnings.filter(warning => warning.consumer === step.ID).map((warning, i) =>
+            <p className="wf-warning" key={i}>Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}</p>)}
+          <Fields definition={definition} index={index} step={step} patch={patch} file={view.file} switchSource={switchSource} active={active} />
         </div> : <p>Add a step to start editing.</p>}
       </section>
       {open && <Divider panel="output-panel" label="Resize output" value={height} min={20} max={55} onChange={setHeight} />}

@@ -7,6 +7,7 @@ import { newStep, stepIssues, StepType, type Workflow, type WorkflowSummary } fr
 import './workflows.css'
 
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
+import type { WorkflowWarning } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 type Panel = 'import' | 'export' | 'duplicate' | 'delete' | 'discard' | 'discardYaml'
 const unavailable = 'Could not load local workflows. Check the desktop connection and refresh.'
 
@@ -24,8 +25,27 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
   const pending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const [run, setRun] = useState(false)
+  const [advice, setAdvice] = useState<{ definition: Workflow['definition']; source?: string; warnings: WorkflowWarning[] }>()
+  const [summary, setSummary] = useState<{ definition: Workflow['definition']; warnings: WorkflowWarning[]; unavailable?: boolean }>()
+  const adviceVersion = useRef(0)
   const discarding = panel === 'discard' || panel === 'discardYaml'
   const editing = !run && active && !busy && !discarding
+
+  useEffect(() => {
+    if (!draft || !active) return
+    let current = true
+    const definition = draft.definition
+    const source = yaml?.value
+    const version = ++adviceVersion.current
+    const timer = setTimeout(() => {
+      if (version !== adviceVersion.current) return
+      Promise.resolve().then(() => source === undefined ? api.WorkflowWarnings(definition) : api.WorkflowYAMLWarnings(source))
+        .then(warnings => { if (current && version === adviceVersion.current) setAdvice({ definition, source, warnings: warnings ?? [] }) },
+          () => { if (current && version === adviceVersion.current) setAdvice({ definition, source, warnings: [] }) })
+    }, 250)
+    return () => { current = false; clearTimeout(timer) }
+  }, [draft?.definition, yaml?.value, active])
+  const warnings = advice?.definition === draft?.definition && advice?.source === yaml?.value ? advice?.warnings ?? [] : []
 
   useEffect(() => {
     const focused = document.activeElement
@@ -41,6 +61,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
     setText('')
     setError('')
     setNotice('')
+    setSummary(undefined)
   }
 
   async function request(failure: string, operation: () => Promise<void>) {
@@ -122,7 +143,19 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
         return
       }
       if (save) edit(await api.SaveWorkflow(draft), 'Saved locally')
-      else setNotice(dirty ? 'Valid · Unsaved' : 'Valid · Saved locally')
+      else {
+        setNotice(dirty ? 'Valid · Unsaved' : 'Valid · Saved locally')
+        const definition = draft.definition
+        const version = ++adviceVersion.current
+        Promise.resolve().then(() => api.WorkflowWarnings(definition)).then(warnings => {
+          if (version === adviceVersion.current) {
+            setAdvice({ definition, warnings: warnings ?? [] })
+            setSummary({ definition, warnings: warnings ?? [] })
+          }
+        }, () => {
+          if (version === adviceVersion.current) setSummary({ definition, warnings: [], unavailable: true })
+        })
+      }
     })
   }
 
@@ -163,6 +196,11 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
       </>}
     </header>
     {error && <div className="wf-alert" role="alert">{error}</div>}
+    {!yaml && summary && draft && summary.definition === draft.definition && (summary.unavailable || summary.warnings.length > 0) &&
+      <div className="wf-alert" role="status">
+        {summary.unavailable ? 'Could not load workflow warnings.' : summary.warnings.map((warning, i) =>
+          <span key={i}>Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}</span>)}
+      </div>}
     {discarding && draft && <div className="wf-alert">
       Discard unsaved edits?
       <button disabled={busy} onClick={clear}>Keep editing</button>
@@ -172,6 +210,9 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
       {yaml && <section className="wf-yaml">
         <label htmlFor="workflow-source">Workflow YAML</label>
         <small id="yaml-note">Comments and key order are not preserved. Saving creates a new version for review.</small>
+        {warnings.map((warning, i) => <p className="wf-warning" key={i}>
+          Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}
+        </p>)}
         <textarea id="workflow-source" aria-describedby="yaml-note" spellCheck={false} value={yaml.value}
           onChange={event => {
             clear()
@@ -179,7 +220,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
             setDirty(event.target.value !== yaml.original)
           }} />
       </section>}
-      <Editor hidden={!!yaml} active={editing && !yaml} definition={draft.definition} issues={issues} update={definition => {
+      <Editor hidden={!!yaml} active={editing && !yaml} definition={draft.definition} issues={issues} warnings={warnings} update={definition => {
         clear()
         setDraft({ ...draft, definition })
         setDirty(true)
