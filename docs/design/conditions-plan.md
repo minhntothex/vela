@@ -25,7 +25,8 @@ Each row requires explicit dispatch. Only the first two rows may begin from the 
 | C1.1b | X1 | C1.1a | Durable decisions, guarded step advancement, replay and approval checks across storage and engine. Coordinate any migration before editing. |
 | C1.1c-editor-api | X2 | C1.1a-gate | App validation warnings, reference choices, generated Wails bindings and typed fixtures. Independent of storage and execution. |
 | C1.1c | X1 | C1.1b, C1.1c-editor-api | Run preview and history DTOs. Regenerate bindings and adapt callers. |
-| C1.2b | X2 | C1.2a, C1.1c | Connect panel, YAML, warnings, approval preview, history and monitor. Update workflow guide and runnable example. |
+| C1.2b-authoring | X2 | C1.2a, C1.1c-editor-api | Connect the panel, YAML and warnings. |
+| C1.2b | X2 | C1.2b-authoring, C1.1c | Connect approval preview, history and monitor. Update workflow guide and runnable example. |
 | C1.3 | X1 | C1.2b | Integrated acceptance with isolated data. Separate live smoke only after offline review and authorization. |
 
 ### C1.1a
