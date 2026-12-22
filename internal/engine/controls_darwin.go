@@ -47,6 +47,39 @@ func (s *Scheduler) Skip(ctx context.Context, id, stepID string, sequence int64)
 	return s.Snapshots.SkipStep(ctx, id, stepID, sequence, s.AllowSkip)
 }
 
+// LimitReachedError asks the caller to explicitly continue or cancel.
+type LimitReachedError struct{}
+
+func (LimitReachedError) Error() string { return "loop limit requires a decision" }
+
+// ContinuePastLimit checks the stopped workspace and records a decision without dispatching.
+func (s *Scheduler) ContinuePastLimit(ctx context.Context, id, stepID string, sequence int64) error {
+	if s.Snapshots == nil || s.Artifacts == nil || s.AllowSkip == nil || !s.AllowSkip(id, stepID) {
+		return storage.ErrStale
+	}
+	c, err := s.Snapshots.LoadCheckpoint(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c.Status != Paused || c.LastSequence != sequence || c.NextStep >= len(c.Steps) || c.Steps[c.NextStep].StepID != stepID {
+		return storage.ErrStale
+	}
+	snap, err := s.Snapshots.LoadRunSnapshot(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !snap.Version.Definition.Steps[c.NextStep].Type.LoopLimit() {
+		return storage.ErrStale
+	}
+	if err := s.verifyStopped(ctx, snap, c); err != nil {
+		return err
+	}
+	if _, err := s.restore(ctx, snap, c); err != nil {
+		return err
+	}
+	return s.Snapshots.ContinuePastLimit(ctx, id, stepID, sequence)
+}
+
 // Resume claims only a validated paused checkpoint. A concurrent change
 // invalidates the claim. No running or failed attempt is replayed.
 func (s *Scheduler) Resume(ctx context.Context, id string) (Execution, error) {
@@ -88,7 +121,8 @@ func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status)
 	step := d.Steps[c.NextStep]
 	// Refuse the claim when a step that will run cannot be prepared. A step its
 	// condition skips is never prepared, and an unreadable condition is left to
-	// dispatch, which fails the run.
+	// dispatch, which fails the run, or pauses it at a loop limit record. A
+	// record that its conditions do not skip waits for ContinuePastLimit.
 	var prepared *workflow.ResolvedStep
 	if !step.Disabled {
 		resolver := s.resolver(out)
@@ -97,6 +131,9 @@ func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status)
 		}
 		decision, err := decide(resolver, d, snap.Frozen, c.Conditions, c.NextStep)
 		if err == nil && (decision == nil || decision.Outcome == storage.ConditionRun) {
+			if step.Type.LoopLimit() {
+				return out, LimitReachedError{}
+			}
 			if step.Type == workflow.Approval {
 				_, err = verifyEvidence(resolver, d, step)
 			} else {
@@ -196,6 +233,12 @@ func (s *Scheduler) restore(ctx context.Context, snap storage.RunSnapshot, c sto
 			continue
 		}
 		if record.Status == Skipped {
+			continue
+		}
+		if step.Type.LoopLimit() {
+			if record.Status != Completed || len(record.Attempts) != 0 {
+				return Execution{}, storage.ErrStale
+			}
 			continue
 		}
 		if source, ok := c.Reused[step.ID]; ok {

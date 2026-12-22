@@ -102,7 +102,11 @@ func (d Decisions) scope(ctx context.Context, snap storage.RunSnapshot, c storag
 			a.Outputs[m.Name] = m
 		}
 	}
-	resolver := StepResolver{RunID: c.ID, Artifacts: d.Artifacts, Accepted: accepted, sources: c.Reused}
+	steps := make(map[string]Status, len(c.Steps))
+	for _, step := range c.Steps {
+		steps[step.StepID] = step.Status
+	}
+	resolver := StepResolver{RunID: c.ID, Artifacts: d.Artifacts, Accepted: accepted, sources: c.Reused, ran: func(id string) bool { return steps[id] == Completed }}
 	evidence, err := verifyEvidence(resolver, def, gate)
 	if err != nil {
 		return storage.GateScope{}, storage.ErrStale

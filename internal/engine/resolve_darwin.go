@@ -26,6 +26,7 @@ type StepResolver struct {
 	AllowPath    func(stepID, path string) bool
 	conditions   map[string]storage.ConditionDecision
 	steps        map[string]Status
+	ran          func(string) bool
 }
 
 // Resolve prepares a step from its run snapshot and accepted producer outputs.
@@ -37,6 +38,7 @@ func (r StepResolver) Resolve(d workflow.Definition, frozen workflow.Frozen, ste
 		ContextFiles: r.ContextFiles,
 		ReadOutput:   r.readTextOutput,
 		AllowPath:    r.AllowPath,
+		Ran:          r.ran,
 	})
 }
 
@@ -48,7 +50,7 @@ func (r StepResolver) readTextOutput(ref workflow.OutputReference) (string, erro
 }
 
 func (r StepResolver) conditionsFor(d workflow.Definition, frozen workflow.Frozen, stepID string) (bool, []workflow.ConditionResult, error) {
-	return workflow.ResolveConditions(d, frozen, stepID, workflow.ResolveOptions{ContextFiles: r.ContextFiles, ReadOutput: r.readTextOutput})
+	return workflow.ResolveConditions(d, frozen, stepID, workflow.ResolveOptions{ContextFiles: r.ContextFiles, ReadOutput: r.readTextOutput, Ran: r.ran})
 }
 
 func (r StepResolver) readOutput(ref workflow.OutputReference) (string, error) {
