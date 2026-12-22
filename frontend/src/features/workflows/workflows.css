@@ -46,6 +46,11 @@
 .wf .configuration .label-line { margin-top: 12px; font-size: 13px }
 .wf .label-line select { width: auto; font-size: 12px; padding: 4px }
 .wf .configuration details { margin-top: 14px }
+.wf .wf-conditions { margin: 18px 0 }
+.wf .wf-conditions h3 { margin: 0 }
+.wf .wf-conditions p, .wf .wf-warning { font-size: 13px }
+.wf .wf-warning, .wf .wf-conditions [role=alert] { color: var(--warning) }
+.wf .wf-yaml .wf-warning { flex: none; margin: 6px 0 }
 .wf .wf-alert { color: var(--warning); background: color-mix(in srgb, var(--warning) 9%, var(--paper)); font-size: 13px; padding: 8px 16px; max-height: 24%; overflow: auto; flex: none }
 .wf .wf-alert button { color: inherit; text-decoration: underline }
 .wf .step-list > select { display: none }

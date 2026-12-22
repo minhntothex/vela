@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Workflows } from './Workflows'
 import { newStep, OutputSource, stepIssues, StepType, type Workflow } from './definition'
@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ValidateWorkflow: vi.fn(), SaveWorkflow: vi.fn(),
   DuplicateWorkflow: vi.fn(), RemoveWorkflow: vi.fn(), ImportWorkflow: vi.fn(), ExportWorkflow: vi.fn(),
   ConfirmWorkflow: vi.fn(), ReviewWorkflow: vi.fn(), ListProfiles: vi.fn(), PromptReferences: vi.fn(),
-  ValidateWorkflowYAML: vi.fn(), SaveWorkflowYAML: vi.fn(),
+  ValidateWorkflowYAML: vi.fn(), SaveWorkflowYAML: vi.fn(), ConditionReferences: vi.fn(), WorkflowWarnings: vi.fn(), WorkflowYAMLWarnings: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => ({}))
@@ -28,6 +28,9 @@ beforeEach(() => {
   api.ListWorkflows.mockResolvedValue([summary])
   api.ListProfiles.mockResolvedValue([{ id: 'p1', name: 'Deep', agent: 'codex' }, { id: 'p2', name: 'Quick', agent: 'claude' }])
   api.GetWorkflow.mockResolvedValue(saved)
+  api.ConditionReferences.mockResolvedValue([])
+  api.WorkflowWarnings.mockResolvedValue([])
+  api.WorkflowYAMLWarnings.mockResolvedValue([])
   api.SaveWorkflow.mockImplementation(async (w: Workflow) => ({ ...w, id: 'saved', versionId: 'v2' }))
 })
 afterEach(() => {
@@ -48,6 +51,151 @@ async function editor() {
   click('Release')
   await screen.findByLabelText('Prompt')
 }
+
+test('condition drafts survive navigation and reorder for every step kind', async () => {
+  api.ConditionReferences.mockImplementation(async (_definition, index) => index === 0 ? ['inputs.ticket'] : ['inputs.ticket', 'steps.plan.outputs.spec.content'])
+  await editor()
+  click('+ Add condition')
+  await waitFor(() => expect(within(screen.getByLabelText('Run only when')).getByRole('option', { name: 'inputs.ticket' })).toBeTruthy())
+  fill('Reference', 'inputs.ticket')
+  fill('Test', 'equals')
+  fill('Value', '  {{literal}}\n雪  ')
+  fill('Selected step', '1')
+  click('+ Add condition')
+  expect(screen.getByText(/approval is skipped/)).toBeTruthy()
+  fill('Selected step', '2')
+  click('+ Add condition')
+  fill('Selected step', '0')
+  expect((screen.getByLabelText('Value') as HTMLTextAreaElement).value).toBe('  {{literal}}\n雪  ')
+  fill('Value', '')
+  fireEvent.click(screen.getByRole('button', { name: 'Move down' }))
+  expect((screen.getByLabelText('Value') as HTMLTextAreaElement).value).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: 'Move up' }))
+  fireEvent.click(screen.getByText('Validate'))
+  await waitFor(() => expect(api.ValidateWorkflow).toHaveBeenCalled())
+  expect(api.ValidateWorkflow.mock.lastCall?.[0].Steps[0].When).toEqual([{ Ref: 'inputs.ticket', Test: 'equals', Value: '' }])
+  click('Save')
+  await waitFor(() => expect(api.SaveWorkflow).toHaveBeenCalled())
+  expect(api.SaveWorkflow.mock.lastCall?.[0].definition.Steps[0].When).toEqual([{ Ref: 'inputs.ticket', Test: 'equals', Value: '' }])
+})
+
+test('conditions retain stale references and ignore outdated choices', async () => {
+  let resolveOld!: (refs: string[]) => void
+  api.ConditionReferences.mockImplementation((_definition, index) => index === 0
+    ? new Promise<string[]>(resolve => { resolveOld = resolve }) : Promise.resolve(['inputs.current']))
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Steps: [
+    { ...plan, When: [{ Ref: 'inputs.old', Test: 'present', Value: null }] }, gate, build,
+  ] } })
+  await editor()
+  await waitFor(() => expect(resolveOld).toBeTypeOf('function'))
+  fill('Selected step', '1')
+  click('+ Add condition')
+  await screen.findByRole('option', { name: 'inputs.current' })
+  await act(async () => resolveOld(['inputs.stale']))
+  expect(screen.queryByRole('option', { name: 'inputs.stale' })).toBeNull()
+  fill('Selected step', '0')
+  await waitFor(() => expect(api.ConditionReferences.mock.lastCall?.[1]).toBe(0))
+  await act(async () => resolveOld([]))
+  await screen.findByText('Reference is no longer available. Choose another reference.')
+  expect((screen.getByLabelText('Reference') as HTMLSelectElement).value).toBe('inputs.old')
+})
+
+test('shows consumer warnings in form and YAML and discards stale responses', async () => {
+  let resolveOld!: (warnings: { kind: string; consumer: string; producer: string; output: string; message: string }[]) => void
+  const warning = { kind: 'conditionally_empty', consumer: 'build', producer: 'plan', output: 'spec', message: 'Output may be empty.' }
+  api.WorkflowWarnings.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve })).mockResolvedValue([warning])
+  api.WorkflowYAMLWarnings.mockResolvedValue([warning])
+  api.ExportWorkflow.mockResolvedValue('version: 1')
+  await editor()
+  await waitFor(() => expect(resolveOld).toBeTypeOf('function'))
+  fill('Prompt', 'Changed')
+  fill('Selected step', '2')
+  await screen.findByText(/Step build · plan.spec: Output may be empty/)
+  await act(async () => resolveOld([{ ...warning, message: 'Old warning' }]))
+  expect(screen.queryByText(/Old warning/)).toBeNull()
+  click('Save')
+  await screen.findByText('Saved locally')
+  api.GetWorkflow.mockResolvedValue(await api.SaveWorkflow.mock.results[0].value)
+  click('YAML')
+  const yaml = await screen.findByLabelText('Workflow YAML')
+  await within(yaml.closest('section')!).findByText(/Step build · plan.spec: Output may be empty/)
+  expect(api.WorkflowYAMLWarnings).toHaveBeenCalledWith('version: 1')
+})
+
+test('ignores warnings from an older YAML draft', async () => {
+  let resolveOld!: (warnings: { kind: string; consumer: string; producer: string; output: string; message: string }[]) => void
+  api.ExportWorkflow.mockResolvedValue('first')
+  api.WorkflowYAMLWarnings.mockImplementation(source => source === 'first'
+    ? new Promise(resolve => { resolveOld = resolve }) : Promise.resolve([]))
+  await editor()
+  click('YAML')
+  await screen.findByLabelText('Workflow YAML')
+  await waitFor(() => expect(resolveOld).toBeTypeOf('function'))
+  fill('Workflow YAML', 'second')
+  await waitFor(() => expect(api.WorkflowYAMLWarnings).toHaveBeenCalledWith('second'))
+  await act(async () => resolveOld([{ kind: 'conditionally_empty', consumer: 'build', producer: 'plan', output: 'spec', message: 'Old YAML warning' }]))
+  expect(screen.queryByText(/Old YAML warning/)).toBeNull()
+})
+
+test('coalesces automatic calls and avoids reference reloads for literal edits', async () => {
+  api.ConditionReferences.mockResolvedValue(['inputs.ticket'])
+  await editor()
+  await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalled())
+  await waitFor(() => expect(api.WorkflowWarnings).toHaveBeenCalled())
+  api.ConditionReferences.mockClear()
+  api.WorkflowWarnings.mockClear()
+  vi.useFakeTimers()
+  try {
+    fill('Prompt', 'one')
+    fill('Prompt', 'two')
+    fill('Prompt', 'three')
+    expect(api.WorkflowWarnings).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+    expect(api.WorkflowWarnings).toHaveBeenCalledTimes(1)
+    expect(api.ConditionReferences).not.toHaveBeenCalled()
+    fill('Step ID', 'one')
+    fill('Step ID', 'two')
+    fill('Step ID', 'three')
+    await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+    expect(api.ConditionReferences).toHaveBeenCalledTimes(1)
+    expect(api.WorkflowWarnings).toHaveBeenCalledTimes(2)
+  } finally { vi.useRealTimers() }
+})
+
+test('explicit validation shows warnings for another step while automatic advice is pending', async () => {
+  let finishOld!: (warnings: { kind: string; consumer: string; producer: string; output: string; message: string }[]) => void
+  const warning = { kind: 'conditionally_empty', consumer: 'build', producer: 'plan', output: 'spec', message: 'Output may be empty.' }
+  api.WorkflowWarnings.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve })).mockResolvedValue([warning])
+  await editor()
+  await waitFor(() => expect(finishOld).toBeTypeOf('function'))
+  click('Validate')
+  await waitFor(() => expect(api.ValidateWorkflow).toHaveBeenCalledTimes(1))
+  const summary = await screen.findByRole('status')
+  expect(summary.textContent).toContain('Step build · plan.spec: Output may be empty.')
+  await act(async () => finishOld([{ ...warning, message: 'Outdated' }]))
+  expect(screen.queryByText(/Outdated/)).toBeNull()
+  fill('Prompt', 'New draft')
+  expect(screen.queryByRole('status')).toBeNull()
+})
+
+test('coalesces automatic YAML warnings while keeping the latest draft', async () => {
+  api.ExportWorkflow.mockResolvedValue('version: 1')
+  await editor()
+  click('YAML')
+  await screen.findByLabelText('Workflow YAML')
+  await waitFor(() => expect(api.WorkflowYAMLWarnings).toHaveBeenCalled())
+  api.WorkflowYAMLWarnings.mockClear()
+  vi.useFakeTimers()
+  try {
+    fill('Workflow YAML', 'one')
+    fill('Workflow YAML', 'two')
+    fill('Workflow YAML', 'three')
+    expect(api.WorkflowYAMLWarnings).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+    expect(api.WorkflowYAMLWarnings).toHaveBeenCalledTimes(1)
+    expect(api.WorkflowYAMLWarnings).toHaveBeenCalledWith('three')
+  } finally { vi.useRealTimers() }
+})
 
 test('Insert variable uses the current draft, replaces the selection and returns the caret', async () => {
   const refs = ['{{ inputs.task }}', '{{ project.context.rules }}']
