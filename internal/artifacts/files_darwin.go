@@ -9,6 +9,8 @@ import (
 	"syscall"
 )
 
+var errFileTooLarge = errors.New("artifact exceeds byte limit")
+
 func relativeFile(name string) bool {
 	return name != "." && fs.ValidPath(name) && !strings.ContainsAny(name, "\\:\x00")
 }
@@ -53,7 +55,7 @@ func readFile(root *os.Root, name string, limit int64, verify func([]byte, fs.Fi
 		return nil, errors.New("artifact source changed before read")
 	}
 	if opened.Size() > limit {
-		return nil, errors.New("artifact exceeds byte limit")
+		return nil, errFileTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {

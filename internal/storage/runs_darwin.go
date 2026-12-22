@@ -165,6 +165,9 @@ func AttemptReason(status Status, cause error) string {
 	case status == Interrupted:
 		return string(status)
 	default:
+		if reason, ok := artifacts.OutputFailure(cause); status == Failed && ok {
+			return reason
+		}
 		var provider redact.ProviderError
 		if status == Failed && errors.As(cause, &provider) && provider.Error() != "" {
 			return provider.Error()
