@@ -1,9 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ControlPreview, PermissionInteraction, ReplayPage, ResolvedStepInputs, RunResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { LogPage } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Status, type HistoryPage, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Vela } from '../../Vela'
+import { DecisionPanel } from './DecisionPanel'
 import { LiveMonitor } from './LiveMonitor'
 
 vi.mock('@wailsio/runtime', () => ({
@@ -160,6 +162,13 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+// A *ByRole query over the whole app computes a role and name for every element
+// under it, and the first one also warms up the tools. Find the element by label or
+// text, which still fails on a duplicate,
+// then check its role and name among its siblings.
+const buttonRole = (el: HTMLElement, name: string | RegExp) => within(el.parentElement!).getByRole('button', { name })
+// The section has the run's name while its snapshot is still loading; the workflow heading does not.
+const loadedRun = (id: string, workflow: string) => screen.findByText(workflow, { selector: `section[aria-label="Run ${id}"] h2` })
 test('exercises failure, retry, rejection feedback, linked rerun, and approval through Vela UI', async () => {
   const evidenceArt = {
     runId: 'run-parent',
@@ -316,18 +325,20 @@ test('exercises failure, retry, rejection feedback, linked rerun, and approval t
   window.history.replaceState(null, '', '/#/runs/run-parent')
   render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
 
-  await screen.findByRole('region', { name: 'Run run-parent' })
-  expect(screen.getByRole('alert').textContent).toContain('exit status 1')
+  await loadedRun('run-parent', 'Feature delivery')
+  const alerts = document.querySelectorAll('[role="alert"]')
+  expect(alerts).toHaveLength(1)
+  expect(within(alerts[0].parentElement!).getByRole('alert').textContent).toContain('exit status 1')
 
   // 1. Retry failed step after reviewing which steps will run.
-  fireEvent.click(screen.getByRole('button', { name: 'Retry test' }))
-  const confirmRetry = await screen.findByRole('region', { name: 'Confirm execution action' })
+  fireEvent.click(buttonRole(screen.getByText('Retry test', { selector: 'button' }), 'Retry test'))
+  const confirmRetry = await screen.findByLabelText('Confirm execution action', { selector: '[role="region"]' })
   within(confirmRetry).getByText('plan, implement')
   within(confirmRetry).getByText('test, approve, summary')
   fireEvent.click(within(confirmRetry).getByRole('button', { name: 'Confirm' }))
 
   // 2. Workflow approval panel appears; reject with feedback.
-  const approvalPanel = await screen.findByRole('region', { name: 'Workflow approval' })
+  const approvalPanel = await screen.findByLabelText('Workflow approval', { selector: 'section' })
   within(approvalPanel).getByText('Workflow decision')
   within(approvalPanel).getByRole('button', { name: 'Inspect tests.txt' })
   fireEvent.change(within(approvalPanel).getByLabelText('Approval feedback'), {
@@ -344,9 +355,9 @@ test('exercises failure, retry, rejection feedback, linked rerun, and approval t
   }))
 
   // 3. Click "Rerun with feedback", verify prefilled feedback & step impact, confirm linked rerun.
-  const rerunBtn = await screen.findByRole('button', { name: 'Rerun with feedback' })
+  const rerunBtn = buttonRole(await screen.findByText('Rerun with feedback', { selector: 'button' }), 'Rerun with feedback')
   fireEvent.click(rerunBtn)
-  const confirmRerun = await screen.findByRole('region', { name: 'Confirm execution action' })
+  const confirmRerun = await screen.findByLabelText('Confirm execution action', { selector: '[role="region"]' })
   within(confirmRerun).getByText('implement, test, approve, summary')
   expect((within(confirmRerun).getByLabelText('Rerun feedback') as HTMLTextAreaElement).value).toBe('Cover empty cursor case')
   fireEvent.click(within(confirmRerun).getByRole('button', { name: 'Confirm' }))
@@ -360,11 +371,12 @@ test('exercises failure, retry, rejection feedback, linked rerun, and approval t
   })
 
   // 4. Vela navigates to the linked child run with its fresh approval gate and parent link.
-  await screen.findByRole('region', { name: 'Run run-child' })
+  await screen.findByLabelText('Run run-child', { selector: 'section' })
   expect(window.location.hash).toBe('#/runs/run-child')
-  await screen.findByRole('button', { name: /Parent run #run-pare/ })
+  const parentLink = await screen.findByText(/Parent run #run-pare/, { selector: 'button' })
+  buttonRole(parentLink, /Parent run #run-pare/)
 
-  const childApproval = await screen.findByRole('region', { name: 'Workflow approval' })
+  const childApproval = await screen.findByLabelText('Workflow approval', { selector: 'section' })
   fireEvent.click(within(childApproval).getByRole('button', { name: 'Approve and continue' }))
 
   await waitFor(() => {
@@ -424,8 +436,8 @@ test('distinguishes workflow approvals from agent tool permissions and gates int
   } satisfies PermissionInteraction])
 
   const first = render(<LiveMonitor runId="run-perm" onBack={vi.fn()} />)
-  const toolPanel = await screen.findByRole('region', { name: 'Agent tool requests' })
-  expect(screen.queryByRole('region', { name: 'Workflow approval' })).toBeNull()
+  const toolPanel = await screen.findByLabelText('Agent tool requests', { selector: 'section' })
+  expect(screen.queryByLabelText('Workflow approval')).toBeNull()
   within(toolPanel).getByText('Agent tool request')
   within(toolPanel).getByText(/not supported by this adapter session/)
   expect(within(toolPanel).queryByRole('button', { name: 'Allow tool' })).toBeNull()
@@ -448,7 +460,7 @@ test('distinguishes workflow approvals from agent tool permissions and gates int
   runsApi.RespondPermission.mockResolvedValue(undefined)
 
   render(<LiveMonitor runId="run-perm" onBack={vi.fn()} />)
-  const interactivePanel = await screen.findByRole('region', { name: 'Agent tool requests' })
+  const interactivePanel = await screen.findByLabelText('Agent tool requests', { selector: 'section' })
   within(interactivePanel).getByText('Edit demo.txt')
   fireEvent.click(within(interactivePanel).getByRole('button', { name: 'Allow tool' }))
 
@@ -501,18 +513,18 @@ test('supports pause, skip, resume, run again, and shows truncated resolved inpu
   runsApi.SkipStep.mockResolvedValue(undefined)
 
   render(<LiveMonitor runId="run-ctrl" onBack={vi.fn()} />)
-  await screen.findByRole('region', { name: 'Run run-ctrl' })
+  await loadedRun('run-ctrl', 'Control Suite')
 
   // Check Skip control confirmation & invocation.
-  fireEvent.click(screen.getByRole('button', { name: 'Skip step2' }))
-  const confirm = await screen.findByRole('region', { name: 'Confirm execution action' })
+  fireEvent.click(buttonRole(screen.getByText('Skip step2', { selector: 'button' }), 'Skip step2'))
+  const confirm = await screen.findByLabelText('Confirm execution action', { selector: '[role="region"]' })
   fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }))
   await waitFor(() => {
     expect(runsApi.SkipStep).toHaveBeenCalledWith({ runId: 'run-ctrl', stepId: 'step2', sequence: 4 })
   })
 
   // Check truncated resolved input notice.
-  fireEvent.click(screen.getByRole('tab', { name: 'Resolved inputs' }))
+  fireEvent.click(screen.getByText('Resolved inputs', { selector: '[role="tab"]' }))
   await screen.findByText('Resolved input preview was truncated to the preview size limit.')
 })
 
@@ -555,14 +567,14 @@ test('offers reopening an expired approval gate and refreshes once reopened', as
   })
 
   render(<LiveMonitor runId="run-exp" onBack={vi.fn()} />)
-  const panel = await screen.findByRole('region', { name: 'Workflow approval' })
+  const panel = await screen.findByLabelText('Workflow approval', { selector: 'section' })
   within(panel).getByText('Approval review expired at approve')
   fireEvent.click(within(panel).getByRole('button', { name: 'Reopen approval review' }))
 
   await waitFor(() => {
     expect(runsApi.ReopenApproval).toHaveBeenCalledWith('run-exp', 'approve')
   })
-  await screen.findByRole('button', { name: 'Approve and continue' })
+  buttonRole(await screen.findByText('Approve and continue', { selector: 'button' }), 'Approve and continue')
 })
 
 test('enables Pause immediately while a retried run is still executing and opens a still-running child rerun', async () => {
@@ -625,10 +637,10 @@ test('enables Pause immediately while a retried run is still executing and opens
   runsApi.RetryStep.mockRejectedValueOnce(new Error('run unavailable, cancelled or changed'))
   window.history.replaceState(null, '', '/#/runs/run-live-parent')
   render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
-  await screen.findByRole('region', { name: 'Run run-live-parent' })
+  await loadedRun('run-live-parent', 'Live Control Flow')
 
-  fireEvent.click(screen.getByRole('button', { name: 'Retry test' }))
-  const confirm1 = await screen.findByRole('region', { name: 'Confirm execution action' })
+  fireEvent.click(buttonRole(screen.getByText('Retry test', { selector: 'button' }), 'Retry test'))
+  const confirm1 = await screen.findByLabelText('Confirm execution action', { selector: '[role="region"]' })
   fireEvent.click(within(confirm1).getByRole('button', { name: 'Confirm' }))
   await screen.findByText(/Action could not be applied/)
 
@@ -645,24 +657,24 @@ test('enables Pause immediately while a retried run is still executing and opens
   runsApi.PauseRun.mockResolvedValue(undefined)
 
   fireEvent.click(within(confirm1).getByRole('button', { name: 'Confirm' }))
-  const pauseBtn = await screen.findByRole('button', { name: 'Pause' }) as HTMLButtonElement
+  const pauseBtn = buttonRole(await screen.findByText('Pause', { selector: 'button' }), 'Pause') as HTMLButtonElement
   expect(pauseBtn.disabled).toBe(false)
-  expect(screen.queryByRole('region', { name: 'Confirm execution action' })).toBeNull()
+  expect(screen.queryByLabelText('Confirm execution action')).toBeNull()
 
   fireEvent.click(pauseBtn)
   await waitFor(() => expect(runsApi.PauseRun).toHaveBeenCalledWith('run-live-parent'))
 
   // 3. Linked rerun opens child run immediately while child is STILL Running with Pause enabled.
   parentDetail = { ...parentDetail, status: Status.Failed, lastSequence: 8, steps: makeSteps({ testStatus: Status.Failed }) }
-  fireEvent.click(screen.getByRole('button', { name: '← Executions' }))
+  fireEvent.click(buttonRole(screen.getByText('← Executions', { selector: 'button' }), '← Executions'))
   window.history.replaceState(null, '', '/#/runs/run-live-parent')
   fireEvent(window, new HashChangeEvent('hashchange'))
-  await screen.findByRole('region', { name: 'Run run-live-parent' })
+  await loadedRun('run-live-parent', 'Live Control Flow')
 
-  const stepBtns = within(screen.getByRole('list', { name: 'Execution steps' })).getAllByRole('button')
+  const stepBtns = within(screen.getByLabelText('Execution steps', { selector: 'ol' })).getAllByRole('button')
   fireEvent.click(stepBtns[1]) // select implement
-  fireEvent.click(screen.getByRole('button', { name: 'Rerun from implement' }))
-  const confirmRerun = await screen.findByRole('region', { name: 'Confirm execution action' })
+  fireEvent.click(buttonRole(screen.getByText(/^Rerun from/, { selector: 'button' }), 'Rerun from implement'))
+  const confirmRerun = await screen.findByLabelText('Confirm execution action', { selector: '[role="region"]' })
   runsApi.RerunFromStep.mockResolvedValueOnce({
     id: 'run-live-child',
     status: 'running',
@@ -671,9 +683,9 @@ test('enables Pause immediately while a retried run is still executing and opens
   } satisfies RunResult)
   fireEvent.click(within(confirmRerun).getByRole('button', { name: 'Confirm' }))
 
-  await screen.findByRole('region', { name: 'Run run-live-child' })
+  await loadedRun('run-live-child', 'Live Control Flow')
   expect(window.location.hash).toBe('#/runs/run-live-child')
-  const childPause = await screen.findByRole('button', { name: 'Pause' }) as HTMLButtonElement
+  const childPause = buttonRole(await screen.findByText('Pause', { selector: 'button' }), 'Pause') as HTMLButtonElement
   expect(childPause.disabled).toBe(false)
   fireEvent.click(childPause)
   await waitFor(() => expect(runsApi.PauseRun).toHaveBeenCalledWith('run-live-child'))
@@ -713,7 +725,96 @@ test('shows safe project-mismatch error on approval decision instead of generic 
   runsApi.DecideApproval.mockRejectedValueOnce(new Error(mismatchReason))
 
   render(<LiveMonitor runId="run-proj-mismatch" onBack={vi.fn()} />)
-  const panel = await screen.findByRole('region', { name: 'Workflow approval' })
+  const panel = await screen.findByLabelText('Workflow approval', { selector: 'section' })
   fireEvent.click(within(panel).getByRole('button', { name: 'Approve and continue' }))
   await within(panel).findByText(mismatchReason)
+})
+
+function gated(runId: string, gateId: string): RunDetail {
+  return {
+    runId, projectName: 'atlas-api', workflowId: 'wf-1', workflowVersionId: 'ver-1', workflowName: 'Gates',
+    status: Status.AwaitingApproval, nextStep: 0, lastSequence: 1,
+    startedAt: '2026-01-01T10:00:00Z', updatedAt: '2026-01-01T10:00:00Z',
+    inputs: {}, steps: [], approvals: [], pendingPermissions: [],
+    pendingApproval: {
+      id: gateId, stepId: gateId, target: 'summary', action: 'Review ' + gateId, decision: 'pending',
+      evidenceVersion: 'cccccccccccccccc', expiresMs: 0, createdMs: 0, evidence: [],
+    },
+  }
+}
+
+// Layout effects run before passive ones, so this acts in the commit that shows
+// an approval, ahead of anything an effect would do afterwards.
+function OnCommit({ run }: { run?: () => void }) {
+  useLayoutEffect(() => { run?.() }, [run])
+  return null
+}
+
+const onRunChanged = vi.fn()
+const panel = (detail: RunDetail, run?: () => void) => <>
+  <DecisionPanel detail={detail} onRunChanged={onRunChanged}
+    onInspectEvidence={vi.fn()} onRequestRerunWithFeedback={vi.fn()} />
+  <OnCommit run={run} />
+</>
+const feedbackBox = () => screen.getByLabelText('Approval feedback') as HTMLTextAreaElement
+const type = (value: string) => fireEvent.change(feedbackBox(), { target: { value } })
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+// Inside a commit, use plain DOM events: fireEvent starts its own act() there.
+function typeInCommit(value: string) {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(feedbackBox(), value)
+  feedbackBox().dispatchEvent(new Event('input', { bubbles: true }))
+}
+const pressInCommit = (name: string) => screen.getByRole('button', { name }).click()
+
+test('keeps feedback typed in the commit that shows an approval', () => {
+  runsApi.DecideApproval.mockReturnValue(new Promise(() => {}))
+  const view = render(panel(gated('run-a', 'gate-1'), () => typeInCommit('first note')))
+  expect(feedbackBox().value).toBe('first note')
+
+  view.rerender(panel(gated('run-a', 'gate-2'), () => typeInCommit('second note')))
+  expect(feedbackBox().value).toBe('second note')
+  press('Reject')
+  expect(runsApi.DecideApproval).toHaveBeenLastCalledWith(expect.objectContaining({ approvalId: 'gate-2', feedback: 'second note' }))
+})
+
+test.each([
+  ['approval', 'run-a', 'gate-2'],
+  ['run', 'run-b', 'gate-1'],
+])('never offers or sends feedback typed for another %s', (_, runId, gateId) => {
+  runsApi.DecideApproval.mockReturnValue(new Promise(() => {}))
+  const view = render(panel(gated('run-a', 'gate-1')))
+  type('for the first gate')
+
+  let shown: string | undefined
+  view.rerender(panel(gated(runId, gateId), () => {
+    shown = feedbackBox().value
+    pressInCommit('Reject')
+  }))
+  expect(shown).toBe('')
+  expect(runsApi.DecideApproval).toHaveBeenLastCalledWith(expect.objectContaining({ runId, approvalId: gateId, feedback: '' }))
+})
+
+test('keeps feedback when the same approval is delivered again', () => {
+  const view = render(panel(gated('run-a', 'gate-1')))
+  type('still here')
+  view.rerender(panel(gated('run-a', 'gate-1')))
+  expect(feedbackBox().value).toBe('still here')
+})
+
+test.each(['accepted', 'refused'])('a decision %s late leaves the next approval alone', async outcome => {
+  let settle!: () => void
+  runsApi.DecideApproval.mockReturnValue(new Promise((resolve, reject) => {
+    settle = () => outcome === 'accepted' ? resolve(undefined) : reject(new Error('stale'))
+  }))
+  const view = render(panel(gated('run-a', 'gate-1')))
+  press('Approve and continue')
+  view.rerender(panel(gated('run-a', 'gate-2')))
+  type('for the second gate')
+
+  await act(async () => settle())
+  expect(feedbackBox().value).toBe('for the second gate')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect((screen.getByRole('button', { name: 'Reject' }) as HTMLButtonElement).disabled).toBe(false)
+  expect(onRunChanged).toHaveBeenCalledTimes(outcome === 'accepted' ? 1 : 0)
 })

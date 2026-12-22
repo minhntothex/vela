@@ -52,11 +52,20 @@ async function editor() {
   await screen.findByLabelText('Prompt')
 }
 
+// A *ByRole query over the whole editor computes a role and name for every element.
+// Find the button by its label, then check its role and name among its siblings.
+function button(name: string) {
+  const parent = screen.getByLabelText(name, { selector: 'button' }).parentElement!
+  return within(parent).getByRole('button', { name })
+}
+
 test('condition drafts survive navigation and reorder for every step kind', async () => {
   api.ConditionReferences.mockImplementation(async (_definition, index) => index === 0 ? ['inputs.ticket'] : ['inputs.ticket', 'steps.plan.outputs.spec.content'])
   await editor()
   click('+ Add condition')
-  await waitFor(() => expect(within(screen.getByLabelText('Run only when')).getByRole('option', { name: 'inputs.ticket' })).toBeTruthy())
+  const conditions = () => within(screen.getByLabelText('Run only when'))
+  await waitFor(() => conditions().getByText('inputs.ticket', { selector: 'option' }))
+  expect(within(conditions().getByLabelText('Reference')).getByRole('option', { name: 'inputs.ticket' })).toBeTruthy()
   fill('Reference', 'inputs.ticket')
   fill('Test', 'equals')
   fill('Value', '  {{literal}}\n雪  ')
@@ -68,9 +77,9 @@ test('condition drafts survive navigation and reorder for every step kind', asyn
   fill('Selected step', '0')
   expect((screen.getByLabelText('Value') as HTMLTextAreaElement).value).toBe('  {{literal}}\n雪  ')
   fill('Value', '')
-  fireEvent.click(screen.getByRole('button', { name: 'Move down' }))
+  fireEvent.click(button('Move down'))
   expect((screen.getByLabelText('Value') as HTMLTextAreaElement).value).toBe('')
-  fireEvent.click(screen.getByRole('button', { name: 'Move up' }))
+  fireEvent.click(button('Move up'))
   fireEvent.click(screen.getByText('Validate'))
   await waitFor(() => expect(api.ValidateWorkflow).toHaveBeenCalled())
   expect(api.ValidateWorkflow.mock.lastCall?.[0].Steps[0].When).toEqual([{ Ref: 'inputs.ticket', Test: 'equals', Value: '' }])
