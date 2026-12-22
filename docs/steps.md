@@ -159,6 +159,7 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | C1.1c | X1 | C1.1b, C1.1c-editor-api, C1.1c-history | Preview, review and controls expose conditional behavior without raw compared text. | Accepted in `7c65027` |
 | C1.2b-authoring | X2 | C1.2a, C1.1c-editor-api | Edit conditions in the panel and YAML, preserve drafts and surface advisories. | Accepted in `1f50772` |
 | C1.2b-monitor | X2 | C1.1c-history | The monitor explains condition skips from recorded decisions. Publish the workflow guide section and a runnable example. | Accepted in `2bb6f33` |
-| C1.2b | X2 | C1.2b-authoring, C1.2b-monitor, C1.1c | Show conditional behavior in run and control previews. Verify preview and monitor in WebView. | Active |
-| C1.3-offline | X1 | C1.1c, C1.2b-monitor | Run the published example through the app layer with fake CLIs. Cover both ticket paths, all-skipped completion, history, export and notifications. | Active |
-| C1.3 | X1 | C1.2b, C1.3-offline | Integrated checks, then the capped live Claude smoke with isolated data. | Planned |
+| C1.2b | X2 | C1.2b-authoring, C1.2b-monitor, C1.1c | Show conditional behavior in run and control previews. Verify preview and monitor in WebView. | Accepted in `01b93d4` |
+| C1.2c | X2 | C1.2b | Stop the decision panel from clearing typed feedback and make the frontend suite dependable under load. | Active |
+| C1.3-offline | X1 | C1.1c, C1.2b-monitor | Run the published example through the app layer with fake CLIs. Cover both ticket paths, all-skipped completion, history, export and notifications. | Accepted in `4f166cd` |
+| C1.3 | X1 | C1.2b, C1.2c, C1.3-offline | Integrated checks, then the capped live Claude smoke with isolated data. | Active |
