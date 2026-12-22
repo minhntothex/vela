@@ -143,3 +143,18 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | A1.1 | X2 | — | [Insert variable menu](../backlogs/insert-variable-menu.md). Add a small read-only binding that returns the valid references for a step, built from the rules in `internal/workflow/references.go`, so the frontend keeps no copy. The prompt editor gets an Insert menu listing the workflow inputs, the declared outputs of earlier enabled steps (`.content`, and `.path` only where the step type may read paths) and the project context file names. Choosing one inserts the exact syntax at the cursor, in the inline prompt. In prompt-file mode the editor has only a path and no file content, so the menu copies the reference to the clipboard instead. A reference whose producer is later disabled or moved stays in the text and Validate reports it; the menu never offers an invalid one. Owns the new binding, `workflows/Fields.tsx` and the prompt field component. Does not edit `Editor.tsx` or `Management.tsx`. Tests for the binding and the menu. No real account calls. | Accepted · `7a55346`, valid references come from Go; the menu offers `.content` only because desktop prompts have no artifact-path permission. Checked in tests, not in the running app |
 | A1.2 | X1 | — | Edit a workflow's YAML in the app. The workflow editor gets a YAML view of the saved definition. Edits are validated with the same checks and messages as Import and Save, and saving creates a new version of the same workflow, not a copy, and requires the usual review. Invalid YAML cannot be saved and keeps the text. Comments and key order are not preserved; say so next to the view. Owns `Editor.tsx`, `workflows_darwin.go` and any new binding it needs. Does not edit `Fields.tsx`. Tests for save, invalid YAML, a stale version and review being required. No real account calls. | Accepted · `d777712`, merged with A1.1 on main after resolving two test-list conflicts; the saved YAML view keeps no comments or key order. Checked in tests, not in the running app |
 | A1.3 | X2 | A1.1 | Share Check CLI results. Profiles of the same agent and executable path show one Check CLI result, and one check updates all of them. The Agents screen says when a result is shared. Owns the Agents screen in `Management.tsx` and the detection call it uses. Tests. No real account calls. | Accepted · `0816613`, results are shared by agent and canonical executable path and live in memory until profiles reload. Checked in tests, not in the running app |
+
+## Conditions
+
+[Design](design/conditions.md) · [Delivery plan and regression cases](design/conditions-plan.md)
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| C1.1a | X1 | Approved design | Parse, validate and evaluate conditions. Preserve legacy YAML and snapshot JSON. | Accepted in `cf91dab` |
+| C1.2a | X2 | Approved design | Controlled editor for all five tests with literal multiline values. | Accepted in `a5fd82a` |
+| C1.1a-gate | X2 | C1.1a | Reject direct references to agent outputs in an approval condition. | Accepted in `b38a036` |
+| C1.1b | X1 | C1.1a | Persist and validate decisions, enforce skips and approvals at dispatch, resume and linked rerun. | In progress |
+| C1.1c-editor-api | X2 | C1.1a-gate | Reference choices, validation advisories and generated clients. | In progress |
+| C1.1c | X1 | C1.1b, C1.1c-editor-api | Preview, review and history expose conditional behavior without raw compared text. | Planned |
+| C1.2b | X2 | C1.2a, C1.1c | Integrate the editor, preview and monitor. Publish an example and verify in WebView. | Planned |
+| C1.3 | X1 | C1.2b | Verify both ticket paths and all-skipped completion with isolated data. | Planned |
