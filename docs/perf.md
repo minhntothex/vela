@@ -17,7 +17,7 @@ M7.2 measures only and makes no product-behavior changes. Measured bottlenecks a
 | System WebKit | `19618` (`19618.3.11.11.5`) |
 | Go / Node / pnpm | `go1.27.2 darwin/amd64` · `Node v22.21.1` · `pnpm 8.15.9` |
 | Frontend toolchain | `Vite 8.4.2` · `Vitest 5.1.2` |
-| Base build revision | `d342634ecec65e5f8110cfbf0e7bf7b0e4facd59` (`d342634`) |
+| Base build revision | `dd263a0e0fd672a573dd64b59e30303642c74e2f` (`dd263a0`) |
 | Release build command | `pnpm --dir frontend build` followed by `go build -mod=readonly -tags production -trimpath -ldflags='-s -w -extldflags=-mmacosx-version-min=14.0' -o "$TMPDIR/Vela" ./cmd/desktop` |
 
 ## Budget status summary
@@ -32,15 +32,15 @@ Budgets come from [verification and budgets](testing.md#proposed-budgets). See t
 | Interaction to visible feedback | p95 ≤ 100 ms | Native fixture | All five per-pass p95 values were ≤ 37 ms for sidebar and tab selection. History search is tracked separately. |
 | Log received to visible row | p95 ≤ 150 ms | Native fixture | Per-pass p95 44–46 ms for 200 samples per pass. |
 | Log scrolling on a 60 Hz display | Aim for 60 FPS with 100,000 lines | Native fixture | 57.89–60.02 FPS with a worst single interval of 155 ms. |
-| Searchable history | 10,000 runs with paginated reads | Measured headless | Keyset pages (first & 50 pages deep) p95 `2.481–2.541 ms`; project+status filter p95 `2.531 ms`; pending decisions p95 `35.505 ms`; rare substring query p95 `76.3 ms` after `e877561` (was `184.757 ms`) |
+| Searchable history | 10,000 runs with paginated reads | Measured headless | Keyset pages (first & 50 pages deep) p95 `2.481–2.541 ms`; project+status filter p95 `2.531 ms`; pending decisions p95 `35.505 ms`; rare substring query p95 `76.3 ms` after `53b9a7c` (was `184.757 ms`) |
 
 ## First native WebView pass
 
-On 2026-12-20 the [isolated production-tagged harness](../cmd/desktop/PROFILE.md) at `c5a360f` reported 1,020 ms from child launch to the connected frame. The 30 synthetic interactions had a p95 of 34 ms. For 200 streamed lines the p95 from log write to a visible row was 44 ms. Scrolling 100,000 lines averaged 60.02 FPS over 601 frame intervals with a median of 17 ms and p95 of 18 ms. One pass establishes a preliminary baseline only. The harness omits startup recovery and notifications. Cold Finder startup, real display presentation and idle process memory were not measured.
+On 2026-12-20 the [isolated production-tagged harness](../cmd/desktop/PROFILE.md) at `a760b80` reported 1,020 ms from child launch to the connected frame. The 30 synthetic interactions had a p95 of 34 ms. For 200 streamed lines the p95 from log write to a visible row was 44 ms. Scrolling 100,000 lines averaged 60.02 FPS over 601 frame intervals with a median of 17 ms and p95 of 18 ms. One pass establishes a preliminary baseline only. The harness omits startup recovery and notifications. Cold Finder startup, real display presentation and idle process memory were not measured.
 
 ## Cold Finder launch
 
-On 2026-12-20 a release bundle built from `002ff13` (production tag, without `-s -w`) was opened from Finder about six minutes after a restart, on the same Intel Mac, with a load average near 2.4 and no earlier launch since boot. A 60 FPS screen recording showed the file selected at 6.25 s, a blank window at 7.33 s and the Workflows screen with `Desktop connected` at 7.55 s: **1.30 s**. The app data was empty. This is one sample, not the ten that the method below asks for, and the recording itself added some load.
+On 2026-12-20 a release bundle built from `ea6d221` (production tag, without `-s -w`) was opened from Finder about six minutes after a restart, on the same Intel Mac, with a load average near 2.4 and no earlier launch since boot. A 60 FPS screen recording showed the file selected at 6.25 s, a blank window at 7.33 s and the Workflows screen with `Desktop connected` at 7.55 s: **1.30 s**. The app data was empty. This is one sample, not the ten that the method below asks for, and the recording itself added some load.
 
 ## Repeated measurements
 
@@ -54,13 +54,13 @@ Five production-tagged passes at `0641572` used the same Intel Mac and the comma
 | 4 | 1019 | 35 | 44 | 18 / 24 | 60.02 |
 | 5 | 1107 | 35 | 44 | 19 / 155 | 57.89 |
 
-The separate VelaE2E instance from the source tree of `35b450a` was idle on execution history for seven samples spaced ten seconds apart. Summed RSS in KiB was 128336, 128336, 128348, 128348, 128348, 128444 and 128384. The WebContent, Networking and GPU helpers were attributed by matching launch times within one second, without verified process ownership. The profiling harness was active separately. Repeat with verified ownership and no concurrent profiling for release sign-off.
+The separate VelaE2E instance from the source tree of `f1a441a` was idle on execution history for seven samples spaced ten seconds apart. Summed RSS in KiB was 128336, 128336, 128348, 128348, 128348, 128444 and 128384. The WebContent, Networking and GPU helpers were attributed by matching launch times within one second, without verified process ownership. The profiling harness was active separately. Repeat with verified ownership and no concurrent profiling for release sign-off.
 
 ## Headless measurements
 
 ### 1. Release bundle and binary size
 
-Collected after `pnpm --dir frontend build` and `go build -mod=readonly -tags production -trimpath -ldflags='-s -w -extldflags=-mmacosx-version-min=14.0' -o /tmp/vela-m72-release ./cmd/desktop` at revision `d342634`:
+Collected after `pnpm --dir frontend build` and `go build -mod=readonly -tags production -trimpath -ldflags='-s -w -extldflags=-mmacosx-version-min=14.0' -o /tmp/vela-m72-release ./cmd/desktop` at revision `dd263a0`:
 
 | Artifact | Raw size | Gzip size | Notes |
 |---|---:|---:|---|
@@ -148,7 +148,7 @@ Test file: [LiveLog.perf.test.tsx](../frontend/src/features/monitor/LiveLog.perf
 
 ## M7.3 results on macOS
 
-On the same Intel Mac, using the changes based on `36c2319`, the production history test in section 3 returned one match for `run-05000`. The median fell from 178.002 to 74.903 ms. Each measurement used 5 warmups and 50 samples.
+On the same Intel Mac, using the changes based on `cfc3ed1`, the production history test in section 3 returned one match for `run-05000`. The median fell from 178.002 to 74.903 ms. Each measurement used 5 warmups and 50 samples.
 
 | History operation | M7.2 p95 (ms) | M7.3 p95 (ms) |
 |---|---:|---:|
@@ -172,7 +172,7 @@ GOPROXY=off go test -count=1 ./internal/storage
 
 ## M7.2 bottlenecks and proposed follow-up
 
-Independent macOS Intel rerun on 2026-12-20 on the source tree of `310e1db` used the production-tagged 10,000-run history test above. Across 50 samples per operation, first-page p95 was 3.324 ms, pending decisions p95 was 35.436 ms, and searching for one exact ID through the substring filter reached 212.745 ms p95 (179.035 ms median). The rare-match miss reproduced. These are backend timings only.
+Independent macOS Intel rerun on 2026-12-20 on the source tree of `d9a478d` used the production-tagged 10,000-run history test above. Across 50 samples per operation, first-page p95 was 3.324 ms, pending decisions p95 was 35.436 ms, and searching for one exact ID through the substring filter reached 212.745 ms p95 (179.035 ms median). The rare-match miss reproduced. These are backend timings only.
 
 1. **History substring search on 10,000 runs exceeds 100 ms target (`p95 = 184.757 ms`)**:
    - **Observed**: Searching for a rare match (`Query: "run-05000"`) takes `178.002 ms` median / `184.757 ms` p95 in `app.Executions.ListRuns`, exceeding the `p95 ≤ 100 ms` interaction budget before adding Wails IPC or React render time.

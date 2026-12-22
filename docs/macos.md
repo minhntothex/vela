@@ -68,7 +68,7 @@ Use `--app-only` to skip disk image creation. This leaves any older DMG untouche
 ## M7.4 verification
 
 No clean macOS machine was available. On macOS 14.8.1 (23J30), Intel x86_64,
-from base `24fa234`, the app-only build passed. The bundle contained
+from base `6f5ce2a`, the app-only build passed. The bundle contained
 `Contents/MacOS/Vela`, `Contents/Resources/Vela.icns`, `Contents/Info.plist`
 and the code signature. The plist reported version 1.0.0, identifier
 `dev.vela.app` and minimum OS 14.0. The icon decoded to ten standard and
@@ -76,7 +76,7 @@ Retina PNGs, 16 through 1024 pixels. Plist lint and strict signature verificatio
 passed both before and after copying the app directly to a temporary directory
 with spaces and Vietnamese characters.
 
-A later full build from `3237e8a` on the same Mac created `Vela.dmg`. The image
+A later full build from `65a66de` on the same Mac created `Vela.dmg`. The image
 opened in Finder with `Vela.app` and the Applications link, and the app launched
 from the mounted image with the user's existing, empty data. The sidebar showed
 the Mochi mark expanded and collapsed, the status bar showed `Vela 1.0.0`, and

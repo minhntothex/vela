@@ -2,7 +2,7 @@
 
 [Approved behavior](loops.md) · [Team workflow](../../AGENTS.md) · [Testing](../testing.md)
 
-The code base is v1.2.0 at `f65e71c`. veloC0x plans, reviews and integrates. velaC0 advises. X1 and X2 are headless Codex sessions (gpt-6.1-terra, xhigh) on branches `codex-x1` and `codex-x2`. If Codex reaches its usage limit, velaC1x and velaC2x (Claude Sonnet 5.6, high) stand in on the same branches. Each row needs explicit dispatch and starts from the latest accepted `main`. An implementer has at most one active row.
+The code base is v1.2.0 at `c7bfd22`. veloC0x plans, reviews and integrates. velaC0 advises. X1 and X2 are headless Codex sessions (gpt-6.1-terra, xhigh) on branches `codex-x1` and `codex-x2`. If Codex reaches its usage limit, velaC1x and velaC2x (Claude Sonnet 5.6, high) stand in on the same branches. Each row needs explicit dispatch and starts from the latest accepted `main`. An implementer has at most one active row.
 
 ## Order
 

@@ -69,7 +69,7 @@ Record only the signal stage, terminal category, exit status and group check. An
 
 ## Earlier live follow-up on macOS
 
-At Vela `ea65cf1`, `agy --sandbox --version` returned `1.6.1`. The listing from `agy --sandbox models` paired **Gemini Hydrogen (Low)** with `gemini-4-hydrogen-low`. The global flag must precede the models subcommand on this build. Both live turns reported that exact model in `init`. Each requested `--effort low`. No fallback model, sign-in, settings edits or permission bypass was used.
+At Vela `028c02b`, `agy --sandbox --version` returned `1.6.1`. The listing from `agy --sandbox models` paired **Gemini Hydrogen (Low)** with `gemini-4-hydrogen-low`. The global flag must precede the models subcommand on this build. Both live turns reported that exact model in `init`. Each requested `--effort low`. No fallback model, sign-in, settings edits or permission bypass was used.
 
 Each launch used a separate empty directory under the OS temporary directory. The working invocation below uses a synthetic, non-sensitive prompt. Close stdin and pass each argument directly. The temporary directory isolates the working files only. It does not prove isolation from inherited configuration or existing grants.
 
@@ -89,7 +89,7 @@ The trial filtered merged stdout and stderr in memory. It established newline-de
 
 ## Earlier offline evidence
 
-On macOS at Vela `715c411`, `agy --version` returned `1.6.1` (Mach-O x86_64). Reproduce the interface inventory with `agy --help` (capture stderr), `agy help acp`, `agy help models` and `agy conversations list --help`. This earlier pass ran only version and help invocations. No model request, login, settings write, server start, conversation listing or process signal was needed. The following flags are verified **as advertised**, not exercised in a session.
+On macOS at Vela `b94c6a6`, `agy --version` returned `1.6.1` (Mach-O x86_64). Reproduce the interface inventory with `agy --help` (capture stderr), `agy help acp`, `agy help models` and `agy conversations list --help`. This earlier pass ran only version and help invocations. No model request, login, settings write, server start, conversation listing or process signal was needed. The following flags are verified **as advertised**, not exercised in a session.
 
 | Question | Installed 1.6.1 help | Consequence for Vela |
 | --- | --- | --- |

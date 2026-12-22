@@ -2,7 +2,7 @@
 
 [Approved behavior](conditions.md) · [Team workflow](../../AGENTS.md) · [Testing](../testing.md)
 
-The starting point is v1.1.0 at `e1e3798`. velaX0 plans, reviews and integrates. velaC0 advises on analysis or disputed design questions when needed. X1 and X2 work on separate branches. Both implementation sessions use gpt-6.1-terra with xhigh effort. Provider tests inside Vela follow the separate live testing policy.
+The starting point is v1.1.0 at `b08589d`. velaX0 plans, reviews and integrates. velaC0 advises on analysis or disputed design questions when needed. X1 and X2 work on separate branches. Both implementation sessions use gpt-6.1-terra with xhigh effort. Provider tests inside Vela follow the separate live testing policy.
 
 Since 2026-12-22, veloC0x (Claude) temporarily stands in for velaX0 while Codex is out of quota. velaC1x and velaC2x, headless Claude Sonnet 5.6 at high effort, stand in for X1 and X2 on the same branches and worktrees.
 
