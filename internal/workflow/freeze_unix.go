@@ -19,9 +19,14 @@ import (
 // MaxPromptBytes bounds capture of each prompt before template resolution.
 const MaxPromptBytes = 1 << 20
 
+var ErrLoopsUnavailable = errors.New("Loop workflows cannot run yet.")
+
 // Freeze reads prompts relative to the approved workspace directory. The
 // caller owns the workspace and provides only nonsecret inputs and prompts.
 func Freeze(d Definition, workspace string, inputs NonsecretInputs) (Frozen, error) {
+	if len(d.Loops) > 0 {
+		return Frozen{}, ErrLoopsUnavailable
+	}
 	if err := d.Validate(); err != nil {
 		return Frozen{}, err
 	}

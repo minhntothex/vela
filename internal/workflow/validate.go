@@ -37,9 +37,71 @@ func (d Definition) Validate() error {
 		}
 		steps[step.ID] = i
 	}
+	if err := d.validateLoops(steps); err != nil {
+		return err
+	}
 	for i, step := range d.Steps {
 		if err := d.validateStep(step, i, steps); err != nil {
 			return fmt.Errorf("step %q: %w", step.ID, err)
+		}
+	}
+	return nil
+}
+
+func (d Definition) validateLoops(steps map[string]int) error {
+	if len(d.Loops) == 0 {
+		return nil
+	}
+	occupied := make([]bool, len(d.Steps))
+	ids := map[string]bool{}
+	total := len(d.Steps)
+	for _, loop := range d.Loops {
+		if !identifier.MatchString(loop.ID) || ids[loop.ID] {
+			return errors.New("loop IDs must be valid and unique")
+		}
+		ids[loop.ID] = true
+		first, okFirst := steps[loop.First]
+		last, okLast := steps[loop.Last]
+		if !okFirst || !okLast || first > last {
+			return errors.New("loop requires ordered existing first and last steps")
+		}
+		if loop.MaxRounds < 2 || loop.MaxRounds > 10 {
+			return errors.New("loop rounds must be between 2 and 10")
+		}
+		if d.Steps[first].Disabled || d.Steps[last].Disabled {
+			return errors.New("loop endpoints must be enabled")
+		}
+		for i := first; i <= last; i++ {
+			if occupied[i] {
+				return errors.New("loops cannot overlap")
+			}
+			occupied[i] = true
+			if d.Steps[i].Type == Approval {
+				return errors.New("loop cannot contain an approval")
+			}
+			if d.Steps[i].Timeout <= 0 {
+				return errors.New("loop steps require a positive timeout")
+			}
+		}
+		verdict, ok := d.Steps[last].Outputs[loop.Until.Output]
+		if !ok || verdict.Source != FinalLine || !verdict.Required || len(d.Steps[last].When) != 0 || !slices.Contains(verdict.Values, loop.Until.Equals) {
+			return errors.New("loop requires an unconditional required final_line verdict with a listed value")
+		}
+		gates := 0
+		for _, step := range d.Steps {
+			if step.Type != Approval {
+				continue
+			}
+			if target, ok := steps[step.Target]; ok && target >= first && target <= last {
+				if target != first {
+					return errors.New("approval may target only the first loop step")
+				}
+				gates++
+			}
+		}
+		total += (last-first+1+gates)*(loop.MaxRounds-1) + 1
+		if total > 100 {
+			return errors.New("expanded workflow cannot exceed 100 steps")
 		}
 	}
 	return nil
@@ -141,6 +203,18 @@ func validateOutputs(step Step) error {
 		}
 		files[out.Filename] = true
 		switch out.Source {
+		case FinalLine:
+			if step.Type != Agent && step.Type != Command {
+				return errors.New("final_line requires an agent or command")
+			}
+			if len(out.Values) == 0 {
+				return errors.New("final_line requires values")
+			}
+			for _, value := range out.Values {
+				if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, "\r\n") {
+					return errors.New("final_line values must be nonblank single lines without surrounding whitespace")
+				}
+			}
 		case FinalResponse:
 			if step.Type != Agent {
 				return fmt.Errorf("output %q requires an agent for final_response", name)
@@ -155,6 +229,9 @@ func validateOutputs(step Step) error {
 			}
 		default:
 			return fmt.Errorf("output %q has unknown source %q", name, out.Source)
+		}
+		if out.Source != FinalLine && len(out.Values) != 0 {
+			return errors.New("values require final_line output")
 		}
 		if out.Source != File && out.Path != "" {
 			return fmt.Errorf("output %q may specify path only for source file", name)

@@ -84,12 +84,12 @@ func parseReference(expression string, evidence bool) (reference, error) {
 			return reference{root: "project", name: parts[2]}, nil
 		}
 	}
-	if len(parts) >= 4 && parts[0] == "steps" && parts[2] == "outputs" {
-		ref := reference{root: "steps", producer: parts[1], name: parts[3]}
-		if evidence && len(parts) == 4 {
+	if len(parts) >= 4 && (parts[0] == "steps" || parts[0] == "previous") && parts[2] == "outputs" {
+		ref := reference{root: parts[0], producer: parts[1], name: parts[3]}
+		if evidence && parts[0] == "steps" && len(parts) == 4 {
 			return ref, nil
 		}
-		if !evidence && len(parts) == 5 && (parts[4] == "content" || parts[4] == "path") {
+		if !evidence && len(parts) == 5 && (parts[4] == "content" || parts[0] == "steps" && parts[4] == "path") {
 			return ref, nil
 		}
 	}
@@ -115,7 +115,7 @@ func (d Definition) validateText(text string, index int, steps map[string]int) e
 			if _, ok := d.Inputs[ref.name]; !ok {
 				return fmt.Errorf("unknown input %q", ref.name)
 			}
-		case "steps":
+		case "steps", "previous":
 			if err := d.validateProducer(ref, index, steps); err != nil {
 				return err
 			}
@@ -127,6 +127,25 @@ func (d Definition) validateText(text string, index int, steps map[string]int) e
 
 func (d Definition) validateProducer(ref reference, consumer int, steps map[string]int) error {
 	index, exists := steps[ref.producer]
+	if ref.root == "previous" {
+		if !exists {
+			return fmt.Errorf("invalid previous reference")
+		}
+		for _, loop := range d.Loops {
+			first, a := steps[loop.First]
+			last, b := steps[loop.Last]
+			if a && b && consumer >= first && consumer <= last && index >= first && index <= last {
+				if d.Steps[index].Disabled {
+					return fmt.Errorf("producer %q is disabled", ref.producer)
+				}
+				if output, ok := d.Steps[index].Outputs[ref.name]; ok && output.Required {
+					return nil
+				}
+				return fmt.Errorf("loop references require declared required output")
+			}
+		}
+		return fmt.Errorf("previous reference requires the same loop")
+	}
 	switch {
 	case !exists:
 		return fmt.Errorf("unknown producer %q", ref.producer)
@@ -137,6 +156,13 @@ func (d Definition) validateProducer(ref reference, consumer int, steps map[stri
 	}
 	if _, exists := d.Steps[index].Outputs[ref.name]; !exists {
 		return fmt.Errorf("unknown output %q on producer %q", ref.name, ref.producer)
+	}
+	for _, loop := range d.Loops {
+		first, a := steps[loop.First]
+		last, b := steps[loop.Last]
+		if a && b && consumer >= first && consumer <= last && index >= first && index <= last && !d.Steps[index].Outputs[ref.name].Required {
+			return fmt.Errorf("loop references require declared required output")
+		}
 	}
 	return nil
 }
