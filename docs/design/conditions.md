@@ -2,7 +2,7 @@
 
 [Roadmap](../../backlogs/roadmap.md#v120) · [Backlog item](../../backlogs/dependency-graphs.md#conditions) · [Workflow format](../workflow.md)
 
-Status: proposal for review. Nothing here is built.
+The user approved the three product decisions on 2026-12-22. Implementation is tracked in the [delivery plan](conditions-plan.md).
 
 ## Goal
 
@@ -40,24 +40,16 @@ References use the same syntax and validation as templates today, so the Insert 
 
 - The scheduler evaluates `when` just before it would start the step, on the frozen inputs and the saved outputs. A false result records the existing `skipped` status with a short reason, for example `inputs.ticket is empty`. The reason and the values compared (redacted, 200 bytes at most) are stored on the step record and shown in the monitor.
 - Disabled steps stay as they are. `disabled: true` is a static skip. `when` is a dynamic one.
-- A step skipped by `when` has no outputs. See the open questions for how later steps may refer to them.
+- A step skipped by `when` has no outputs. Later references to its declared text content resolve to empty text. Validation warns the consumer.
 - An approval whose target was skipped is skipped too, since there is nothing to protect. An approval may also have its own `when`. When it is false the approval is skipped and its target runs without a gate. That weakens a protection on purpose, so Run preview must list each approval that can be skipped this way, and the monitor shows the skip reason. Validation keeps today's rule that an enabled target needs an approval step.
 - Replay, checkpoints and linked rerun: the decision is stored with the step. A linked rerun from step N re-evaluates the conditions of steps from N onward against the saved outputs of earlier steps, and records the new decision. Steps before N keep theirs.
 - A condition that cannot be read (a producer failed or was cancelled) cannot happen in normal order because the run has already stopped. If it does, the run fails with a clear reason instead of guessing.
 
-## Open questions for the user
+## Approved decisions
 
-1. **Later steps that use a skipped step's output.** Option A: the reference resolves to empty text and Validate shows a note that it may be empty. Option B: Validate rejects the reference unless the consumer has a `when` that makes it safe. A is simpler and matches how people write prompts; B is stricter. Recommendation: A.
-2. **Where do you set it?** A "Run only when" section in the step panel with a reference picker (from the Insert variable menu), a test and a value. YAML edit works from v1.1.0. Recommendation: both, since the YAML view already exists.
-3. **Should a skipped step count as "completed" for the run's final status?** Recommendation: yes, a run with only skipped and completed steps is completed.
-
-## Proposed steps once approved
-
-| Step | Owner | Work |
-|---|---|---|
-| C1.1 | X1 | Definition, parser, Validate (references, tests, approval rules), scheduler evaluation, stored decision, replay and rerun behaviour, tests. |
-| C1.2 | X2 | Step panel section, monitor display of the skip reason, workflow doc and example update, tests. After C1.1. |
-| C1.3 | X1 | One live run with a Claude profile on `claude-haiku-5-5`: `intake` skipped without a ticket and run with one, at most 3 turns. After C1.2. |
+1. Text references to an output skipped by a condition resolve to empty text. Validate shows a nonblocking warning. Evidence, paths, missing artifacts and failed producers retain their existing checks.
+2. Support both the step panel and the YAML view.
+3. Runs with only completed and skipped steps finish as completed. Preserve each step's actual status and reason.
 
 ## Out of scope
 
