@@ -158,5 +158,6 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | C1.1c-history | X2 | C1.1b storage | Run detail exposes each step's recorded condition decision as references, tests and outcomes only. Regenerate the client. | Accepted in `90a511e` |
 | C1.1c | X1 | C1.1b, C1.1c-editor-api, C1.1c-history | Preview, review and controls expose conditional behavior without raw compared text. | Planned |
 | C1.2b-authoring | X2 | C1.2a, C1.1c-editor-api | Edit conditions in the panel and YAML, preserve drafts and surface advisories. | Accepted in `1f50772` |
-| C1.2b | X2 | C1.2b-authoring, C1.1c | Integrate preview and monitor. Publish an example and verify in WebView. | Planned |
+| C1.2b-monitor | X2 | C1.1c-history | The monitor explains condition skips from recorded decisions. Publish the workflow guide section and a runnable example. | Active |
+| C1.2b | X2 | C1.2b-authoring, C1.2b-monitor, C1.1c | Show conditional behavior in run and control previews. Verify preview and monitor in WebView. | Planned |
 | C1.3 | X1 | C1.2b | Verify both ticket paths and all-skipped completion with isolated data. | Planned |
