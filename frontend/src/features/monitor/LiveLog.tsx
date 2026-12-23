@@ -142,7 +142,7 @@ export function LiveLog({
   }
 
   return <div className="em-log flex min-h-[180px] flex-[1_0_180px] flex-col overflow-hidden rounded-md border border-border bg-muted">
-    <div className="em-toolbar">
+    <div className="em-toolbar em-log-controls">
       <label className="flex h-7 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-background px-2 py-0 text-muted-foreground focus-within:outline-2 focus-within:outline-ring">
         <Icon name="search" size={14} />
         <input
