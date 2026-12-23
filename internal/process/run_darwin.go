@@ -24,6 +24,9 @@ const (
 // Cancellation and deadline errors take precedence over an exit code.
 // After ErrCleanup, the reaper may still own cmd and its output writers.
 func Run(ctx context.Context, cmd *exec.Cmd) error {
+	if err := waitPath(ctx); err != nil {
+		return err
+	}
 	return run(ctx, cmd, func() {})
 }
 
@@ -38,7 +41,9 @@ func run(ctx context.Context, cmd *exec.Cmd, started func()) error {
 	defer syscall.Close(queue)
 	syscall.CloseOnExec(queue)
 
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Setsid also leads a group.
+	}
 	cmd.WaitDelay = settle
 	stdout, stderr := cmd.Stdout, cmd.Stderr
 	out := trackWrites(stdout)

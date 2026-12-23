@@ -30,7 +30,7 @@ The executor drains stdout and stderr concurrently. Bound parser buffers, report
 
 These decisions use the observed macOS builds. They establish a starting point for implementation, not minimum supported versions. See [platform evidence](plan.md#m0-evidence-by-platform) for Windows gaps.
 
-**Discovery.** Finder missed both installed tools in the [desktop measurements](../spikes/desktop/README.md). Check an explicit user path first and show its validation result. When no path is configured, use the desktop process search path. A failed lookup means the app could not locate the executable. Authentication remains unknown until a separate check succeeds.
+**Discovery.** Finder missed both installed tools in the [desktop measurements](../spikes/desktop/README.md). Check an explicit user path first and show its validation result. When no path is configured, use the desktop process search path. A Vela started with only system folders on `PATH` first takes `PATH` from the user's interactive login shell, which runs the shell's startup files; lookups and process starts wait for it (see [what Vela runs at start](macos.md#what-vela-runs-at-start)). A failed lookup means the app could not locate the executable. Authentication remains unknown until a separate check succeeds.
 
 **Codex 0.177.3.** The [Codex probe](../spikes/codex/README.md) observed out-of-order start replies. Track each outgoing request by ID, including integer zero. Bind its returned turn ID to the expected thread and local attempt. Retain early notifications within a bounded buffer until correlation is possible. Treat an overflow or lost connection before completion as unresolved. A command approval request is a separate inbound request and needs its own correlation.
 

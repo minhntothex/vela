@@ -35,7 +35,7 @@ go build -mod=readonly -tags production -trimpath -o vela ./cmd/desktop
 ./vela
 ```
 
-The build embeds `frontend/dist`, so run the frontend build first. Finder and Explorer may not see the same `PATH` as your terminal. Vela can find Claude Code and Codex from the **Agents** screen, where you can also set their paths by hand.
+The build embeds `frontend/dist`, so run the frontend build first. Finder and Explorer may not see the same `PATH` as your terminal. On macOS, a Vela opened from Finder or the Dock therefore runs your login shell once, including your shell startup files, and takes `PATH` and nothing else from it. Vela can find Claude Code and Codex from the **Agents** screen, where you can also set their paths by hand.
 
 ## A typical run
 

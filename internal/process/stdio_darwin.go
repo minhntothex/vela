@@ -17,6 +17,7 @@ var errFrame = errors.New("invalid process stdout frame")
 
 // Resolve pins discovery to an absolute executable before entering a workspace.
 func Resolve(name string) (string, error) {
+	waitPath(context.Background())
 	path, err := exec.LookPath(name)
 	if err != nil {
 		return "", errors.New("executable unavailable")
@@ -27,6 +28,9 @@ func Resolve(name string) (string, error) {
 // Probe drains stderr and captures bounded stdout for a local version or auth
 // check. drop names the variables the program does not inherit.
 func Probe(ctx context.Context, path string, drop []string, args ...string) ([]byte, error) {
+	// Before without copies the environment, and outside the probe's own limit.
+	// Run reports a ctx that ended meanwhile.
+	waitPath(ctx)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.Command(path, args...)
@@ -83,6 +87,7 @@ type Stdio struct {
 // OpenStdio starts path in workspace. drop names the variables the program does
 // not inherit.
 func OpenStdio(ctx context.Context, path, workspace string, maxLine int, drop []string, args ...string) (*Stdio, error) {
+	waitPath(ctx) // Before without copies the environment.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
