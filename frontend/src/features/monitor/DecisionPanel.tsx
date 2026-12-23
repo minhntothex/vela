@@ -7,6 +7,7 @@ import {
 } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { PermissionInteraction } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type ApprovalSummary, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { useFocusNext } from '../../components/navigation'
 import { Button } from '../../components/ui/button'
 import { artifactKey } from './liveState'
 import { safeBackendReason } from './ExecutionControls'
@@ -39,18 +40,21 @@ function PendingApproval({
   fill,
   onRunChanged,
   onInspectEvidence,
+  onAnswer,
 }: {
   runId: string
   approval: ApprovalSummary
   fill: string
   onRunChanged: () => void
   onInspectEvidence: (stepId: string, key: string) => void
+  onAnswer: () => void
 }) {
   const [feedback, setFeedback] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [decisionError, setDecisionError] = useState('')
 
   async function submitApproval(decision: 'approved' | 'rejected') {
+    onAnswer()
     setSubmitting(true)
     setDecisionError('')
     try {
@@ -78,8 +82,9 @@ function PendingApproval({
       <small>Step {approval.stepId} · Target {approval.target} · Evidence {approval.evidenceVersion.slice(0, 12)}</small>
     </div>
 
-    {/* What is read scrolls; the answers below stay in view. */}
-    <div className="flex min-h-16 flex-auto flex-col gap-2.5 overflow-auto">
+    {/* What is read scrolls; the answers below stay in view. The padding, taken back by the
+        margin, leaves room for the focus rings that this box would clip. */}
+    <div className="-m-[5px] flex min-h-16 flex-auto flex-col gap-2.5 overflow-auto p-[5px]">
       {(approval.evidence?.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1.5">
         <small>Evidence:</small>
         {(approval.evidence as ArtifactSummary[]).map(art => (
@@ -156,6 +161,9 @@ export function DecisionPanel({
   const [permissions, setPermissions] = useState<PermissionInteraction[]>([])
   const [permBusyId, setPermBusyId] = useState('')
   const [permError, setPermError] = useState('')
+  const focusNext = useFocusNext()
+  // An answered request leaves. The toolbar is never an answer, so a repeated Enter allows nothing.
+  const answered = () => focusNext('.em-controls')
 
   const pendingApproval = detail.pendingApproval ?? null
   const awaitingStep = !pendingApproval && detail.status === Status.AwaitingApproval
@@ -203,6 +211,7 @@ export function DecisionPanel({
 
   async function handleReopenApproval() {
     if (!awaitingStep) return
+    answered()
     setReopening(true)
     setDecisionError('')
     try {
@@ -216,6 +225,7 @@ export function DecisionPanel({
   }
 
   async function handlePermissionReply(perm: PermissionInteraction, allow: boolean) {
+    answered()
     setPermBusyId(perm.id)
     setPermError('')
     try {
@@ -267,6 +277,7 @@ export function DecisionPanel({
       fill={fill}
       onRunChanged={onRunChanged}
       onInspectEvidence={onInspectEvidence}
+      onAnswer={answered}
     />}
 
     {latestRejected && <section className="em-decision-card em-decision-rejected flex flex-none flex-col items-start gap-2 text-[13px]" aria-label="Rejected approval">

@@ -51,7 +51,7 @@ All three use the same neutral sidebar, document canvas and inspector. Hairlines
 | `--muted` | `#f8f8f8` | `#191919` |
 | `--muted-foreground` | `#585858` | `#b7b7b7` |
 | `--border` | `#dcdcdc` | `#404040` |
-| `--input` | `#a3a3a3` | `#707070` |
+| `--input` | `#888888` | `#7a7a7a` |
 | `--success` | `#196141` | `#86d6a2` |
 | `--warning` | `#785400` | `#f5d263` |
 | `--destructive` | `#a42244` | `#ff90ab` |

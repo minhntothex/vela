@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
+import { useFocusNext } from '../../components/navigation'
 import { PageHeader } from '../../components/PageHeader'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -30,6 +31,8 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
+  // A panel and the control that opened it replace each other, so focus is sent after them.
+  const focusNext = useFocusNext()
   const [run, setRun] = useState(false)
   const [advice, setAdvice] = useState<{ definition: Workflow['definition']; source?: string; warnings: WorkflowWarning[] }>()
   const [summary, setSummary] = useState<{ definition: Workflow['definition']; warnings: WorkflowWarning[]; unavailable?: boolean }>()
@@ -167,6 +170,12 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
     })
   }
 
+  // Back to the control that opened the panel or the discard bar.
+  function cancelPanel() {
+    focusNext(`[data-opens="${panel}-${selected?.id ?? ''}"]`)
+    clear()
+  }
+
   function show(action: Panel, item?: WorkflowSummary) {
     clear()
     setSelected(item)
@@ -183,15 +192,15 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
   }
 
   return <div ref={root} className="wf flex min-h-0 flex-1 flex-col wrap-anywhere" hidden={!active}>
-    {run && draft && <RunDialog workflow={draft} close={() => setRun(false)} onStarted={onOpenRun} />}
+    {run && draft && <RunDialog workflow={draft} close={() => { focusNext('[data-run]'); setRun(false) }} onStarted={onOpenRun} />}
     <PageHeader>
       {draft ? <>
-        <Button variant="link" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</Button>
+        <Button variant="link" data-opens="discard-" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</Button>
         <Icon name="right" size={15} />
         <span>Editor</span>
       </> : <>
         <h2>Workflows</h2>
-        <Button variant="link" disabled={busy} onClick={() => show('import')}>Import YAML</Button>
+        <Button variant="link" data-opens="import-" disabled={busy} onClick={() => show('import')}>Import YAML</Button>
         <Button disabled={busy} onClick={() => edit({ id: '', versionId: '',
           definition: { Version: 1, Name: 'Untitled workflow', Inputs: null, Steps: [newStep(StepType.Agent)] } })}>
           + New workflow
@@ -207,10 +216,10 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
           <small aria-live="polite">{notice || (dirty ? 'Unsaved' : 'Saved locally')}</small>
         </div>
       </div>
-      {draft.id && <Button variant="link" disabled={!editing} onClick={switchView}>{yaml ? 'Form' : 'YAML'}</Button>}
+      {draft.id && <Button variant="link" data-opens="discardYaml-" disabled={!editing} onClick={switchView}>{yaml ? 'Form' : 'YAML'}</Button>}
       <Button variant="outline" disabled={!editing || invalid} onClick={() => check(false)}>Validate</Button>
       <Button variant="outline" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</Button>
-      <Button disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}
+      <Button data-run disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}
         onClick={() => setRun(true)}>Run…</Button>
     </header>}
     {error && <div className={alert} role="alert">{error}</div>}
@@ -221,8 +230,12 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
       </div>}
     {discarding && draft && <div className={alert + ' flex flex-wrap items-center gap-2'}>
       Discard unsaved edits?
-      <Button variant="outline" className="ml-auto" disabled={busy} onClick={clear}>Keep editing</Button>
-      <Button variant="destructive" disabled={busy} onClick={() => panel === 'discardYaml' ? edit(draft) : back()}>Discard changes</Button>
+      <Button variant="outline" className="ml-auto" autoFocus disabled={busy} onClick={cancelPanel}>Keep editing</Button>
+      <Button variant="destructive" disabled={busy} onClick={() => {
+        focusNext(panel === 'discardYaml' ? '[data-opens="discardYaml-"]' : '[data-refresh]')
+        if (panel === 'discardYaml') edit(draft)
+        else back()
+      }}>Discard changes</Button>
     </div>}
     {draft ? <div className="min-h-0 flex-1" inert={!editing}>
       {yaml && <section className="wf-yaml flex h-full flex-col gap-1.5 px-5 py-3 text-[13px]">
@@ -248,7 +261,7 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
       <div className="max-w-[760px] text-[13px]">
         <div className="mt-[22px] flex min-h-[34px] items-center justify-between gap-3 border-b border-border pb-1.5">
           <h3 className="text-[13px]">Local workflows</h3>
-          <Button variant="link" disabled={busy} onClick={() => { clear(); void refresh() }}>Refresh</Button>
+          <Button variant="link" data-refresh disabled={busy} onClick={() => { clear(); void refresh() }}>Refresh</Button>
         </div>
         {panel && <fieldset disabled={busy} className="min-w-0">
           <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border py-3">
@@ -262,30 +275,37 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
                   e.target.value = ''
                 }} />
               <Label className="w-full">Workflow YAML<Textarea rows={10} value={text} onChange={e => setText(e.target.value)} /></Label>
-              <Button disabled={!text.trim()} onClick={() => request(
-                'Import failed. Check the V1 YAML, step order and required fields.',
-                async () => edit(await api.ImportWorkflow(text), 'Imported locally · Review before use')
-              )}>Import copy</Button>
+              <Button disabled={!text.trim()} onClick={() => {
+                focusNext('[data-opens="discard-"]')
+                void request('Import failed. Check the V1 YAML, step order and required fields.',
+                  async () => edit(await api.ImportWorkflow(text), 'Imported locally · Review before use'))
+              }}>Import copy</Button>
             </>}
             {panel === 'export' && <>
-              <Label className="w-full">Exported YAML<Textarea rows={12} readOnly value={text} onFocus={e => e.target.select()} /></Label>
+              <Label className="w-full">Exported YAML<Textarea data-first rows={12} readOnly value={text} onFocus={e => e.target.select()} /></Label>
               <a className="mr-auto text-primary underline" download="workflow.yaml"
                 href={'data:text/yaml;charset=utf-8,' + encodeURIComponent(text)}>Download YAML</a>
             </>}
             {panel === 'duplicate' && selected && <>
-              <Label className="w-full">Copy name<Input value={text} onChange={e => setText(e.target.value)} /></Label>
-              <Button disabled={!text.trim()} onClick={() => request('Could not duplicate. Refresh the library and try again.',
-                async () => edit(await api.DuplicateWorkflow(selected.id, text)))}>Create copy</Button>
+              <Label className="w-full">Copy name<Input data-first value={text} onChange={e => setText(e.target.value)} /></Label>
+              <Button disabled={!text.trim()} onClick={() => {
+                focusNext('[data-opens="discard-"]')
+                void request('Could not duplicate. Refresh the library and try again.',
+                  async () => edit(await api.DuplicateWorkflow(selected.id, text)))
+              }}>Create copy</Button>
             </>}
             {panel === 'delete' && selected && <>
               <p className="m-0 w-full">Remove “{selected.name}” from the library? Existing run snapshots will be kept.</p>
-              <Button variant="destructive" onClick={() => request('Could not delete this version. Refresh the library and try again.', async () => {
-                await api.RemoveWorkflow(selected.id, selected.versionId)
-                setList(list.filter(item => item.id !== selected.id))
-                clear()
-              })}>Confirm deletion</Button>
+              <Button variant="destructive" onClick={() => {
+                focusNext('[data-refresh]')
+                void request('Could not delete this version. Refresh the library and try again.', async () => {
+                  await api.RemoveWorkflow(selected.id, selected.versionId)
+                  setList(list.filter(item => item.id !== selected.id))
+                  clear()
+                })
+              }}>Confirm deletion</Button>
             </>}
-            <Button variant="outline" onClick={clear}>{panel === 'export' ? 'Close' : 'Cancel'}</Button>
+            <Button variant="outline" data-first={panel === 'delete' || undefined} onClick={cancelPanel}>{panel === 'export' ? 'Close' : 'Cancel'}</Button>
           </div>
         </fieldset>}
         {!panel && !list.length && !error && <p className="m-0 border-b border-border px-1 py-3.5 text-muted-foreground">
@@ -296,13 +316,18 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
             disabled={busy} onClick={() => request(unavailable, async () => edit(await api.GetWorkflow(item.id)))}>
             <strong className="min-w-0 truncate font-[550]" title={item.name}>{item.name}</strong>
           </button>
-          <Button variant="outline" disabled={busy} onClick={() => show('duplicate', item)}>Duplicate</Button>
-          <Button variant="outline" disabled={busy} onClick={() => request('Could not export. Refresh the library and try again.', async () => {
-            const yaml = await api.ExportWorkflow(item.id)
-            show('export', item)
-            setText(yaml)
-          })}>Export</Button>
-          <Button variant="outline" disabled={busy} onClick={() => show('delete', item)}>Delete</Button>
+          <Button variant="outline" data-opens={'duplicate-' + item.id} disabled={busy}
+            onClick={() => { focusNext('[data-first]'); show('duplicate', item) }}>Duplicate</Button>
+          <Button variant="outline" data-opens={'export-' + item.id} disabled={busy} onClick={() => {
+            focusNext('[data-first]')
+            void request('Could not export. Refresh the library and try again.', async () => {
+              const yaml = await api.ExportWorkflow(item.id)
+              show('export', item)
+              setText(yaml)
+            })
+          }}>Export</Button>
+          <Button variant="outline" data-opens={'delete-' + item.id} disabled={busy}
+            onClick={() => { focusNext('[data-first]'); show('delete', item) }}>Delete</Button>
         </div>)}
       </div>
     </section>}

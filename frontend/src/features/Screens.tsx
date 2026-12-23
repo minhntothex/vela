@@ -18,7 +18,7 @@ export function Appearance({ theme, choose, className }: { theme: Theme; choose:
   const icons = { Light: 'sun', Dark: 'moon', System: 'monitor' } as const
   return <div className={cn('inline-flex gap-0.5 rounded-[7px] border border-border p-0.5', className)} role="group" aria-label="Appearance">
     {themes.map(mode => <Button key={mode} variant="ghost" size="icon" aria-pressed={mode === theme} aria-label={mode + ' theme'}
-      className="h-[26px] w-auto min-w-[30px] flex-1 rail:flex-none rounded-[5px] text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border"
+      className="h-[26px] w-auto min-w-[30px] flex-1 rail:flex-none rounded-[5px] text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-input"
       title={mode + ' theme'} onClick={() => choose(mode)}><Icon name={icons[mode]} size={16} /></Button>)}
   </div>
 }

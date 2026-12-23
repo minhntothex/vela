@@ -407,3 +407,27 @@ test('shows live elapsed duration instead of 0s for running runs in history rows
     vi.useRealTimers()
   }
 })
+
+test('a toast that goes away leaves focus on the next toast, the page or the opened run', async () => {
+  await renderApp()
+  act(() => {
+    for (const id of ['run-gate-99', 'run-fail-02']) {
+      dispatchWails('vela:notification', { id, runId: id, kind: 'completed', title: id, body: '', sequence: 1 })
+    }
+  })
+  // A keyboard press: the control has focus when it is used.
+  const press = (name: string) => {
+    const button = screen.getAllByRole('button', { name })[0]
+    button.focus()
+    fireEvent.click(button)
+  }
+  press('Dismiss run-fail-02')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dismiss run-gate-99' })))
+  press('Dismiss run-gate-99')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { current: 'page' })))
+  act(() => {
+    dispatchWails('vela:notification', { id: 'again', runId: 'run-gate-99', kind: 'completed', title: 'Again', body: '', sequence: 2 })
+  })
+  press('Open run')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '← Executions' })))
+})

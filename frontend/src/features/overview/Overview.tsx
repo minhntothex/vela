@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as executions from '../../bindings/github.com/minhntothex/vela/internal/app/executions'
 import { Status, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
 import { Button } from '../../components/ui/button'
-import { RecentProjects } from '../Management'
+import { RecentProjects, Section } from '../Management'
 import { RunList } from '../executions/RunRow'
 import { blankFilter, EXECUTIONS_UPDATED_EVENT } from '../executions/runFormat'
 
@@ -112,12 +112,5 @@ export function Overview({
 
     <Section title="Recent projects" />
     <RecentProjects open={openProjects} />
-  </div>
-}
-
-function Section({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="mt-[22px] flex min-h-[34px] flex-wrap items-center justify-between gap-3 border-b border-border pb-1.5">
-    <h3 className="text-[13px]">{title}</h3>
-    {children}
   </div>
 }

@@ -45,10 +45,16 @@ const runsApi = vi.hoisted(() => ({
 
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', () => execApi)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => runsApi)
+const workflowApi = vi.hoisted(() => ({
+  ListWorkflows: vi.fn(async (): Promise<unknown[]> => []),
+  ActiveProject: vi.fn(async () => ''),
+  GetWorkflow: vi.fn(),
+  ReviewWorkflow: vi.fn(),
+}))
+
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
-  ListWorkflows: async () => [],
+  ...workflowApi,
   ListProjects: async () => [],
-  ActiveProject: async () => '',
   ListProfiles: async () => [],
   Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0, notifications: false }),
 }))
@@ -866,4 +872,41 @@ test.each(['accepted', 'refused'])('a decision %s late leaves the next approval 
   expect(screen.queryByRole('alert')).toBeNull()
   expect((screen.getByRole('button', { name: 'Reject' }) as HTMLButtonElement).disabled).toBe(false)
   expect(onRunChanged).toHaveBeenCalledTimes(outcome === 'accepted' ? 1 : 0)
+})
+
+test('an answered approval leaves focus on the run controls, not on another answer', async () => {
+  runsApi.DecideApproval.mockResolvedValue(undefined)
+  const toolbar = <div className="em-controls" tabIndex={-1} />
+  const view = render(<>{toolbar}{panel(gated('run-a', 'gate-1'))}</>)
+  const approve = screen.getByRole('button', { name: 'Approve and continue' })
+  approve.focus()
+  await act(async () => { fireEvent.click(approve) })
+  view.rerender(<>{toolbar}{panel(gated('run-a', 'gate-2'))}</>)
+  expect(document.activeElement).toBe(document.querySelector('.em-controls'))
+})
+
+test('a run started from its dialog puts focus on the way back', async () => {
+  const workflow = { id: 'flow', versionId: 'one', definition: { Version: 1, Name: 'Deliver', Inputs: null, Steps: [] } }
+  workflowApi.ListWorkflows.mockResolvedValue([{ id: 'flow', versionId: 'one', name: 'Deliver' }])
+  workflowApi.ActiveProject.mockResolvedValue('p')
+  workflowApi.GetWorkflow.mockResolvedValue(workflow)
+  workflowApi.ReviewWorkflow.mockResolvedValue({ workflow, project: { id: 'p', name: 'Demo', contextFiles: {} },
+    workspace: '/demo', digest: 'digest', trusted: true })
+  runsApi.PreviewRun.mockResolvedValue({ workspace: '/demo', token: 'ticket', steps: [] })
+  runsApi.StartRun.mockResolvedValue({ id: 'run-new', status: 'running', step: '', cleanupUncertain: false })
+  execApi.GetRunSnapshot.mockReturnValue(new Promise(() => {}))
+  render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
+  // A keyboard press: the control has focus when it is used.
+  const press = async (name: string) => {
+    const button = (await screen.findByText(name, { selector: 'button' })) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    button.focus()
+    fireEvent.click(button)
+  }
+  fireEvent.click(screen.getByText('Workflows', { selector: 'nav button *, nav button' }))
+  fireEvent.click(await screen.findByText('Deliver'))
+  await press('Run…')
+  await press('Preview run')
+  await press('Start run')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByText('← Executions')))
 })

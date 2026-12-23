@@ -4,7 +4,7 @@ import mochi from '../../build/appicon.png'
 import version from '../../build/version.txt?raw'
 import type { Info } from './bindings/github.com/minhntothex/vela/internal/desktop/models'
 import { Icon } from './components/Icon'
-import { moveSelection } from './components/navigation'
+import { moveSelection, useFocusNext } from './components/navigation'
 import { PageHeader } from './components/PageHeader'
 import { Button } from './components/ui/button'
 import { stateMarks } from './components/ui/state-mark'
@@ -64,6 +64,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
   const [theme, choose] = useAppearance()
   const [compact, setCompact] = useState(false)
   const workspace = useActiveWorkspace()
+  const focusNext = useFocusNext()
 
   const clearRunHash = useCallback(() => {
     if (typeof window !== 'undefined' && parseRunHash(window.location.hash)) {
@@ -187,6 +188,12 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     }
   }, [openRun])
 
+  // Another run replaces what was focused, so focus goes to its way back.
+  const openFrom = (id: string, from?: Element | null) => {
+    focusNext('[data-back]', from)
+    openRun(id)
+  }
+
   const toggleLabel = compact ? 'Expand sidebar' : 'Collapse sidebar'
   // Goes to the header on screen only: the workflow editor stays mounted while it is hidden.
   const project = <button type="button" className="ml-auto max-w-full gap-2 px-2 py-1 text-[13px]" title="View projects"
@@ -237,9 +244,11 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       </footer>
     </aside>
     <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-      <Workflows active={screen === 'Workflows'} onOpenRun={openRun} project={screen === 'Workflows' ? project : undefined} />
+      {/* A started run closes its dialog, so focus is taken from there. */}
+      <Workflows active={screen === 'Workflows'} onOpenRun={id => openFrom(id, document.querySelector('.wf-run'))}
+        project={screen === 'Workflows' ? project : undefined} />
       {screen === 'Executions' && selectedRunId ? (
-        <LiveMonitor key={selectedRunId} runId={selectedRunId} onBack={closeRun} onOpenRun={openRun} project={project} />
+        <LiveMonitor key={selectedRunId} runId={selectedRunId} onBack={closeRun} onOpenRun={openFrom} project={project} />
       ) : screen !== 'Workflows' && <>
         <PageHeader>
           <h2>{screen}</h2>
@@ -264,14 +273,18 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       className="toast-stack col-start-2 row-start-2 max-h-[30vh] min-w-0 overflow-auto border-t border-border bg-muted px-5 text-[13px]">
       {notifications.map(note => {
         const { icon, tone } = stateMarks[TOASTS[note.kind] ?? 'Pending']
-        return <div key={note.id} className={cn('toast flex flex-wrap items-center justify-end gap-x-3 border-b border-border py-1 last:border-b-0', note.kind)}>
+        // 5px above and below: a focus ring reaches that far, and the stack clips.
+        return <div key={note.id} className={cn('toast flex flex-wrap items-center justify-end gap-x-3 border-b border-border py-[5px] last:border-b-0', note.kind)}>
           <span className="flex min-w-0 flex-1 basis-64 items-center gap-2">
             <span className={cn('flex-none', tone)}><Icon name={icon} size={14} /></span>
             <strong className={cn('flex-none font-[550]', tone)}>{note.title}</strong>
             {note.body && <span className="truncate text-xs text-muted-foreground" title={note.body}>{note.body}</span>}
           </span>
-          <Button variant="link" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
-          <Button variant="link" aria-label={'Dismiss ' + note.title} onClick={() => dismissNotification(note.id)}>Dismiss</Button>
+          <Button variant="link" onClick={() => { dismissNotification(note.id); openFrom(note.runId) }}>Open run</Button>
+          <Button variant="link" aria-label={'Dismiss ' + note.title} onClick={() => {
+            focusNext(notifications.length > 1 ? '.toast [aria-label^="Dismiss "]' : 'nav [aria-current="page"]')
+            dismissNotification(note.id)
+          }}>Dismiss</Button>
         </div>
       })}
     </div>}

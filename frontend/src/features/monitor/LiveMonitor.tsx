@@ -48,7 +48,7 @@ import './monitor.css'
 
 const batchEventName = 'vela:execution:batch'
 
-const detailClass = 'em-detail @container flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-[22px] py-[18px] [scrollbar-width:thin] max-[700px]:p-3.5'
+const detailClass = 'em-detail @container flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-[22px] py-[18px] [scrollbar-width:thin] max-[701px]:p-3.5'
 const roundClass = 'em-round flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 pt-2.5 pb-1 text-xs text-muted-foreground'
 
 const runIdClass = 'run-id [font:12px_var(--font-mono)]'
@@ -609,10 +609,10 @@ export function LiveMonitor({
   const header = (title: string, details: ReactNode, actions?: ReactNode) => (
     <div className="em-header flex-none border-b border-border">
       <PageHeader>
-        <Button variant="link" onClick={onBack}>← Executions</Button>
+        <Button variant="link" data-back onClick={onBack}>← Executions</Button>
         {project}
       </PageHeader>
-      <div className="em-bar flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 max-[700px]:px-3.5">
+      <div className="em-bar flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 max-[701px]:px-3.5">
         <div className="min-w-60 flex-1">
           <h2 className="text-xl tracking-[-.35px]">{title}</h2>
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">{details}</div>
@@ -668,7 +668,7 @@ export function LiveMonitor({
         </small>
         <span>{progress.completed} of {progress.total} steps completed</span>
         <progress
-          className="h-1.5 w-24 appearance-none overflow-hidden rounded-full border-0 bg-border [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary"
+          className="h-1.5 w-24 appearance-none overflow-hidden rounded-full bg-border [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary"
           value={progress.completed} max={Math.max(1, progress.total)} aria-label="Step progress" />
         <small>
           {detail.status === Status.Completed
@@ -721,7 +721,7 @@ export function LiveMonitor({
           <h3 className="text-[13px]">Steps</h3>
           <small className="rounded bg-foreground/8 px-1.5 font-semibold">{progress.completed}/{progress.total}</small>
         </div>
-        <ol ref={listRef} className="scroll flex-1 px-2 pt-0 pb-4 max-[701px]:hidden" aria-label="Execution steps">
+        <ol ref={listRef} className="scroll flex-1 px-2 pb-4 max-[701px]:hidden" aria-label="Execution steps">
           {rows.map(row => {
             if (row.kind === 'heading') return <li key={row.key} className={roundClass}>{row.text}</li>
             if (row.kind === 'unneeded') return <li key={row.key} className={roundClass}>{row.text}</li>
@@ -810,7 +810,7 @@ export function LiveMonitor({
 
         {(activeStep.attempts?.length ?? 0) > 0 && <div className="em-attempts flex flex-none flex-wrap gap-2" role="group" aria-label="Attempts">
           {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button"
-            className="gap-2 border border-border px-2.5 py-1 text-xs text-foreground aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+            className="gap-2 border border-input px-2.5 py-1 text-xs text-foreground aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
             aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
             <strong>Attempt {item.number || i + 1}</strong>
             <State value={statusClass(item.status)}>{statusLabel(item.status)}</State>
@@ -834,7 +834,7 @@ export function LiveMonitor({
 
         <div className="em-tabs flex flex-none gap-5 border-b border-border" role="tablist" aria-label="Inspector views">
           {tabs.map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
-            className="rounded-none border-0 border-b-2 border-transparent px-0 py-2 text-xs hover:enabled:bg-transparent aria-selected:border-primary aria-selected:font-semibold aria-selected:text-primary"
+            className="rounded-none border-b-2 border-transparent py-2 text-xs hover:enabled:bg-transparent aria-selected:border-primary aria-selected:font-semibold aria-selected:text-primary"
             onClick={() => updateSelection({ tab })}>
             {label}
           </button>)}

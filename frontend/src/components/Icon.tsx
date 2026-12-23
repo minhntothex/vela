@@ -12,18 +12,13 @@ const paths = {
   right: 'M9 6l6 6-6 6',
   down: 'M6 9l6 6 6-6',
   up: 'M6 15l6-6 6 6',
-  history: 'M3 10a9 9 0 1 1 2 8 M3 4v6h6 M12 7v5l3 2',
   play: 'M6 3l14 9-14 9Z',
-  Claude: 'M12 2v20M2 12h20M7 3.34l10 17.32M3.34 7l17.32 10M7 20.66L17 3.34M3.34 17L20.66 7',
-  Codex: 'M12 2l9 5v10l-9 5-9-5V7z M7 9l3 3-3 3m6 0h4',
   Command: 'M3 4h18v16H3z M7 9l3 3-3 3m6 0h4',
-  Approval: 'M12 2l10 10-10 10L2 12z M8 12l3 3 5-6',
   check: 'M4 13l5 5L20 6',
   file: 'M5 2h9l5 5v15H5Z M14 2v6h5 M9 13h6m-6 4h4',
   panel: 'M2 4h20v16H2z M9 4v16',
   clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
   search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6',
-  plus: 'M5 12h14M12 5v14',
   pause: 'M8 5v14 M16 5v14',
   minus: 'M5 12h14',
   cross: 'M6 6l12 12 M18 6L6 18',
@@ -36,7 +31,7 @@ export type IconName = keyof typeof paths
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth={name === 'Claude' ? 2.5 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name]} />
   </svg>
 }

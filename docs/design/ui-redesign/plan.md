@@ -29,9 +29,9 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 
 ## Foundation decisions
 
-- **Layers.** One new stylesheet is imported first in `main.tsx`. It declares `@layer theme, base, legacy, components, utilities` and imports Tailwind with its reset. Every old stylesheet goes inside `@layer legacy`; otherwise its element rules, such as `button { padding: 0 }`, beat every utility. The relative order of the old files stays the same.
-- **Old tokens.** `--muted` and `--accent` mean a text color and the action color in the old CSS, and surface fills in shadcn/ui. All old tokens get the prefix `--v1-` and then point at the new ones: ink to foreground, paper to background, rail to sidebar, accent to primary, selection to accent, positive to success.
-- **Theme.** New tokens sit on `:root`, with the dark column under `.dark`. `main[data-theme]` stays, and the resolved theme is mirrored to the document element. System follows macOS while the app is open. Tailwind's `dark:` uses the same switch.
+- **Layers.** `theme.css` is imported first in `main.tsx`. It declares `@layer theme, base, components, utilities` and imports Tailwind with its reset. Element defaults sit in `base`. The only other stylesheet, `monitor.css`, sits in `components`, so utilities beat both.
+- **Tokens.** As in shadcn/ui, `--muted` and `--accent` are surface fills and `--primary` is the action color. `theme.test.ts` holds text at 4.5:1 and control borders at 3:1, so `--input` is `#888888` and `#7a7a7a`, stronger than the shared values.
+- **Theme.** The tokens sit on `:root`, with the dark column under `.dark`. `main[data-theme]` stays, and the resolved theme is mirrored to the document element. System follows macOS while the app is open. Tailwind's `dark:` uses the same switch.
 - **Components** live in `frontend/src/components/ui`, with `components.json` for later additions.
 
 ## Layout decisions

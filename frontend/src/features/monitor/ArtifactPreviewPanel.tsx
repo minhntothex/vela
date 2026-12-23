@@ -3,6 +3,7 @@ import { PreviewArtifact, SaveArtifact } from '../../bindings/github.com/minhnto
 import type { ArtifactPreview, FileSaveResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { ArtifactSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
+import { useFocusNext } from '../../components/navigation'
 import { Button } from '../../components/ui/button'
 import { artifactKey, formatBytes } from './liveState'
 
@@ -107,6 +108,7 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
   const [saving, setSaving] = useState(false)
   const [saveResult, setSaveResult] = useState<FileSaveResult | null>(null)
   const [saveError, setSaveError] = useState('')
+  const focusNext = useFocusNext()
 
   useEffect(() => {
     setSaveResult(null)
@@ -186,8 +188,10 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
         return <li key={key}>
           <button type="button" aria-pressed={key === activeKey} onClick={() => onSelect(key)}
             className="w-full flex-col items-start gap-0.5 rounded px-2.5 py-2 text-left text-xs text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">
-            <Icon name="file" size={14} />
-            <strong>{item.filename}</strong>
+            <span className="flex min-w-0 items-center gap-1.5 self-stretch">
+              <Icon name="file" size={14} />
+              <strong className="min-w-0">{item.filename}</strong>
+            </span>
             <small>{item.name} · {formatBytes(item.size)}</small>
           </button>
         </li>
@@ -205,7 +209,7 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
           <Button type="button" variant="outline" onClick={() => copy('content', preview.content)}>
             {copiedWhat === 'content' ? 'Copied' : 'Copy content'}
           </Button>
-          <Button type="button" variant="outline" disabled={saving} onClick={handleSave}>
+          <Button type="button" variant="outline" data-export disabled={saving} onClick={handleSave}>
             {saving ? 'Exporting…' : 'Export'}
           </Button>
         </>}
@@ -221,7 +225,7 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
             ? 'Artifact export cancelled.'
             : `Saved ${saveResult.filename} (${formatBytes(saveResult.bytes)})`}
         </span>
-        <Button type="button" variant="outline" onClick={() => setSaveResult(null)}>Dismiss</Button>
+        <Button type="button" variant="outline" onClick={() => { focusNext('.em-artifact-preview [data-export]'); setSaveResult(null) }}>Dismiss</Button>
       </div>}
 
       <div className="em-artifact-body scroll flex-1 px-3.5 py-3">

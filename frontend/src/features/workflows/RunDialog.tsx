@@ -3,6 +3,7 @@ import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/ma
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { useFocusNext } from '../../components/navigation'
 import { Button } from '../../components/ui/button'
 import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
@@ -16,9 +17,9 @@ import { StepModels, type ModelChoices } from './StepModels'
 const heading = 'mt-5 mb-1.5 text-[13px] first:mt-0'
 const note = 'm-0 mb-2 text-xs text-muted-foreground'
 const row = 'border-t border-border py-3'
-const facts = 'm-0 grid grid-cols-[minmax(90px,35%)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs'
-// Mono is for paths and commands; the other blocks add font-sans.
-const block = 'm-0 mt-1.5 rounded-md bg-muted p-2.5 font-mono text-xs'
+const facts = 'grid grid-cols-[minmax(90px,35%)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs'
+// A `pre` is mono, for paths and commands; the other blocks add font-sans.
+const block = 'mt-1.5 rounded-md bg-muted p-2.5 text-xs'
 const prose = block + ' font-sans'
 
 function Scope({ review }: { review: Review }) {
@@ -109,8 +110,8 @@ function Preview({ preview, acknowledged, onAcknowledge }:
     </BypassWarning>
     {preview.loops?.length ? <LoopSummary preview={preview} /> : null}
     {notes.length > 0 && <section aria-label="Agent notes" className={row}>
-      <h4 className="m-0 text-[13px] font-semibold">Notes for the agent steps</h4>
-      <ul className="m-0 mt-1.5 list-disc pl-[18px]">{notes.map(note => <li key={note}>{note}</li>)}</ul>
+      <h4 className="text-[13px] font-semibold">Notes for the agent steps</h4>
+      <ul className="mt-1.5 list-disc pl-[18px]">{notes.map(note => <li key={note}>{note}</li>)}</ul>
     </section>}
     {gates.map(item => <section key={item.stepId} className={row}>
       <strong>{item.stepId}</strong> · Approval
@@ -138,6 +139,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
   const dialog = useRef<HTMLDialogElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const mounted = useRef(true)
+  const focusNext = useFocusNext()
   const [review, setReview] = useState<Review>()
   // null when they could not be loaded.
   const [profiles, setProfiles] = useState<Profile[] | null>()
@@ -275,6 +277,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
       {running ? <Button variant="destructive" disabled={cancelling} onClick={cancel}>Cancel run</Button> : <>
         <Button variant="outline" className="mr-auto" disabled={busy} onClick={dismiss}>{result ? 'Done' : 'Close'}</Button>
         {!result && preview && <Button variant="outline" onClick={() => {
+          focusNext('.wf-run textarea, .wf-run summary, .wf-run [data-preview]')
           void runs.CancelRun(preview.token).catch(() => {})
           setPreview(undefined)
         }}>{agentSteps.length ? 'Edit inputs and models' : 'Edit inputs'}</Button>}
@@ -283,7 +286,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
             {blocked && <small id="run-blocked" className="text-warning">Acknowledge the approval warning to start.</small>}
             <Button disabled={blocked} aria-describedby={blocked ? 'run-blocked' : undefined} onClick={start}>Start run</Button>
           </>
-          : <Button disabled={busy || missing} onClick={prepare}>
+          : <Button data-preview disabled={busy || missing} onClick={() => { focusNext('.wf-run [role="region"]'); void prepare() }}>
             {review.trusted ? 'Preview run' : 'Trust this version and preview'}
           </Button>)}
       </>}

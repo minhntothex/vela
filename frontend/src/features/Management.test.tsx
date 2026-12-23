@@ -328,3 +328,52 @@ test('restores settings, previews cleanup and requires a separate confirmation',
   await screen.findByText('Cleanup complete.')
   expect(confirmations()).toEqual([['github.com/minhntothex/vela/internal/app.Local.ConfirmCleanup', 'ticket', true]])
 })
+
+// A keyboard press: the control has focus when it is used.
+const press = async (name: string) => {
+  const button = await screen.findByRole('button', { name })
+  button.focus()
+  fireEvent.click(button)
+}
+const focused = (name: string) => waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name })))
+
+test('focus follows a project form, a removal confirmation and the cleanup preview', async () => {
+  projects = [{ id: 'p1', name: 'Demo', root: '/demo', workingDirectory: '.', defaultProfileId: '', environmentRefs: [], contextFiles: {} }]
+  await start('Projects')
+  await press('Add project')
+  expect(document.activeElement).toBe(screen.getByLabelText('Project name'))
+  await press('Cancel')
+  await focused('Add project')
+  await press('Edit')
+  await press('Cancel')
+  await focused('Edit')
+  await press('Remove Demo')
+  await focused('Cancel')
+  await press('Cancel')
+  await focused('Remove Demo')
+  await press('Remove Demo')
+  await press('Confirm removal')
+  await focused('Add project')
+
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Settings' }))
+  await press('Preview cleanup')
+  await focused('Cancel')
+  await press('Cancel')
+  await focused('Preview cleanup')
+  await press('Preview cleanup')
+  await press('Confirm cleanup')
+  await focused('Preview cleanup')
+})
+
+test('a removed profile leaves focus on the button that adds one', async () => {
+  profiles = [{ id: 'c1', name: 'Old', agent: 'codex', executable: '', model: '', effort: '', permission: 'read-only', environmentRefs: [] }]
+  const answer = invoke.getMockImplementation()!
+  invoke.mockImplementation(async (method: string, value: unknown) => {
+    if (!method.endsWith('.RemoveProfile')) return answer(method, value)
+    profiles = []
+  })
+  await start('Agents')
+  await press('Remove Old')
+  await press('Confirm removal')
+  await focused('Add profile')
+})

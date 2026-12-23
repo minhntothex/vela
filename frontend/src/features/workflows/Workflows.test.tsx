@@ -789,3 +789,36 @@ test('offers saved profiles of the step agent and keeps a value that matches non
   await screen.findByText('Saved locally')
   expect(api.SaveWorkflow.mock.lastCall![0].definition.Steps[0].Profile).toBe('Deep')
 })
+
+test('focus follows a library panel and the discard question', async () => {
+  api.ExportWorkflow.mockResolvedValue('version: 1\n')
+  api.RemoveWorkflow.mockResolvedValue(undefined)
+  await library()
+  const button = (name: string) => screen.getByRole('button', { name })
+  // A keyboard press: the control has focus when it is used.
+  const press = (name: string) => { button(name).focus(); fireEvent.click(button(name)) }
+  const focused = (target: () => Element) => waitFor(() => expect(document.activeElement).toBe(target()))
+  for (const [open, inside, close] of [
+    ['Duplicate', () => screen.getByLabelText('Copy name'), 'Cancel'],
+    ['Export', () => screen.getByLabelText('Exported YAML'), 'Close'],
+    ['Delete', () => button('Cancel'), 'Cancel'],
+    ['Import YAML', () => button('Import YAML'), 'Cancel'],
+  ] as const) {
+    press(open)
+    await focused(inside)
+    press(close)
+    await focused(() => button(open))
+  }
+  press('Delete')
+  press('Confirm deletion')
+  await focused(() => button('Refresh'))
+
+  press('+ New workflow')
+  press('Workflows')
+  await focused(() => button('Keep editing'))
+  press('Keep editing')
+  await focused(() => button('Workflows'))
+  press('Workflows')
+  press('Discard changes')
+  await focused(() => button('Refresh'))
+})
