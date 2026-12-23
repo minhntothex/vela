@@ -13,7 +13,7 @@ v2.0.0 gives the existing React app the Harbor look with Tailwind CSS and shadcn
 The drawings leave out much of the app: YAML view, conditions, loops, the limit decision, agent questions, permission levels, models for one run, the Run dialog, narrow windows and most errors.
 
 - In the app but not drawn: keep it and style it in the same system.
-- Drawn but without data in the app, such as the Git branch: leave it out.
+- Drawn but without data in the app: leave it out. The Git branch of the active project does have data; a run has none.
 - One addition is approved: **⌘B** or **Ctrl+B** toggles the sidebar.
 
 ## Rules for every step
@@ -36,7 +36,7 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 
 ## Layout decisions
 
-- **Shell.** Sidebar 172 px, rail 56 px. The panel button sits at the left of the page header. The sidebar foot holds the theme switch, the connection status and the version, so the full-width footer goes away. The active project moves to the right of the page header and still opens Projects.
+- **Shell.** Sidebar 172 px, rail 56 px. The panel button sits at the left of the page header. The sidebar foot holds the theme switch, the connection status and the version, so the full-width footer goes away. The active project and its Git branch move to the right of the page header and still open Projects.
 - **Monitor.** Steps on the left, the inspector in the middle, a decision column on the right. The column appears only when an approval, a question, a permission request or a loop limit is waiting. Below 1000 px it stacks above the inspector, as it does now. Logs, Resolved inputs and Artifacts stay tabs. The drawing shows the log below the report; that would change behavior, so it waits for a change request.
 - **Workflows.** Steps on the left, the form in the middle, outputs in the existing resizable panel.
 - **Other screens.** One scrolling column with hairline rows, without cards.
@@ -61,7 +61,7 @@ It listens on `127.0.0.1` only, replaces the generated function modules with fix
 | U3 Shell | `Vela.tsx`, `Screens.tsx`, `src/components/**`, the theme and workspace parts of `Management.tsx`, headers of all screens |
 | U4 Monitor | `features/monitor/**` |
 | U5 Workflows | `features/workflows/**`, `Editor.tsx`, `ModelFields.tsx` |
-| U6 Executions and overview | `features/executions/**`, `features/overview/**`, toasts |
+| U6 Executions and overview | `features/executions/**`, `features/overview/**`; toasts once the shell is merged |
 | U7 Management | `Management.tsx`, `management.css`, Settings part of `Screens.tsx` |
 | U8 Cleanup | what is left of `style.css`, old tokens, unused classes without a test or smoke |
 
