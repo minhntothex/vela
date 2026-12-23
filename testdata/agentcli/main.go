@@ -3,6 +3,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,7 +44,7 @@ func main() {
 		io.WriteString(os.Stderr, "fixture-secret "+strings.Repeat("x", 1024)+"\n")
 	}
 	in := bufio.NewScanner(os.Stdin)
-	in.Buffer(make([]byte, 4096), 1<<20)
+	in.Buffer(make([]byte, 4096), 16<<20)
 	if strings.HasPrefix(mode, "codex-") {
 		if strings.Join(os.Args[1:], " ") != "app-server --stdio" {
 			os.Exit(2)
@@ -106,6 +107,7 @@ func codex(in *bufio.Scanner, mode string) {
 		var req struct {
 			ID     int
 			Method string
+			Params struct{ Input []struct{ Text string } }
 		}
 		must(json.Unmarshal(in.Bytes(), &req))
 		switch req.Method {
@@ -119,6 +121,10 @@ func codex(in *bufio.Scanner, mode string) {
 		case "mcpServerStatus/list":
 			fmt.Printf("{\"id\":%d,\"result\":{\"data\":[]}}\n", req.ID)
 		case "turn/start":
+			if mode == "large" {
+				large(req.ID, req.Params.Input[0].Text)
+				continue
+			}
 			fmt.Printf("{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn\",\"status\":\"inProgress\"}}}\n", req.ID)
 			fmt.Println(`{"method":"item/completed","params":{"threadId":"thread","turnId":"turn","item":{"id":"answer","type":"agentMessage","phase":"final_answer","text":"VELA_OK"}}}`)
 			ready()
@@ -128,7 +134,7 @@ func codex(in *bufio.Scanner, mode string) {
 			case "failure":
 				fmt.Println(`{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"failed","error":"fixture-secret"}}}`)
 			case "oversize":
-				fmt.Println(strings.Repeat("x", (256<<10)+1))
+				fmt.Println(strings.Repeat("x", (8<<20)+1))
 			case "success":
 				fmt.Println(`{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}`)
 			}
@@ -143,4 +149,26 @@ func codex(in *bufio.Scanner, mode string) {
 			os.Exit(2)
 		}
 	}
+}
+
+// large echoes the prompt as Codex does, before and after the reply to
+// turn/start, adds a large command item and answers with the prompt's digest.
+func large(id int, prompt string) {
+	item := func(method string, item map[string]any) {
+		data, err := json.Marshal(map[string]any{"method": method,
+			"params": map[string]any{"threadId": "thread", "turnId": "turn", "item": item}})
+		must(err)
+		fmt.Printf("%s\n", data)
+	}
+	echo := map[string]any{"id": "user", "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": prompt}}}
+	item("item/started", echo)
+	item("item/completed", echo)
+	fmt.Printf("{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn\",\"status\":\"inProgress\"}}}\n", id)
+	item("item/started", echo)
+	item("item/completed", echo)
+	item("item/completed", map[string]any{"id": "command", "type": "commandExecution", "aggregatedOutput": strings.Repeat("<", 1<<20)})
+	item("item/completed", map[string]any{"id": "answer", "type": "agentMessage", "phase": "final_answer",
+		"text": fmt.Sprintf("%x", sha256.Sum256([]byte(prompt)))})
+	ready()
+	fmt.Println(`{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}`)
 }

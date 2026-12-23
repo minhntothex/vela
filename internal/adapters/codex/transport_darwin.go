@@ -26,7 +26,7 @@ func (t *ProcessTransport) Probe(ctx context.Context) (string, []byte, error) {
 }
 
 func (t *ProcessTransport) Open(ctx context.Context, workspace string) (Session, error) {
-	pipe, err := process.OpenStdio(ctx, t.path, workspace, maxConfigBytes, nil, "app-server", "--stdio")
+	pipe, err := process.OpenStdio(ctx, t.path, workspace, MaxFrameBytes, nil, "app-server", "--stdio")
 	if err != nil {
 		return nil, err
 	}

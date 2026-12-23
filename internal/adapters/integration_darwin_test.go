@@ -2,6 +2,7 @@ package adapters_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/workflow"
 )
 
 func provider(t *testing.T, name, path string) executor.Adapter {
@@ -123,7 +125,8 @@ func verifyTerminal(t *testing.T, events []executor.Event, want executor.Status,
 	return result
 }
 
-func TestProcessAdapters(t *testing.T) {
+func agentFixture(t *testing.T) string {
+	t.Helper()
 	binary := filepath.Join(t.TempDir(), "vela-agent-fixture")
 	buildCtx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -139,6 +142,39 @@ func TestProcessAdapters(t *testing.T) {
 	if out, err := warm.CombinedOutput(); err != nil {
 		t.Fatalf("warm fixture: %v\n%s", err, out)
 	}
+	return binary
+}
+
+// The largest prompt Vela resolves goes through the real process transport and
+// comes back, plain and with the worst JSON escaping.
+func TestProcessLargePrompt(t *testing.T) {
+	binary := agentFixture(t)
+	t.Setenv("VELA_FIXTURE_MODE", "codex-large")
+	for name, prompt := range map[string]string{
+		"plain":   strings.Repeat("a", workflow.MaxInlineBytes),
+		"escaped": strings.Repeat("\x01<&>", workflow.MaxInlineBytes/4),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			var events []executor.Event
+			err := executor.RunAdapter(ctx, provider(t, "codex", binary), executor.Attempt{
+				Key:       executor.AttemptKey{RunID: "run", StepID: "large", AttemptID: "first"},
+				Workspace: t.TempDir(), Prompt: prompt,
+			}, func(event executor.Event) { events = append(events, event) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := verifyTerminal(t, events, executor.Completed, false)
+			if result.FinalResponse != fmt.Sprintf("%x", sha256.Sum256([]byte(prompt))) {
+				t.Fatal("the server did not receive the prompt unchanged")
+			}
+		})
+	}
+}
+
+func TestProcessAdapters(t *testing.T) {
+	binary := agentFixture(t)
 	for _, name := range []string{"claude", "codex"} {
 		for _, tc := range []struct {
 			mode   string

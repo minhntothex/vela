@@ -281,7 +281,7 @@ func TestServerList(t *testing.T) {
 }
 
 func TestConfigurationReply(t *testing.T) {
-	large := `{"id":4,"result":{"config":{},"pad":"` + strings.Repeat("x", MaxFrameBytes) + `"}}`
+	large := `{"id":4,"result":{"config":{},"pad":"` + strings.Repeat("x", 1<<20) + `"}}`
 	exchange(t.Context(), t, Adapter{}, attempt(t), &script{frames: allOff(large, emptySources, noThreads)}).completed(t)
 
 	for name, reply := range map[string]string{
@@ -291,7 +291,7 @@ func TestConfigurationReply(t *testing.T) {
 		"servers as a list": `{"id":4,"result":{"config":{"mcp_servers":["secret"]}}}`,
 		"a server as text":  `{"id":4,"result":{"config":{"mcp_servers":{"tool":"secret"}}}}`,
 		"another shape":     `{"id":4,"result":[]}`,
-		"an oversized one":  `{"id":4,"result":{"config":{},"pad":"` + strings.Repeat("x", maxConfigBytes) + `"}}`,
+		"an oversized one":  `{"id":4,"result":{"config":{},"pad":"` + strings.Repeat("x", MaxFrameBytes) + `"}}`,
 		"a broken frame":    `{"id":4,`,
 		"a lost connection": "",
 	} {

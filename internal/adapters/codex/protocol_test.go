@@ -14,6 +14,7 @@ import (
 )
 
 func TestUnresolvedStreams(t *testing.T) {
+	const startError = `{"id":2,"error":{"code":-32603,"message":"secret"}}`
 	cases := []struct {
 		name string
 		in   []string
@@ -29,12 +30,17 @@ func TestUnresolvedStreams(t *testing.T) {
 		{"blank final ID", []string{started, strings.Replace(final, `"I"`, `" \t"`, 1), completed}},
 		{"blank final text", []string{started, strings.Replace(final, `"VELA_OK"`, `"\n \u2003"`, 1), completed}},
 		{"conflicting final", []string{started, final, strings.Replace(final, "VELA_OK", "secret", 1), completed}},
-		{"rejected start", []string{`{"id":2,"error":{"code":-32602,"message":"secret"}}`}},
+		{"malformed start reply", []string{`{"id":2,"result":{"turn":{}}}`}},
+		{"null start error", []string{`{"id":2,"error":null}`}},
+		{"start error after an item", []string{final, startError}},
+		{"start error after an approval", []string{approval, startError}},
+		{"start error after a turn notice", []string{`{"method":"turn/started","params":{"threadId":"T","turn":{"id":"U"}}}`, startError}},
 		{"malformed ID", []string{`{"id":null,"result":{}}`}},
+		{"long ID", []string{`{"id":"` + strings.Repeat("x", 256) + `","method":"anything"}`}},
 		{"missing args", []string{started, `{"method":"turn/completed","params":null}`}},
 		{"oversized frame", []string{strings.Repeat("x", MaxFrameBytes+1)}},
 		{"buffer count", repeat(final, maxEarly+1)},
-		{"buffer bytes", repeat(strings.Replace(final, "VELA_OK", strings.Repeat("x", MaxFrameBytes-1024), 1), 5)},
+		{"buffer bytes", repeat(strings.Replace(final, "VELA_OK", strings.Repeat("x", MaxFrameBytes-1024), 1), 2)},
 	}
 
 	for _, tc := range cases {
