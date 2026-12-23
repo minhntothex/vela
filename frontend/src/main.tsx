@@ -1,3 +1,5 @@
+// First: it declares the cascade layer order for every stylesheet after it.
+import './theme.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Vela } from './Vela'

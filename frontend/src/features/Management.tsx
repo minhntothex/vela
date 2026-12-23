@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes } from 'react'
 import * as api from '../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as local from '../bindings/github.com/minhntothex/vela/internal/app/local'
 import { PickWorkspace } from '../bindings/github.com/minhntothex/vela/internal/desktop/service'
@@ -58,6 +58,17 @@ export function useAppearance() {
     }).catch(() => {})
     return () => { mounted = false }
   }, [])
+  // The tokens live on the document element. The stylesheet derives color-scheme from the class.
+  useLayoutEffect(() => {
+    const system = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const apply = () => {
+      document.documentElement.classList.toggle('dark', theme === 'Dark' || (theme === 'System' && Boolean(system?.matches)))
+    }
+    apply()
+    if (theme !== 'System') return
+    system?.addEventListener('change', apply)
+    return () => system?.removeEventListener('change', apply)
+  }, [theme])
   function choose(next: Theme) {
     edited.current = true
     set(next)

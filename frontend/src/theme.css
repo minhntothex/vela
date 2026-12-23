@@ -1,0 +1,64 @@
+/* Imported first, so this line fixes the layer order. The old stylesheets are all in `legacy`. */
+@layer theme, base, legacy, components, utilities;
+@import "tailwindcss" source(".");
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #202020;
+  --sidebar: #f1f1f1;
+  --muted: #f8f8f8;
+  --muted-foreground: #585858;
+  --border: #dcdcdc;
+  --input: #a3a3a3;
+  --success: #196141;
+  --warning: #785400;
+  --destructive: #a42244;
+  --primary: #0b6e86;
+  --primary-foreground: #ffffff;
+  --accent: #dceff4;
+  --accent-foreground: #07475a;
+  --ring: var(--primary);
+  --radius: 6px;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #1e1e1e;
+  --foreground: #ececec;
+  --sidebar: #262626;
+  --muted: #191919;
+  --muted-foreground: #b7b7b7;
+  --border: #404040;
+  --input: #707070;
+  --success: #86d6a2;
+  --warning: #f5d263;
+  --destructive: #ff90ab;
+  --primary: #69d5eb;
+  --primary-foreground: #171717;
+  --accent: #173d47;
+  --accent-foreground: #b6f3ff;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: calc(var(--radius) - 1px);
+  --radius-lg: var(--radius);
+}
