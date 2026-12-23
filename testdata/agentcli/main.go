@@ -113,7 +113,11 @@ func codex(in *bufio.Scanner, mode string) {
 			fmt.Printf("{\"id\":%d,\"result\":{\"userAgent\":\"synthetic\"}}\n", req.ID)
 		case "initialized":
 		case "thread/start":
-			fmt.Printf("{\"id\":%d,\"result\":{\"thread\":{\"id\":\"thread\"},\"sandbox\":{\"type\":\"readOnly\"},\"approvalPolicy\":\"on-request\"}}\n", req.ID)
+			fmt.Printf("{\"id\":%d,\"result\":{\"thread\":{\"id\":\"thread\"},\"sandbox\":{\"type\":\"readOnly\"},\"approvalPolicy\":\"on-request\",\"instructionSources\":[]}}\n", req.ID)
+		case "config/read":
+			fmt.Printf("{\"id\":%d,\"result\":{\"config\":{}}}\n", req.ID)
+		case "mcpServerStatus/list":
+			fmt.Printf("{\"id\":%d,\"result\":{\"data\":[]}}\n", req.ID)
 		case "turn/start":
 			fmt.Printf("{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn\",\"status\":\"inProgress\"}}}\n", req.ID)
 			fmt.Println(`{"method":"item/completed","params":{"threadId":"thread","turnId":"turn","item":{"id":"answer","type":"agentMessage","phase":"final_answer","text":"VELA_OK"}}}`)

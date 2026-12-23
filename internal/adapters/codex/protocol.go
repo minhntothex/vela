@@ -55,7 +55,7 @@ func (s *state) receive(ctx context.Context) (frame, int, error) {
 		}
 		return f, 0, errors.New("Codex App Server disconnected before terminal result")
 	}
-	if len(data) > MaxFrameBytes || !utf8.Valid(data) || !object(bytes.Trim(data, " \t\r\n"), &f) {
+	if len(data) > max(s.frameLimit, MaxFrameBytes) || !utf8.Valid(data) || !object(bytes.Trim(data, " \t\r\n"), &f) {
 		return f, 0, errProtocol
 	}
 	if len(f.ID) != 0 {
@@ -80,9 +80,13 @@ type state struct {
 	finalID, finalText string
 	serverRequests     map[string]struct{}
 	failure            string
+	frameLimit         int
+	// serverStarted records a start-up notice of any MCP server.
+	serverStarted bool
 }
 
-func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, model string, write bool) error {
+// initialize opens a thread that holds no more than the switches of a allow.
+func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, a Adapter) error {
 	if err := s.send(ctx, request(0, "initialize", map[string]any{
 		"clientInfo": map[string]string{"name": "vela", "title": "Vela", "version": "0.1"},
 	})); err != nil {
@@ -90,6 +94,7 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 	}
 	var initialized struct {
 		UserAgent string `json:"userAgent"`
+		CodexHome string `json:"codexHome"`
 	}
 	if err := s.reply(ctx, "n:0", &initialized); err != nil {
 		return err
@@ -100,14 +105,16 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 	if err := s.send(ctx, map[string]any{"method": "initialized", "params": struct{}{}}); err != nil {
 		return err
 	}
-	params := map[string]any{"cwd": cwd, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "on-request"}
-	want := "readOnly"
-	if write {
-		params["sandbox"] = "workspace-write"
-		want = "workspaceWrite"
+	config, off, err := s.settings(ctx, cwd, a)
+	if err != nil {
+		return err
 	}
-	if model != "" {
-		params["model"] = model
+	// The thread is read-only even for a step that writes: Codex records a
+	// writable thread's project as trusted in the user's configuration, then
+	// starts that project's MCP servers. turn/start applies the write sandbox.
+	params := map[string]any{"cwd": cwd, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "on-request", "config": config}
+	if a.Model != "" {
+		params["model"] = a.Model
 	}
 	if err := s.send(ctx, request(1, "thread/start", params)); err != nil {
 		return err
@@ -119,16 +126,22 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 		}
 		Cwd     json.RawMessage
 		Sandbox struct {
-			Type          string
-			NetworkAccess bool
+			Type string
 		}
-		ApprovalPolicy string
+		ApprovalPolicy     string
+		InstructionSources json.RawMessage
 	}
-	if err := s.reply(ctx, "n:1", &started); err != nil {
+	f, err := s.wait(ctx, "n:1")
+	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(started.Thread.ID) == "" || started.Sandbox.Type != want ||
-		(write && started.Sandbox.NetworkAccess) ||
+	if len(f.Error) != 0 {
+		return threadRejected
+	}
+	if !object(f.Result, &started) {
+		return errProtocol
+	}
+	if strings.TrimSpace(started.Thread.ID) == "" || started.Sandbox.Type != "readOnly" ||
 		started.ApprovalPolicy != "on-request" {
 		return errors.New("Codex did not confirm thread and requested sandbox policy")
 	}
@@ -138,6 +151,14 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 		return errors.New("Codex reported a different or invalid workspace")
 	}
 	s.thread = started.Thread.ID
+	if !a.ProjectInstructions {
+		if err := checkInstructions(started.InstructionSources, cwd, initialized.CodexHome); err != nil {
+			return err
+		}
+	}
+	if !a.MCPServers {
+		return s.checkServers(ctx, off)
+	}
 	return nil
 }
 
@@ -154,20 +175,31 @@ func matchesWorkspace(raw json.RawMessage, workspace os.FileInfo) bool {
 }
 
 func (s *state) reply(ctx context.Context, id string, dst any) error {
+	f, err := s.wait(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.decodeReply(f, dst)
+}
+
+// wait returns the reply to one request and serves what arrives before it.
+func (s *state) wait(ctx context.Context, id string) (frame, error) {
 	for {
 		f, _, err := s.receive(ctx)
 		if err != nil {
-			return err
+			return f, err
 		}
 		if f.Method != nil {
+			if *f.Method == "mcpServer/startupStatus/updated" {
+				s.serverStarted = true
+			}
 			if _, err := s.answer(ctx, f); err != nil {
-				return err
+				return f, err
 			}
 			continue
 		}
-		got, _ := rpcID(f.ID)
-		if got == id {
-			return s.decodeReply(f, dst)
+		if got, _ := rpcID(f.ID); got == id {
+			return f, nil
 		}
 	}
 }

@@ -95,7 +95,11 @@ func main() {
 				fmt.Printf(`{"id":%d,"result":{"userAgent":"synthetic"}}`+"\n", req.ID)
 			case "initialized":
 			case "thread/start":
-				fmt.Printf(`{"id":%d,"result":{"thread":{"id":"t"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request"}}`+"\n", req.ID)
+				fmt.Printf(`{"id":%d,"result":{"thread":{"id":"t"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request","instructionSources":[]}}`+"\n", req.ID)
+			case "config/read":
+				fmt.Printf(`{"id":%d,"result":{"config":{}}}`+"\n", req.ID)
+			case "mcpServerStatus/list":
+				fmt.Printf(`{"id":%d,"result":{"data":[]}}`+"\n", req.ID)
 			case "turn/start":
 				record("implement", req.Params.Input[0].Text)
 				fmt.Printf(`{"id":%d,"result":{"turn":{"id":"u","status":"inProgress"}}}`+"\n", req.ID)

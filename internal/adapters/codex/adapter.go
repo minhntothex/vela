@@ -17,15 +17,16 @@ import (
 	"github.com/minhntothex/vela/internal/process"
 )
 
-// MaxFrameBytes limits a JSONL frame excluding its newline. Receive must enforce
-// this before allocating an unbounded buffer. Send and Receive honor context
+// MaxFrameBytes limits a JSONL frame excluding its newline. Only the reply to
+// config/read may be larger, up to maxConfigBytes, which Receive must enforce
+// before allocating an unbounded buffer. Send and Receive honor context
 // independently, and canceling a read must leave the stream usable for interrupt.
 const MaxFrameBytes = 256 << 10
 
-const (
-	startupLimit  = 10 * time.Second
-	shutdownLimit = 3 * time.Second
-)
+const shutdownLimit = 3 * time.Second
+
+// startupLimit covers everything up to the turn. Tests shorten it.
+var startupLimit = 10 * time.Second
 
 type Transport interface {
 	// Probe returns the resolved executable and bounded output of --version.
@@ -47,9 +48,13 @@ type Session interface {
 
 type Adapter struct {
 	WorkspaceWrite bool
-	Transport      Transport
-	Model          string
-	Effort         string
+	// What the thread may load besides the prompt. The zero value is all off.
+	ProjectInstructions bool
+	MCPServers          bool
+	Skills              bool
+	Transport           Transport
+	Model               string
+	Effort              string
 }
 
 var _ executor.Adapter = Adapter{}
@@ -126,6 +131,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		return errors.New("Codex App Server startup failed")
 	}
 	var terminal *executor.Result
+	refused := false
 	s := state{session: session, emit: func(event executor.Event) {
 		event.Key = key
 		emit(event)
@@ -142,7 +148,8 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 			runErr = errors.Join(runErr, ErrCleanup)
 			return
 		}
-		if ctx.Err() == nil && attempt.ProviderError != nil && (runErr != nil || terminal != nil && terminal.Status == executor.Failed) {
+		// A provider text would replace the fixed reason of a refusal.
+		if !refused && ctx.Err() == nil && attempt.ProviderError != nil && (runErr != nil || terminal != nil && terminal.Status == executor.Failed) {
 			if s.failure != "" {
 				attempt.ProviderError(s.failure)
 			} else {
@@ -153,8 +160,17 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 			emit(executor.Event{Key: key, Kind: executor.Terminal, Result: *terminal})
 		}
 	}()
-	if err := s.initialize(startup, attempt.Workspace, info, a.Model, a.WorkspaceWrite); err != nil {
-		return err
+	if err := s.initialize(startup, attempt.Workspace, info, a); err != nil {
+		var reason refusal
+		if !errors.As(err, &reason) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		refused = true
+		terminal = &executor.Result{Status: executor.Failed, Reason: string(reason)}
+		return nil
 	}
 	prompt := map[string]any{"type": "text", "text": attempt.Prompt, "text_elements": []any{}}
 	params := map[string]any{"threadId": s.thread, "input": []any{prompt}}

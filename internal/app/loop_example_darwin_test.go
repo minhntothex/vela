@@ -28,10 +28,14 @@ const fakeCodex = `case "$1" in --version) echo 'codex-cli 0.179.0'; exit 0 ;; e
 IFS= read -r line
 echo '{"id":0,"result":{"userAgent":"synthetic"}}'
 IFS= read -r line
-IFS= read -r line
-case "$line" in *workspace-write*) sandbox=workspaceWrite ;; *) sandbox=readOnly ;; esac
-echo '{"id":1,"result":{"thread":{"id":"t"},"sandbox":{"type":"'$sandbox'","networkAccess":false},"approvalPolicy":"on-request"}}'
-IFS= read -r line
+while IFS= read -r line; do
+case "$line" in
+*'"method":"config/read"'*) echo '{"id":4,"result":{"config":{}}}' ;;
+*'"method":"thread/start"'*) echo '{"id":1,"result":{"thread":{"id":"t"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request","instructionSources":[]}}' ;;
+*'"method":"mcpServerStatus/list"'*) echo '{"id":5,"result":{"data":[]}}' ;;
+*) break ;;
+esac
+done
 case "$line" in
 *'make a testable plan'*) step=plan ;;
 *'Implement this plan'*) step=implement ;;
