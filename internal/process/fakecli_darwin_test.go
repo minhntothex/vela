@@ -34,7 +34,8 @@ func TestFakeCLI(t *testing.T) {
 		{"stderr-flood", result},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			// The first start of a new binary can take seconds on a busy Mac.
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bin, tc.mode)
 			cmd.WaitDelay = time.Second
