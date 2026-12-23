@@ -203,3 +203,4 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | K2.2 | C2 | K2.1, K1.4 | Model and effort in the run dialog, with a WebView smoke. | Accepted in `c7d6f34` |
 | K3.1 | C1 | K1.4 | Offline acceptance, then a capped live run. | Accepted in `834d9df`, [7 live turns](evidence/v1.4.0-capabilities.md) |
 | K3.2 | C1 | K3.1 | Claude starts without inherited variables that get past its flags. | Accepted in `fb9abb5` |
+| K3.3 | C1 | K3.2 | A trial of v1.4.0 with real agents, and the run record holds Edit without asking. | Accepted in `b6ba3c5`, [4 live turns](evidence/v1.4.0-capabilities.md#trial-of-the-released-build) |
