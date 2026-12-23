@@ -2,6 +2,16 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.4.2 (2026-12-23)
+
+- Fixed: Vela opened from Finder or the Dock could not run Codex installed with npm, or commands that need `node` or `pnpm`, because macOS gives such an app a short `PATH`. Vela now runs your login shell once at start and takes `PATH`, and nothing else, from it. Your shell startup files run. A start from a terminal is unchanged. See [what Vela runs at start](docs/macos.md#what-vela-runs-at-start).
+- Codex 0.180.0: writing a file and cancelling were tried with a real agent, and the profile check now shows **Interrupt** as **Available**. See the [checks](docs/evidence/v1.4.0-capabilities.md#writing-and-cancelling-with-codex-01800).
+
+The local database does not change. The known limits of v1.4.1 still apply, except the one about Codex 0.180.0. Also:
+
+- If your shell takes longer than 10 seconds or fails, Vela keeps the short `PATH`. Open Vela from a terminal instead.
+- After you install a tool into a new folder, quit Vela and open it again.
+
 ## v1.4.1 (2026-12-23)
 
 - Fixed: turning **Edit without asking** on or off in a profile did not stop an earlier run from being resumed, retried, approved or continued. A run reviewed as asking before each edit could go on without asking. Runs now record this option, like the level and the switches.

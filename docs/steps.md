@@ -211,5 +211,5 @@ For v1.4.2. macOS starts an app from Finder or the Dock with a short `PATH`. Cod
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| P1 | C1 | v1.4.1 | Vela started with the system `PATH` takes `PATH`, and nothing else, from the user's login shell. A slow, failing or noisy shell cannot block or break the app. A start from a terminal is unchanged. | Assigned |
-| P2 | C2 | v1.4.1 | With Codex 0.180.0, one live step writes a file and one is cancelled, in at most 4 turns. **Interrupt** reads **Available** only if the cancel is confirmed. | Assigned |
+| P1 | C1 | v1.4.1 | Vela started with the system `PATH` takes `PATH`, and nothing else, from the user's login shell. A slow, failing or noisy shell cannot block or break the app. A start from a terminal is unchanged. | Accepted in `d0c86d1` |
+| P2 | C2 | v1.4.1 | With Codex 0.180.0, one live step writes a file and one is cancelled, in at most 4 turns. **Interrupt** reads **Available** only if the cancel is confirmed. | Accepted in `f4a8345`, [2 live turns](evidence/v1.4.0-capabilities.md#writing-and-cancelling-with-codex-01800) |
