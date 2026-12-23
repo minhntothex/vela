@@ -1,3 +1,4 @@
+@layer legacy {
 .active-workspace { min-width: 0; overflow: hidden }
 .active-workspace strong { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .active-workspace small { overflow-wrap: anywhere }
@@ -12,12 +13,12 @@
   padding: 18px;
   display: grid;
   gap: 15px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--v1-border);
+  background: var(--v1-surface);
   border-radius: 10px;
   min-width: 0;
 }
-.management .preview { background: var(--paper) }
+.management .preview { background: var(--v1-paper) }
 .management article, .management .actions, .management .toggle {
   display: flex;
   align-items: center;
@@ -25,13 +26,13 @@
   flex-wrap: wrap;
 }
 .management article { justify-content: space-between }
-.management > article { border-bottom: 1px solid var(--border); padding: 12px 0 }
+.management > article { border-bottom: 1px solid var(--v1-border); padding: 12px 0 }
 .management article > div:first-child { flex: 1 1 200px; min-width: 0 }
 .management article small { display: block; margin-top: 4px }
 .management .actions { justify-content: flex-end }
 .management button:not(.action) { padding: 7px 9px; font-size: 13px }
-.management .selected { color: var(--positive); font-weight: 600 }
-.management .danger { color: light-dark(#ad243b, #ff99aa) }
+.management .selected { color: var(--v1-positive); font-weight: 600 }
+.management .danger { color: var(--destructive) }
 .management .fields { display: grid; gap: 14px 18px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)) }
 .management label { display: grid; gap: 6px; min-width: 0; font-weight: 500; font-size: 13px }
 .management .choices { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0 }
@@ -41,16 +42,17 @@
 .management :is(input:not([type=checkbox], [type=radio]), select, textarea) {
   min-width: 0;
   width: 100%;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--border);
+  color: var(--v1-ink);
+  background: var(--v1-paper);
+  border: 1px solid var(--v1-border);
   border-radius: 6px;
   font: inherit;
   font-weight: 400;
   padding: 8px 10px;
 }
-.management textarea { font-family: var(--mono); resize: vertical }
-.management p, .management dl { margin: 0; font-size: 13px; color: var(--muted) }
-.management [role=alert] { color: var(--warning) }
-.management dd { color: var(--ink); min-width: 0 }
-.management input { accent-color: var(--accent) }
+.management textarea { font-family: var(--v1-mono); resize: vertical }
+.management p, .management dl { margin: 0; font-size: 13px; color: var(--v1-muted) }
+.management [role=alert] { color: var(--v1-warning) }
+.management dd { color: var(--v1-ink); min-width: 0 }
+.management input { accent-color: var(--v1-accent) }
+}

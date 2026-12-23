@@ -1,10 +1,11 @@
+@layer legacy {
 .em {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--v1-paper);
+  color: var(--v1-ink);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
@@ -12,7 +13,7 @@
 .em-header {
   flex: none;
   padding: 12px 24px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--v1-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -45,13 +46,13 @@
 
 .em-progress {
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-progress progress {
   width: 140px;
   height: 6px;
-  accent-color: var(--accent);
+  accent-color: var(--v1-accent);
 }
 
 .em-elapsed {
@@ -66,9 +67,9 @@
   justify-content: space-between;
   padding: 8px 24px;
   font-size: 13px;
-  color: light-dark(#b72f48, #ff8a9e);
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 9%, var(--paper));
-  border-bottom: 1px solid var(--border);
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 9%, var(--v1-paper));
+  border-bottom: 1px solid var(--v1-border);
 }
 
 .em-body {
@@ -98,7 +99,7 @@
   gap: 4px 10px;
   padding: 10px 14px 6px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 /* These rows have no step icon, so the connector would cross their text. */
@@ -164,8 +165,8 @@
   flex-wrap: wrap;
   gap: 12px 24px;
   padding: 10px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--v1-surface);
+  border: 1px solid var(--v1-border);
   border-radius: 8px;
   font-size: 12.5px;
 }
@@ -179,12 +180,12 @@
 
 .em-meta dt {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-meta dd {
   font-weight: 500;
-  color: var(--ink);
+  color: var(--v1-ink);
 }
 
 .em-attempts {
@@ -194,9 +195,9 @@
 
 .em-attempts button {
   padding: 8px 12px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
+  border: 1px solid var(--v1-border);
+  background: var(--v1-surface);
+  color: var(--v1-ink);
   font-size: 12.5px;
   gap: 8px;
 }
@@ -206,18 +207,18 @@
 }
 
 .em-attempts button[aria-pressed=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
+  background: var(--v1-selection);
+  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
+  color: var(--v1-accent);
 }
 
 .em-error {
   flex: none;
   padding: 12px 14px;
   border-radius: 8px;
-  border: 1px solid color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 8%, var(--paper));
-  color: light-dark(#9a2238, #ff99aa);
+  border: 1px solid color-mix(in srgb, var(--destructive) 42%, var(--v1-border));
+  background: color-mix(in srgb, var(--destructive) 8%, var(--v1-paper));
+  color: var(--destructive);
   font-size: 13px;
 }
 
@@ -230,20 +231,20 @@
   flex: 1;
   min-height: 160px;
   padding: 24px;
-  border: 1px dashed var(--border);
+  border: 1px dashed var(--v1-border);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--v1-surface);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 4px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-empty strong {
-  color: var(--ink);
+  color: var(--v1-ink);
 }
 
 .em-log {
@@ -251,36 +252,36 @@
   min-height: 180px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 8px;
-  background: var(--code);
+  background: var(--v1-code);
   overflow: hidden;
 }
 
 .em-toolbar {
   flex: none;
   padding: 8px 12px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--v1-surface);
+  border-bottom: 1px solid var(--v1-border);
   font-size: 12.5px;
 }
 
 .em-toolbar small {
   margin-right: auto;
-  font-family: var(--mono);
+  font-family: var(--v1-mono);
 }
 
 .em-toolbar button {
   padding: 4px 9px;
   font-size: 12px;
-  border: 1px solid var(--border);
-  background: var(--paper);
+  border: 1px solid var(--v1-border);
+  background: var(--v1-paper);
 }
 
 .em-toolbar button[aria-pressed=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
+  background: var(--v1-selection);
+  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
+  color: var(--v1-accent);
 }
 
 .em-viewport {
@@ -288,7 +289,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  font: 12px/24px var(--mono);
+  font: 12px/24px var(--v1-mono);
   scrollbar-width: thin;
 }
 
@@ -309,39 +310,39 @@
   flex: none;
   min-width: 54px;
   text-align: right;
-  color: var(--muted);
+  color: var(--v1-muted);
   user-select: none;
 }
 
 .em-line time {
   flex: none;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-line b {
   flex: none;
   min-width: 48px;
   font-weight: 600;
-  color: var(--positive);
+  color: var(--v1-positive);
 }
 
 .em-line[data-stream=stderr] {
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 10%, transparent);
-  color: light-dark(#9a2238, #ff99aa);
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+  color: var(--destructive);
 }
 
 .em-line[data-stream=stderr] b {
-  color: light-dark(#b72f48, #ff8a9e);
+  color: var(--destructive);
 }
 
 .em-line[data-stream=system] b {
-  color: var(--warning);
+  color: var(--v1-warning);
 }
 
 .em-log-empty {
   margin: 0;
   padding: 16px 12px;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-tabs {
@@ -349,7 +350,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--v1-border);
   padding-bottom: 8px;
 }
 
@@ -360,9 +361,9 @@
 }
 
 .em-tabs button[aria-selected=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
+  background: var(--v1-selection);
+  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
+  color: var(--v1-accent);
   font-weight: 600;
 }
 
@@ -375,10 +376,10 @@
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 6px;
-  background: var(--paper);
-  color: var(--muted);
+  background: var(--v1-paper);
+  color: var(--v1-muted);
   flex: 1 1 180px;
   min-width: 140px;
 }
@@ -389,7 +390,7 @@
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
-  color: var(--ink);
+  color: var(--v1-ink);
   background: transparent;
 }
 
@@ -398,15 +399,15 @@
 }
 
 .em-search:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--v1-accent);
 }
 
 .em-log-controls select {
   padding: 4px 8px;
   font-size: 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 6px;
-  background: var(--paper);
+  background: var(--v1-paper);
 }
 
 .em-inline-note,
@@ -419,22 +420,22 @@
   flex-wrap: wrap;
   padding: 8px 12px;
   font-size: 12.5px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--v1-border);
 }
 
 .em-inline-note {
-  color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 9%, var(--paper));
+  color: var(--v1-warning);
+  background: color-mix(in srgb, var(--v1-warning) 9%, var(--v1-paper));
 }
 
 .em-inline-error {
-  color: light-dark(#9a2238, #ff99aa);
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 9%, var(--paper));
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 9%, var(--v1-paper));
 }
 
 .em-export-bar {
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--v1-surface);
+  color: var(--v1-ink);
 }
 
 .em-export-bar span {
@@ -444,8 +445,8 @@
 .em-export-bar button {
   padding: 3px 8px;
   font-size: 12px;
-  border: 1px solid var(--border);
-  background: var(--paper);
+  border: 1px solid var(--v1-border);
+  background: var(--v1-paper);
 }
 
 .em-inputs {
@@ -464,9 +465,9 @@
 
 .em-inputs-section {
   flex: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 8px;
-  background: var(--paper);
+  background: var(--v1-paper);
   overflow: hidden;
 }
 
@@ -483,12 +484,12 @@
 }
 
 .em-inputs-list dt {
-  font-family: var(--mono);
-  color: var(--muted);
+  font-family: var(--v1-mono);
+  color: var(--v1-muted);
 }
 
 .em-inputs-list dd {
-  color: var(--ink);
+  color: var(--v1-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -496,8 +497,8 @@
 .em-inputs-code {
   margin: 0;
   padding: 12px;
-  background: var(--code);
-  font: 12.5px/1.6 var(--mono);
+  background: var(--v1-code);
+  font: 12.5px/1.6 var(--v1-mono);
 }
 
 .em-artifacts {
@@ -524,16 +525,16 @@
   gap: 2px;
   padding: 9px 10px;
   text-align: left;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
+  border: 1px solid var(--v1-border);
+  background: var(--v1-surface);
+  color: var(--v1-ink);
   font-size: 12.5px;
 }
 
 .em-artifact-list button[aria-pressed=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
+  background: var(--v1-selection);
+  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
+  color: var(--v1-accent);
 }
 
 .em-artifact-preview {
@@ -541,9 +542,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 8px;
-  background: var(--code);
+  background: var(--v1-code);
   overflow: hidden;
 }
 
@@ -554,7 +555,7 @@
 }
 
 .em-artifact-body pre {
-  font: 12.5px/1.6 var(--mono);
+  font: 12.5px/1.6 var(--v1-mono);
 }
 
 .em-markdown {
@@ -577,18 +578,18 @@
 .em-md-h3 { font-size: 13.5px }
 
 .em-markdown code {
-  font-family: var(--mono);
+  font-family: var(--v1-mono);
   font-size: 12px;
   padding: 1px 4px;
   border-radius: 4px;
-  background: var(--surface);
+  background: var(--v1-surface);
 }
 
 .em-markdown pre {
   padding: 10px;
   border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--v1-surface);
+  border: 1px solid var(--v1-border);
 }
 
 .em-markdown pre code {
@@ -624,25 +625,25 @@
 .em-decisions button:not(.action):not(.link) {
   padding: 6px 11px;
   font-size: 12.5px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
+  border: 1px solid var(--v1-border);
+  background: var(--v1-surface);
+  color: var(--v1-ink);
 }
 
 .em-danger-btn,
 .em-controls button.em-danger-btn,
 .em-confirm button.em-danger-btn,
 .em-decisions button.em-danger-btn {
-  color: light-dark(#b72f48, #ff8a9e);
-  border-color: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 8%, var(--paper));
+  color: var(--destructive);
+  border-color: color-mix(in srgb, var(--destructive) 42%, var(--v1-border));
+  background: color-mix(in srgb, var(--destructive) 8%, var(--v1-paper));
 }
 
 .em-confirm {
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--v1-surface);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -655,7 +656,7 @@
 
 .em-confirm p {
   margin: 0;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-confirm-plan {
@@ -671,12 +672,12 @@
 }
 
 .em-confirm-plan dt {
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-confirm-plan dd {
-  font-family: var(--mono);
-  color: var(--ink);
+  font-family: var(--v1-mono);
+  color: var(--v1-ink);
 }
 
 .em-feedback-field {
@@ -684,16 +685,16 @@
   flex-direction: column;
   gap: 5px;
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 .em-feedback-field textarea {
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 6px;
   padding: 8px 10px;
   font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--v1-paper);
+  color: var(--v1-ink);
   resize: vertical;
 }
 
@@ -707,8 +708,8 @@
   flex-direction: column;
   gap: 10px;
   padding: 10px 24px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  border-bottom: 1px solid var(--v1-border);
+  background: var(--v1-surface);
 }
 
 .em-decision-card,
@@ -716,8 +717,8 @@
   flex: none;
   padding: 12px 14px;
   border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--warning) 44%, var(--border));
-  background: color-mix(in srgb, var(--warning) 7%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--v1-warning) 44%, var(--v1-border));
+  background: color-mix(in srgb, var(--v1-warning) 7%, var(--v1-paper));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -725,13 +726,13 @@
 }
 
 .em-decision-rejected {
-  border-color: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 7%, var(--paper));
+  border-color: color-mix(in srgb, var(--destructive) 42%, var(--v1-border));
+  background: color-mix(in srgb, var(--destructive) 7%, var(--v1-paper));
 }
 
 .em-tool-card {
-  border-color: color-mix(in srgb, light-dark(#2460b4, #7ab5ff) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#2460b4, #7ab5ff) 7%, var(--paper));
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--v1-border));
+  background: color-mix(in srgb, var(--primary) 7%, var(--v1-paper));
 }
 
 .em-kind-badge {
@@ -739,18 +740,18 @@
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--warning) 18%, var(--paper));
-  color: var(--warning);
+  background: color-mix(in srgb, var(--v1-warning) 18%, var(--v1-paper));
+  color: var(--v1-warning);
 }
 
 .em-tool-badge {
-  background: color-mix(in srgb, light-dark(#2460b4, #7ab5ff) 18%, var(--paper));
-  color: light-dark(#2460b4, #7ab5ff);
+  background: color-mix(in srgb, var(--primary) 14%, var(--v1-paper));
+  color: var(--primary);
 }
 
 .em-rejected-feedback {
   margin: 0;
-  color: var(--ink);
+  color: var(--v1-ink);
 }
 
 .em-tool-list {
@@ -766,13 +767,13 @@
   gap: 10px;
   flex-wrap: wrap;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 6px;
-  background: var(--paper);
+  background: var(--v1-paper);
 }
 
 .em-tool-unsupported {
-  color: var(--muted);
+  color: var(--v1-muted);
 }
 
 /* A question needs more room than the other decisions, and scrolls on its own so
@@ -791,10 +792,10 @@
   overflow: auto;
   margin: 0;
   padding: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--v1-border);
   border-radius: 6px;
-  background: var(--code);
-  font-family: var(--mono);
+  background: var(--v1-code);
+  font-family: var(--v1-mono);
   font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -818,4 +819,5 @@
   .em-artifacts {
     grid-template-columns: 1fr;
   }
+}
 }

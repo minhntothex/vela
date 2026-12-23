@@ -71,9 +71,9 @@ export function PromptField({ definition, index, file, switchSource, value, chan
         </select>
       </div>
       {open && items.length > 0 && <div role="menu" aria-label="Prompt variables" className="scroll"
-        style={{ maxHeight: 180, padding: 4, background: 'var(--surface)', border: '1px solid var(--border)' }}>
+        style={{ maxHeight: 180, padding: 4, background: 'var(--v1-surface)', border: '1px solid var(--v1-border)' }}>
         {items.map((text, i) => <button key={text} role="menuitem" type="button" tabIndex={-1} autoFocus={i === 0}
-          style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', font: '13px var(--mono)', color: 'var(--ink)' }}
+          style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', font: '13px var(--v1-mono)', color: 'var(--v1-ink)' }}
           onMouseDown={e => e.preventDefault()}
           onClick={() => choose(text)} onKeyDown={e => {
             const next = moveSelection(e, i, items.length)
