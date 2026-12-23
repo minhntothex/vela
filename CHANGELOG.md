@@ -8,10 +8,11 @@ Agent permissions. Each profile says what its agent may do and load, and Vela ch
 
 - Claude Code has two new levels. **Read files** lets it read and search the workspace. **Run commands** also lets it run commands, and Vela asks before each one. See [permission levels](docs/workflow.md#permission-levels-and-switches).
 - New switches, all off by default: **Project instructions**, **MCP servers** and, for Codex, **Skills**.
-- The preview and the native confirmation show the level, the switches and what they mean for each agent step. A step does not run if the agent offers more than its profile allows.
+- The preview and the native confirmation show the level, the switches and what they mean for each agent step. Vela stops a step whose agent starts with more than its profile allows.
 - Change the model and effort of a step for one run in the run dialog. The profile stays as it is. See [model and effort for one run](docs/workflow.md#model-and-effort-for-one-run).
 - Each run records the permissions it was reviewed with. If a profile's permissions change, an earlier run cannot be resumed, retried, approved or continued until you restore them. **Run again** uses the profile as it is now.
 - A question from Claude Code shows the whole command with its line breaks and says when part of it is out of view.
+- Claude steps ignore five variables that a terminal may pass to Vela and that would load a plugin or change a command, a request or the effort: `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_ENV_FILE`, `CLAUDE_CODE_SHELL_PREFIX`, `CLAUDE_CODE_EXTRA_BODY` and `CLAUDE_CODE_EFFORT_LEVEL`.
 - Fixed: Claude Code 2.1.357 made every Claude step fail.
 - Fixed: a rerun failed after any change to a profile or a setting.
 - Fixed: a Codex step with **Workspace write** made Codex mark the project as trusted.

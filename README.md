@@ -12,7 +12,7 @@ Want Claude Code to write a plan, Codex to implement it, your test suite to chec
 ## Features
 
 - **Agent steps.** Profiles default to read-only. In Agents, choose how much more a step may do. Claude Code can read files, edit them, or run commands, and asks before each edit and command unless you turn on **Edit without asking** for edits. Codex can edit inside its workspace sandbox with network access disabled.
-- **Nothing extra loaded.** Project instructions, MCP servers and Codex skills stay off until you turn them on in the profile. You can also change the model and effort of a step for one run.
+- **Off by default.** Project instructions, MCP servers and Codex skills load only when you turn them on in the profile. You can also change the model and effort of a step for one run.
 - **Command steps.** Run any executable, such as your tests. A nonzero exit stops the workflow.
 - **Conditions.** Run or skip a step based on an input or an earlier result. The preview shows what may be skipped and which approvals may not be asked.
 - **Loops.** Repeat implementation, tests and review until the review passes, up to a limit you set. At the limit the run pauses for your decision.
