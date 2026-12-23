@@ -1,5 +1,0 @@
-@layer legacy {
-.Paused { color: var(--v1-warning) }
-.Cancelled, .Pending { color: var(--v1-muted) }
-.Interrupted { color: var(--destructive) }
-}

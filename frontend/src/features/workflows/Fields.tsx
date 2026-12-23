@@ -30,14 +30,14 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
         change(Object.fromEntries(copy))
       }
       const patch = (updates: Partial<T>) => replace(name, { ...value, ...updates })
-      return <fieldset key={i} className="m-0 min-w-0 rounded-md border border-border p-3">
+      return <fieldset key={i} className="min-w-0 rounded-md border border-border p-3">
         <div className="flex flex-col gap-2">
           <div className={line}>
             <Label className="flex-1 basis-32">{title} name<Input value={name} onChange={e => {
               const key = e.target.value
               if (!Object.hasOwn(values!, key)) replace(key, value)
             }} /></Label>
-            <label className="flex min-h-[30px] items-center gap-1.5"><input type="checkbox" className="m-0 p-0" checked={value.Required}
+            <label className="flex min-h-[30px] items-center gap-1.5"><input type="checkbox" className="m-0" checked={value.Required}
               onChange={e => replace(name, { ...value, Required: e.target.checked })} />Required</label>
             <Button variant="outline" onClick={() => change(Object.fromEntries(entries.filter((_, n) => n !== i)))}>Remove {title.toLowerCase()}</Button>
           </div>
@@ -52,7 +52,7 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
 }
 
 export function Settings({ definition, update }: { definition: Definition; update: (next: Definition) => void }) {
-  return <details className="wf-settings border-t-0 border-b border-border">
+  return <details className="wf-settings border-b border-border">
     <summary className="py-3">Workflow settings{definition.Loops?.some(loop => loopProblem(loop, definition.Steps ?? [])) &&
       <small className="text-destructive"> · Repeat steps needs fixing</small>}</summary>
     <div className="flex flex-col gap-3 pb-4">
@@ -167,7 +167,7 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
       <Label>Reason<Textarea rows={3} value={step.Reason} onChange={e => patch({ Reason: e.target.value })} /></Label>
       <Items label="Evidence" values={step.Evidence} change={Evidence => patch({ Evidence })} />
     </> : <div>
-      <details><summary className="py-3">Outputs ({Object.keys(step.Outputs ?? {}).length})</summary>
+      <details className="border-t border-border"><summary className="py-3">Outputs ({Object.keys(step.Outputs ?? {}).length})</summary>
         <div className="pb-3">
           <NamedFields<Output> title="Output" values={step.Outputs} change={Outputs => patch({ Outputs })}
             create={() => ({ Source: source, Filename: '', Path: '', Required: true })}>
@@ -185,7 +185,7 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
           </NamedFields>
         </div>
       </details>
-      <details><summary className="py-3">Execution settings</summary>
+      <details className="border-t border-border"><summary className="py-3">Execution settings</summary>
         <div className={grid + ' pb-3'}>
           <Label>Timeout (seconds)<Input type="number" min={0} step="any" placeholder="Default" value={step.Timeout / 1e9 || ''}
             onChange={e => patch({ Timeout: Math.round(Number(e.target.value) * 1e9) })} /></Label>

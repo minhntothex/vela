@@ -61,7 +61,7 @@ function LoopSummary({ preview }: { preview: RunPreview }) {
     </div>)}
     <p className={note + ' mt-2'}>A loop stops at the first round that passes. If its rounds are used up, the run pauses for you to continue with the last result or cancel.</p>
     <p className={note}>Upper bounds. Pauses and manual retries are not counted.</p>
-    <dl className={facts}>
+    <dl className={facts + ' pt-2.5 pb-5'}>
       <dt className="text-muted-foreground">Agent turns</dt><dd>At most {preview.maxAgentTurns ?? 0}</dd>
       <dt className="text-muted-foreground">Longest time</dt><dd>{untimed.length
         ? `No fixed maximum. No timeout on ${untimed.join(', ')}; the rest takes at most ${longest}.`
@@ -103,7 +103,7 @@ function Preview({ preview, acknowledged, onAcknowledge }:
     <h3 className={heading}>Run preview</h3>
     <p className="m-0 mb-2 font-mono text-xs">{preview.workspace}</p>
     <BypassWarning bypasses={preview.bypasses}>
-      <label className="mt-2 flex items-start gap-2 font-semibold"><input type="checkbox" className="m-0 size-4 flex-none p-0"
+      <label className="mt-2 flex items-start gap-2 font-semibold"><input type="checkbox" className="m-0 size-4 flex-none"
         checked={acknowledged} onChange={e => onAcknowledge(e.target.checked)} />
         {' '}I understand that these approvals can be bypassed</label>
     </BypassWarning>

@@ -50,7 +50,7 @@ function Connection({ info }: { info: PromiseLike<Info> }) {
   }, [info])
 
   return <span role="status" title={status}
-    className={cn('px-[9px] text-xs text-muted-foreground before:flex-none rail:justify-center rail:px-0', status.startsWith('Desktop connected') && 'connected')}>
+    className={cn('px-[9px] text-xs text-muted-foreground before:flex-none rail:justify-center rail:px-0', status.startsWith('Desktop connected') && 'connected before:bg-success')}>
     <span className="rail:sr-only">{status}</span>
   </span>
 }
@@ -195,7 +195,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     <ActiveWorkspace {...workspace} />
   </button>
 
-  return <main data-theme={theme} className={cn('relative grid grid-cols-[var(--rail)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] [--rail:172px] rail:[--rail:56px]', compact && 'compact')}>
+  return <main data-theme={theme} className={cn('relative grid h-full grid-cols-[var(--rail)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-background text-foreground [--rail:172px] rail:[--rail:56px]', compact && 'compact')}>
     <Button variant="ghost" size="icon" className="absolute top-2 left-[calc(var(--rail)+12px)] z-10 narrow:hidden"
       onClick={() => setCompact(!compact)} aria-label={toggleLabel} title={toggleLabel + ' (⌘B / Ctrl+B)'}
       aria-expanded={!compact} aria-controls="sidebar" aria-keyshortcuts="Meta+B Control+B">
@@ -215,7 +215,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
         </h1>
       </div>
       <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
-        {screens.map((name, index) => <button key={name} title={name + '  ⌘' + (index + 1)}
+        {screens.map((name, index) => <button key={name}
           className="relative m-0 h-8 w-full justify-start gap-2.5 rounded-md px-2.5 text-[13px] text-foreground hover:bg-muted focus-visible:outline-offset-1 aria-[current=page]:bg-primary aria-[current=page]:font-[550] aria-[current=page]:text-primary-foreground rail:justify-center rail:px-0 tip:pointer-events-none tip:absolute tip:left-[calc(100%+6px)] tip:rounded-sm tip:bg-foreground tip:px-2 tip:py-1 tip:text-xs tip:whitespace-nowrap tip:text-background tip:content-[attr(aria-label)]"
           aria-label={name} aria-current={screen === name ? 'page' : undefined} aria-keyshortcuts={'Meta+' + (index + 1)}
           onClick={() => navigate(name)}
@@ -225,7 +225,8 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
             event.currentTarget.parentElement?.querySelectorAll('button')[next].focus()
             navigate(screens[next])
           }}>
-          <Icon name={name} size={16} /><span className="rail:hidden">{name}</span>
+          {/* The native hint sits on the name, which the rail hides: there the drawn name is enough. */}
+          <Icon name={name} size={16} /><span className="flex flex-1 items-center self-stretch rail:hidden" title={name + '  ⌘' + (index + 1)}>{name}</span>
         </button>)}
       </nav>
       {/* A footer element: the launch profile waits for `main footer .connected`. */}
@@ -235,7 +236,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
         <span className="px-[9px] text-xs text-muted-foreground rail:hidden">v{version.trim()}</span>
       </footer>
     </aside>
-    <div className="workspace">
+    <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
       <Workflows active={screen === 'Workflows'} onOpenRun={openRun} project={screen === 'Workflows' ? project : undefined} />
       {screen === 'Executions' && selectedRunId ? (
         <LiveMonitor key={selectedRunId} runId={selectedRunId} onBack={closeRun} onOpenRun={openRun} project={project} />

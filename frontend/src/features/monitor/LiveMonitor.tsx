@@ -51,6 +51,8 @@ const batchEventName = 'vela:execution:batch'
 const detailClass = 'em-detail @container flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-[22px] py-[18px] [scrollbar-width:thin] max-[700px]:p-3.5'
 const roundClass = 'em-round flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 pt-2.5 pb-1 text-xs text-muted-foreground'
 
+const runIdClass = 'run-id [font:12px_var(--font-mono)]'
+
 function State({ value, children }: { value: string; children: ReactNode }) {
   const mark = stateMarks[value]
   return <span className={'state ' + value + ' inline-flex items-center gap-1.5 text-xs font-[550] ' + mark.tone}>
@@ -612,7 +614,7 @@ export function LiveMonitor({
       </PageHeader>
       <div className="em-bar flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 max-[700px]:px-3.5">
         <div className="min-w-60 flex-1">
-          <h2 className="text-xl">{title}</h2>
+          <h2 className="text-xl tracking-[-.35px]">{title}</h2>
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">{details}</div>
         </div>
         {actions}
@@ -622,14 +624,14 @@ export function LiveMonitor({
 
   if (loading && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
-      {header('Loading execution…', <span className="run-id">{runId}</span>)}
+      {header('Loading execution…', <span className={runIdClass}>{runId}</span>)}
       <div className={detailClass}><p className="em-log-empty">Loading execution snapshot…</p></div>
     </section>
   }
 
   if (loadError && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
-      {header('Execution unavailable', <span className="run-id">{runId}</span>)}
+      {header('Execution unavailable', <span className={runIdClass}>{runId}</span>)}
       <div className={detailClass}>
         <div className="em-error" role="alert">{loadError}</div>
       </div>
@@ -653,7 +655,7 @@ export function LiveMonitor({
     {header(
       detail.workflowName,
       <>
-        <span className="run-id">{detail.runId}</span>
+        <span className={runIdClass}>{detail.runId}</span>
         {detail.projectName && <small>{detail.projectName}</small>}
         {detail.parentRunId && (
           <Button variant="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
@@ -713,19 +715,20 @@ export function LiveMonitor({
         )}
       </div>
 
-      <div className="step-list em-steps min-w-0 overflow-hidden bg-transparent" id="em-live-steps">
-        <div className="list-heading min-h-[42px] px-3 py-0">
+      {/* Up to 700 px, where the grid stacks, the list is a select. */}
+      <div className="em-steps flex min-h-0 min-w-0 flex-col overflow-hidden max-[701px]:border-b max-[701px]:border-border max-[701px]:px-3.5 max-[701px]:py-[9px]" id="em-live-steps">
+        <div className="flex min-h-[42px] items-center gap-2 px-3 max-[701px]:hidden">
           <h3 className="text-[13px]">Steps</h3>
-          <small>{progress.completed}/{progress.total}</small>
+          <small className="rounded bg-foreground/8 px-1.5 font-semibold">{progress.completed}/{progress.total}</small>
         </div>
-        <ol ref={listRef} className="scroll flex-1 px-2 pt-0 pb-4" aria-label="Execution steps">
+        <ol ref={listRef} className="scroll flex-1 px-2 pt-0 pb-4 max-[701px]:hidden" aria-label="Execution steps">
           {rows.map(row => {
             if (row.kind === 'heading') return <li key={row.key} className={roundClass}>{row.text}</li>
             if (row.kind === 'unneeded') return <li key={row.key} className={roundClass}>{row.text}</li>
             if (row.kind === 'result') {
               const result = loopResult(detail, row.step)
               return <li key={row.step.stepId} className={roundClass}>
-                <strong>Loop {row.step.loop} result</strong>
+                <strong className="text-[13.5px]">Loop {row.step.loop} result</strong>
                 <State value={result.state}>{result.text}</State>
               </li>
             }
@@ -733,8 +736,9 @@ export function LiveMonitor({
             const i = steps.indexOf(item)
             const state = statusClass(item.status)
             const mark = stateMarks[state]
-            return <li key={item.stepId} className="mt-px">
-              <button type="button" className="group min-h-[49px] items-center gap-[9px] rounded border-0 px-2 py-1.5"
+            // `relative` keeps the hidden text of a row inside the scrolling list.
+            return <li key={item.stepId} className="relative mt-px">
+              <button type="button" className="group min-h-[49px] w-full items-center justify-start gap-[9px] rounded px-2 py-1.5 text-left text-foreground aria-[current]:bg-accent aria-[current]:hover:enabled:bg-accent"
                 aria-current={item.stepId === activeStep?.stepId ? 'step' : undefined}
                 tabIndex={item.stepId === activeStep?.stepId ? 0 : -1}
                 onClick={() => selectStep(item)}
@@ -744,7 +748,7 @@ export function LiveMonitor({
                   selectStep(steps[next])
                   listRef.current?.querySelectorAll('button')[next]?.focus()
                 }}>
-                <span className="number">{numbered.indexOf(item) + 1}</span>
+                <span className="w-[17px] flex-none text-center text-muted-foreground [font:12px_var(--font-mono)] group-aria-[current]:text-primary">{numbered.indexOf(item) + 1}</span>
                 <span className={'flex w-[17px] flex-none justify-center ' + mark.tone}><Icon name={mark.icon} size={14} /></span>
                 <span className="em-step-copy min-w-0 flex-1">
                   <strong className="block text-[13px] font-medium group-aria-[current]:font-semibold group-aria-[current]:text-accent-foreground">{stepName(item)}</strong>
@@ -752,14 +756,14 @@ export function LiveMonitor({
                   <small className="sr-only">{item.agent || item.kind}</small>
                   <span className="em-step-meta flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground group-aria-[current]:text-accent-foreground">
                     <span className={'state ' + state + ' font-normal ' + mark.tone}>{statusLabel(item.status)}</span>
-                    <small className="m-0 text-inherit">{stepMetaText(item, nowMs)}{item.disabled ? ' · Disabled' : ''}</small>
+                    <small className="text-inherit">{stepMetaText(item, nowMs)}{item.disabled ? ' · Disabled' : ''}</small>
                   </span>
                 </span>
               </button>
             </li>
           })}
         </ol>
-        <Select className="w-full" aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
+        <Select className="hidden w-full max-[701px]:block" aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
           const found = steps.find(item => item.stepId === e.target.value)
           if (found) selectStep(found)
         }}>
@@ -788,7 +792,7 @@ export function LiveMonitor({
             </div>
             <State value={statusClass(activeState)}>{statusLabel(activeState)}</State>
           </div>
-          <dl className="em-meta flex flex-wrap gap-x-5 gap-y-1 p-0 text-xs [&>div]:flex [&>div]:gap-1.5" aria-label="Step details">
+          <dl className="em-meta flex flex-wrap gap-x-5 gap-y-1 text-xs [&>div]:flex [&>div]:gap-1.5" aria-label="Step details">
             <div>
               <dt>Attempt</dt>
               <dd>{activeAttempt ? `${activeAttemptIndex + 1} of ${(activeStep.attempts ?? []).length}` : 'None'}</dd>

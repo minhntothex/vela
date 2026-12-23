@@ -117,9 +117,9 @@ export function Editor({ hidden, active, definition, issues, warnings, update }:
         <h3 className="text-[13px]">Steps</h3><small>{steps.length}</small>
       </div>
       <ol ref={list} className="scroll m-0 flex-1 px-2 pt-0 pb-4 max-[701px]:hidden" aria-label="Workflow steps">
-        {rows.map(({ item, view }, i) => <li key={view.key} className="m-0 after:hidden">
+        {rows.map(({ item, view }, i) => <li key={view.key}>
           <button draggable aria-current={i === index ? 'step' : undefined} tabIndex={i === index ? 0 : -1}
-            className={cn('group m-0 min-h-[49px] w-full cursor-grab justify-start gap-2 rounded-sm border-0 px-2 py-1.5 text-left font-normal text-foreground [-webkit-user-drag:element] hover:enabled:bg-muted aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground aria-[current=step]:hover:enabled:bg-accent aria-[current=step]:hover:enabled:text-accent-foreground',
+            className={cn('group m-0 min-h-[49px] w-full cursor-grab justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground [-webkit-user-drag:element] hover:enabled:bg-muted aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground aria-[current=step]:hover:enabled:bg-accent aria-[current=step]:hover:enabled:text-accent-foreground',
               over === i && 'outline-2 outline-primary outline-dashed')}
             onClick={() => select(i)}
             onDragStart={event => {
@@ -153,9 +153,9 @@ export function Editor({ hidden, active, definition, issues, warnings, update }:
             }}>
             <span className="w-[18px] flex-none text-center font-mono text-xs text-muted-foreground group-aria-[current=step]:text-accent-foreground">{i + 1}</span>
             <span className="min-w-0 flex-1">
-              <strong className="block truncate text-[13px] font-[550] text-inherit" title={item.ID}>{item.ID || 'Unnamed step'}</strong>
-              <small className="m-0 block group-aria-[current=step]:text-accent-foreground">{tool(item)}{item.Disabled && ' · Disabled'}</small>
-              {issues[i].map(reason => <small className="m-0 block text-destructive" key={reason}>{reason}</small>)}
+              <strong className="block truncate text-[13px] font-[550]" title={item.ID}>{item.ID || 'Unnamed step'}</strong>
+              <small className="block group-aria-[current=step]:text-accent-foreground">{tool(item)}{item.Disabled && ' · Disabled'}</small>
+              {issues[i].map(reason => <small className="block text-destructive" key={reason}>{reason}</small>)}
             </span>
             <span aria-hidden="true" className="flex-none text-muted-foreground">⠿</span>
           </button>

@@ -57,7 +57,7 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
       const until = (value: string, repeat = repeats) => replace(index, { ...loop,
         Until: repeat ? { Output: loop.Until.Output, NotEquals: value } : { Output: loop.Until.Output, Equals: value } })
       const problem = loopProblem(loop, steps)
-      return <fieldset key={index} data-loop={index} className="m-0 min-w-0 rounded-md border border-border p-3">
+      return <fieldset key={index} data-loop={index} className="min-w-0 rounded-md border border-border p-3">
         <legend className="px-1 text-xs font-semibold whitespace-nowrap">Loop {index + 1}</legend>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] items-start gap-3">
         <Label>Loop ID<Input value={loop.ID} onChange={e => replace(index, { ...loop, ID: e.target.value })} /></Label>

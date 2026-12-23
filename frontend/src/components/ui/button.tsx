@@ -2,8 +2,8 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import type { ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
 
-// Every variant sets its own background, text and border color: the legacy
-// `button` rules fill in whatever a utility leaves unset.
+// Every variant sets its own background, text and border color: the `button`
+// rules in theme.css fill in whatever a utility leaves unset.
 const buttonVariants = cva(
   'm-0 inline-flex cursor-pointer items-center justify-center gap-2 border text-xs font-[550] whitespace-nowrap focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-45',
   {

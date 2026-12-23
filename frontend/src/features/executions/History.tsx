@@ -227,7 +227,7 @@ export function History({
       </Select>
       <label className="flex items-center gap-1.5">
         <input
-          className="m-0 p-0"
+          className="m-0"
           type="checkbox"
           checked={pendingOnly}
           onChange={e => { setPendingOnly(e.target.checked); resetPage() }}

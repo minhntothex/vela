@@ -30,7 +30,7 @@ const formFields = 'mt-3.5 max-w-[640px] ' + fields
 const actions = 'col-span-full flex flex-wrap justify-end gap-2'
 const note = 'm-0 text-xs text-muted-foreground'
 const toggle = 'toggle flex-row items-center gap-2'
-const box = 'm-0 size-3.5 flex-none p-0 accent-primary focus-visible:outline-offset-2'
+const box = 'm-0 size-3.5 flex-none accent-primary focus-visible:outline-offset-2'
 // Under the label of its radio or checkbox: the box and the gap are 22px.
 const explanation = 'mt-1 block pl-[22px]'
 
@@ -282,8 +282,8 @@ function Choice({ label, text, ...input }: { label: string; text: string } & Inp
 }
 
 // The fieldsets stay plain blocks: in a grid one, WebKit writes a legend one letter a line.
-const choices = 'choices col-span-full m-0 min-w-0 border-0 p-0'
-const legend = 'p-0 text-[13px] font-semibold whitespace-nowrap'
+const choices = 'choices col-span-full min-w-0'
+const legend = 'text-[13px] font-semibold whitespace-nowrap'
 
 function ProfileForm({ profile, close }: { profile: Profile; close: () => void }) {
   const { busy, run, notice } = useAction()

@@ -1,6 +1,6 @@
 /* What utilities cannot say well: where the decision goes, blocks that several
    components repeat, log rows, and text generated from Markdown. */
-@layer legacy {
+@layer components {
 .em {
   flex: 1;
   min-height: 0;
@@ -83,9 +83,9 @@
   border-radius: 6px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   font-size: 13px;
   color: var(--muted-foreground);
 }
@@ -121,6 +121,13 @@
   padding: 8px 12px;
   font-size: 12.5px;
   border-bottom: 1px solid var(--border);
+}
+
+/* These two are statuses: inline beside their dot, with its gap. */
+.em-inline-note,
+.em-export-bar {
+  display: inline-flex;
+  gap: 6px;
 }
 
 .em-inline-note {
@@ -238,10 +245,6 @@
   padding: 12px;
 }
 
-.em-confirm-plan {
-  padding: 0;
-}
-
 .em-inputs-list > div,
 .em-confirm-plan > div {
   display: contents;
@@ -284,6 +287,12 @@
 .em-markdown h6,
 .em-markdown p {
   margin: 0;
+}
+
+.em-markdown h4,
+.em-markdown h5,
+.em-markdown h6 {
+  font-weight: bold;
 }
 
 .em-md-h1 { font-size: 20px }
