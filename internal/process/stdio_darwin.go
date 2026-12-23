@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -22,11 +24,13 @@ func Resolve(name string) (string, error) {
 	return filepath.Abs(path)
 }
 
-// Probe drains stderr and captures bounded stdout for a local version or auth check.
-func Probe(ctx context.Context, path string, args ...string) ([]byte, error) {
+// Probe drains stderr and captures bounded stdout for a local version or auth
+// check. drop names the variables the program does not inherit.
+func Probe(ctx context.Context, path string, drop []string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.Command(path, args...)
+	without(cmd, drop)
 	var out probeOutput
 	cmd.Stdout, cmd.Stderr = &out, io.Discard
 	if err := Run(ctx, cmd); err != nil {
@@ -39,6 +43,18 @@ func Probe(ctx context.Context, path string, args ...string) ([]byte, error) {
 		return nil, errors.New("executable probe exited unsuccessfully")
 	}
 	return out.buf.Bytes(), nil
+}
+
+// without removes variables from what cmd would inherit. Call it after setting
+// cmd.Dir, so that PWD still names that folder.
+func without(cmd *exec.Cmd, drop []string) {
+	if len(drop) == 0 {
+		return
+	}
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(drop, name)
+	})
 }
 
 type probeOutput struct{ buf bytes.Buffer }
@@ -64,7 +80,9 @@ type Stdio struct {
 	code    *int
 }
 
-func OpenStdio(ctx context.Context, path, workspace string, maxLine int, args ...string) (*Stdio, error) {
+// OpenStdio starts path in workspace. drop names the variables the program does
+// not inherit.
+func OpenStdio(ctx context.Context, path, workspace string, maxLine int, drop []string, args ...string) (*Stdio, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -79,6 +97,7 @@ func OpenStdio(ctx context.Context, path, workspace string, maxLine int, args ..
 	s.lines = &lineWriter{lines: make(chan []byte, 1), discard: s.discard, limit: maxLine}
 	cmd := exec.Command(path, args...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = workspace, childInput, s.lines, &s.stderr
+	without(cmd, drop)
 	started := make(chan struct{})
 	go func() {
 		defer close(s.done)

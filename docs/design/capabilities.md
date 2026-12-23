@@ -53,6 +53,8 @@ A mismatch ends the attempt as a definite failure with a fixed reason, before th
 
 `--restricted` and `--strict-mcp-config` stay on at every level. `--safe-mode` ignores an MCP file, so Vela drops it only when **MCP servers** is on. Without it, `--restricted` still kept out the project's and the user's instructions, skills, plugins and servers.
 
+Those flags do not cover every inherited variable, so Vela starts Claude Code without `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_ENV_FILE`, `CLAUDE_CODE_SHELL_PREFIX`, `CLAUDE_CODE_EXTRA_BODY` and `CLAUDE_CODE_EFFORT_LEVEL`, and passes on the rest, including the login, proxy and API address. Claude Code's own plugins and an organization's managed ones load regardless, so a listed plugin does not end a start.
+
 A denied request fails the attempt also when the model goes on and finishes, and the preview says so.
 
 A message that starts with `/` runs an MCP server's prompt without a question, even with slash commands disabled. With **MCP servers** on, Vela refuses such a prompt before the start. This also refuses a prompt that opens with an absolute path.
