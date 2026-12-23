@@ -24,6 +24,9 @@ type AgentRecord struct {
 	Skills              bool   `json:",omitempty"`
 	Model               string `json:",omitempty"`
 	Effort              string `json:",omitempty"`
+	// Chosen marks a model and effort chosen for the run in place of the
+	// profile's.
+	Chosen bool `json:",omitempty"`
 }
 
 // Frozen holds the captured workspace, input values and prompt bytes. Prompts

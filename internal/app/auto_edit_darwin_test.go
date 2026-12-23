@@ -266,7 +266,7 @@ func TestCodexIgnoresEditWithoutAsking(t *testing.T) {
 	l := &launchPlan{adapters: stepAdapters{}, binaries: map[string]os.FileInfo{}}
 	row, err := l.configure(workflow.Step{ID: "a", Type: workflow.Agent, Agent: "codex", Profile: "Writer"}, storage.Profile{
 		Name: "Writer", Agent: "codex", Executable: bin, Permission: "workspace-write", EditWithoutAsking: true,
-	})
+	}, false)
 	check(t, err)
 	if want := "Codex · workspace-write · Model: CLI default · Effort: CLI default. " + notePersonal; row.Policy != want {
 		t.Fatalf("policy = %q", row.Policy)

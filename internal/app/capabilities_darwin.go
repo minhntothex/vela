@@ -37,15 +37,17 @@ const (
 // StepCapabilities is what an agent step may do and load, so the interface does
 // not have to read it out of the policy text.
 type StepCapabilities struct {
-	Agent               string   `json:"agent"`
-	Level               string   `json:"level"`
-	ProjectInstructions bool     `json:"projectInstructions,omitempty"`
-	MCPServers          bool     `json:"mcpServers,omitempty"`
-	Skills              bool     `json:"skills,omitempty"`
-	EditWithoutAsking   bool     `json:"editWithoutAsking,omitempty"`
-	Model               string   `json:"model,omitempty"`
-	Effort              string   `json:"effort,omitempty"`
-	Notes               []string `json:"notes,omitempty"`
+	Agent               string `json:"agent"`
+	Level               string `json:"level"`
+	ProjectInstructions bool   `json:"projectInstructions,omitempty"`
+	MCPServers          bool   `json:"mcpServers,omitempty"`
+	Skills              bool   `json:"skills,omitempty"`
+	EditWithoutAsking   bool   `json:"editWithoutAsking,omitempty"`
+	Model               string `json:"model,omitempty"`
+	Effort              string `json:"effort,omitempty"`
+	// ChangedForRun marks a model and effort chosen for this run.
+	ChangedForRun bool     `json:"changedForRun,omitempty"`
+	Notes         []string `json:"notes,omitempty"`
 }
 
 // checkCapabilities refuses a level or a switch that the agent does not have.
@@ -173,7 +175,7 @@ func profileInEffect(s workflow.Step, p storage.Project, profiles []storage.Prof
 	}
 	if runs {
 		now := recordFor(s.Agent, profile)
-		now.Model, now.Effort = record.Model, record.Effort
+		now.Model, now.Effort, now.Chosen = record.Model, record.Effort, record.Chosen
 		if now != record {
 			return storage.Profile{}, errProfileChanged
 		}

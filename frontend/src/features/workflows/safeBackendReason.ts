@@ -57,6 +57,8 @@ const safeReasons = new Set([
   'A Claude step with MCP servers on cannot have a prompt that starts with "/".',
   'A profile\'s level or switches changed since this run was reviewed. Restore them or use Run again.',
   'A profile this run used was removed. Use Run again.',
+  'A model or effort choice must name an enabled agent step.',
+  'A model or effort chosen for the earlier run no longer fits its step. Start from the run dialog.',
   'Editing without asking needs Claude Code with workspace-write or run-commands permission.',
   'Remove environment references from the agent profile. Vela cannot apply them.',
   'Profile not found. Select an existing profile or use the CLI default.',

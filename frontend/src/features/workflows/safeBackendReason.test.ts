@@ -17,6 +17,8 @@ describe('safeBackendReason', () => {
       'A Claude step with MCP servers on cannot have a prompt that starts with "/".',
       "A profile's level or switches changed since this run was reviewed. Restore them or use Run again.",
       'A profile this run used was removed. Use Run again.',
+      'A model or effort choice must name an enabled agent step.',
+      'A model or effort chosen for the earlier run no longer fits its step. Start from the run dialog.',
       'Use previous output content from the same loop.',
       'Choose a required final-line verdict and a listed value on the unconditional last step.',
       'Choose exactly one loop stop comparison.',

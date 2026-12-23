@@ -64,7 +64,7 @@ func TestCapabilityPreview(t *testing.T) {
 			ask: (&Runs{}).askClaude,
 		}
 		p.Agent, p.Executable = agent, filepath.Join(bin, agent)
-		row, err := l.configure(workflow.Step{ID: "a", Type: workflow.Agent, Agent: agent}, p)
+		row, err := l.configure(workflow.Step{ID: "a", Type: workflow.Agent, Agent: agent}, p, false)
 		return l, row, err
 	}
 	for agent, p := range map[string]storage.Profile{

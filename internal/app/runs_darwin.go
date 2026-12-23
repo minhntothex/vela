@@ -171,6 +171,8 @@ func mapSafeError(err, fallback error) error {
 		return safeError{cause: errProfileChanged, message: errProfileChanged.Error()}
 	case errors.Is(err, errProfileRemoved):
 		return safeError{cause: errProfileRemoved, message: errProfileRemoved.Error()}
+	case errors.Is(err, errKeptChoice):
+		return safeError{cause: errKeptChoice, message: errKeptChoice.Error()}
 	case errors.Is(err, errSlashPrompt):
 		return safeError{cause: errSlashPrompt, message: errSlashPrompt.Error()}
 	case errors.Is(err, errPreview):
@@ -234,7 +236,8 @@ func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context
 }
 
 func (r *Runs) PreviewRun(ctx context.Context, req RunRequest) (RunPreview, error) {
-	req.Inputs = maps.Clone(req.Inputs)
+	// The ticket keeps what was previewed, whatever the caller does later.
+	req.Inputs, req.ModelChoices = maps.Clone(req.Inputs), maps.Clone(req.ModelChoices)
 	l, err := r.plan(ctx, req)
 	if err != nil {
 		return RunPreview{}, err
