@@ -221,4 +221,4 @@ For v1.4.3. The Codex adapter refuses any message over 256 KiB, in both directio
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
 | F1 | C1 | v1.4.2 | Every prompt Vela can resolve reaches Codex, and the messages that echo it back do not end the turn. A prompt that cannot be sent, or a turn that Codex refuses to start, is a definite failure with a clear reason and can be retried. Memory stays bounded. At most 2 live turns show what Codex 0.180.0 accepts. | Open |
-| F2 | C2 | v1.4.2 | The interface tests pass three times in a row on a busy machine, without removing or weakening an assertion. A real hang still fails. | Open |
+| F2 | C2 | v1.4.2 | The interface tests pass three times in a row on a busy machine, without removing or weakening an assertion. A real hang still fails. | Accepted in `2131efa` |
