@@ -1,7 +1,7 @@
 import { Icon } from '../components/Icon'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
-import { Projects, Profiles, Preferences } from './Management'
+import { facts, line, Section, Projects, Profiles, Preferences } from './Management'
 import { Overview } from './overview/Overview'
 import { History } from './executions/History'
 
@@ -47,13 +47,13 @@ export function Screens({ screen, navigate, openRun, openHistory, historyPreset,
       return <History openRun={openRun} initialPendingOnly={Boolean(historyPreset?.pendingOnly)} />
     case 'Agents': return <Profiles />
     case 'Settings':
-      return <>
-        <h3>Appearance</h3>
-        <div className="row"><strong>Theme</strong><Appearance theme={theme} choose={choose} /></div>
+      return <div className="max-w-[760px] text-[13px]">
+        <Section title="Appearance" />
+        <div className={line}><strong className="flex-1 font-[550]">Theme</strong><Appearance theme={theme} choose={choose} /></div>
         <Preferences theme={theme} />
-        <h3>Keyboard shortcuts</h3>
-        <dl><dt>Switch screen</dt><dd>⌘ 1–6</dd><dt>Toggle sidebar</dt><dd>⌘ B</dd><dt>Select step</dt><dd>↑ or ↓ in the step list</dd>
+        <Section title="Keyboard shortcuts" />
+        <dl className={facts}><dt>Switch screen</dt><dd>⌘ 1–6</dd><dt>Toggle sidebar</dt><dd>⌘ B</dd><dt>Select step</dt><dd>↑ or ↓ in the step list</dd>
           <dt>Toggle output</dt><dd>⌘ J</dd><dt>Resize panel</dt><dd>Arrow keys on a divider</dd></dl>
-      </>
+      </div>
   }
 }
