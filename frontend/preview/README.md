@@ -6,11 +6,11 @@ The real screens in a normal browser, with invented data and no backend. It cann
 pnpm --dir frontend exec vite --config preview/vite.config.ts
 ```
 
-Open <http://127.0.0.1:5199/>. The index lists every case with a light and a dark link. State is held in memory, so reloading a case resets it.
+Open <http://127.0.0.1:5199/>. The index lists every case with a light and a dark link, and with links that show it in a window of 640×520 or 1200×800. State is held in memory, so reloading a case resets it.
 
 ## Cases
 
-A link is `app.html?case=NAME&theme=light|dark`.
+A link is `app.html?case=NAME&theme=light|dark`. `frame.html?case=NAME&theme=light|dark&size=640x520|1200x800` shows the same inside a window of that size, for a browser that cannot be made that small.
 
 | Case | Opens |
 |---|---|
@@ -43,7 +43,9 @@ These answer, but not as the desktop app would:
 - **Choose folder…** returns a made-up path. Trust, cleanup, CLI checks and Git branches are invented.
 - There are no operating system notifications, only the ones inside the window.
 
-The bottom strip takes 20 px, so the app is 20 px shorter than the browser window. For an app of 1200×800 or 640×520, make the viewport 820 or 540 high.
+The bottom strip takes 20 px, so the app is 20 px shorter than the browser window. Inside a frame the app gets the whole size, and the strip shows only while it has a message.
+
+The `library` case holds a workflow, **Publish notes**, whose run preview has an approval warning to acknowledge.
 
 ## Checks
 

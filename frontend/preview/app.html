@@ -11,6 +11,10 @@
         overflow: hidden; white-space: nowrap; font: 12px/20px system-ui, sans-serif; background: #ffd966; color: #1a1a1a }
       #preview-strip a { color: inherit }
       #preview-notice { flex: 1; overflow: hidden; text-overflow: ellipsis; font-weight: 600 }
+      /* Framed at a fixed size, the app gets all of it; the strip shows only to say what is not simulated. */
+      .framed body > #root { height: 100% }
+      .framed #preview-strip { position: fixed; inset: auto 0 0 }
+      .framed #preview-strip:has(#preview-notice:empty) { display: none }
     </style>
   </head>
   <body>

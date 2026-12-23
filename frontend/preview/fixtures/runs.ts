@@ -42,6 +42,7 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
   const token = nextID('preview')
   world.previews.set(token, req)
   const steps = (workflow.definition.Steps ?? []).filter(step => !step.Disabled && step.Type !== StepType.Approval)
+  const gates = (workflow.definition.Steps ?? []).filter(step => step.Type === StepType.Approval && step.When?.length)
   const loops = (workflow.definition.Loops ?? []).map(loop =>
     ({ id: loop.ID, first: loop.First, last: loop.Last, rounds: loop.MaxRounds }))
   return {
@@ -49,6 +50,10 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
     loops: loops.length ? loops : undefined,
     maxAgentTurns: steps.filter(step => step.Type === StepType.Agent).length * (loops[0]?.rounds ?? 1),
     longestSeconds: 3600,
+    bypasses: gates.map(({ ID, Target, When }) => ({ gateId: ID, targetId: Target, certain: false,
+      tests: When!.map(({ Ref, Test }) => ({ ref: Ref, test: Test })) })),
+    conditions: gates.map(({ ID, When }) => ({ stepId: ID, outcome: 'may_skip',
+      tests: When!.map(({ Ref, Test }) => ({ ref: Ref, test: Test })) })),
     steps: steps.map(step => {
       const profile = world.profiles.find(item => item.name === step.Profile)
       const choice = req.modelChoices?.[step.ID]
@@ -58,7 +63,7 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
         args: step.Args, pending: null,
         capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
           model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
-          changedForRun: Boolean(choice) } : undefined,
+          editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice) } : undefined,
       }
     }),
   }

@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Divider } from '../components/Divider'
 import { Icon } from '../components/Icon'
 import { moveSelection } from '../components/navigation'
+import { Button } from '../components/ui/button'
+import { Select } from '../components/ui/select'
+import { cn } from '../lib/utils'
 import { Fields, Settings } from './workflows/Fields'
 import { StepType, newStep, uniqueID, type Definition, type Step } from './workflows/definition'
 import type { WorkflowWarning } from '../bindings/github.com/minhntothex/vela/internal/app/models'
@@ -10,10 +13,6 @@ function tool(step: Step) {
   if (step.Type === StepType.Command) return 'Command'
   if (step.Type === StepType.Approval) return 'Approval'
   return step.Agent === 'codex' ? 'Codex' : 'Claude'
-}
-
-function StepIcon({ step }: { step: Step }) {
-  return <span className={'step-icon ' + tool(step)}><Icon name={tool(step)} size={20} /></span>
 }
 
 interface Props {
@@ -110,12 +109,18 @@ export function Editor({ hidden, active, definition, issues, warnings, update }:
   }
 
   const first = issues.findIndex(row => row.length > 0)
-  return <div className="editor" hidden={hidden}>
-    <div className="step-list" id="steps" style={{ flexBasis: width + '%' }}>
-      <div className="list-heading"><h3>Steps</h3><small>{steps.length}</small></div>
-      <ol ref={list} className="scroll" aria-label="Workflow steps">
-        {rows.map(({ item, view }, i) => <li key={view.key} className={over === i ? 'wf-over' : ''}>
+  // Up to 700 px the step list becomes one row above the form. 701 matches the old divider rule.
+  return <div className="flex h-full max-[701px]:flex-col" hidden={hidden}>
+    <div id="steps" style={{ flexBasis: width + '%' }}
+      className="flex min-h-0 min-w-[222px] flex-none flex-col text-[13px] max-[701px]:min-w-0 max-[701px]:basis-auto! max-[701px]:flex-row max-[701px]:items-center max-[701px]:gap-2.5 max-[701px]:border-b max-[701px]:border-border max-[701px]:px-3.5 max-[701px]:py-2">
+      <div className="flex min-h-[42px] flex-none items-center justify-between gap-2 px-4 max-[701px]:hidden">
+        <h3 className="text-[13px]">Steps</h3><small>{steps.length}</small>
+      </div>
+      <ol ref={list} className="scroll m-0 flex-1 px-2 pt-0 pb-4 max-[701px]:hidden" aria-label="Workflow steps">
+        {rows.map(({ item, view }, i) => <li key={view.key} className="m-0 after:hidden">
           <button draggable aria-current={i === index ? 'step' : undefined} tabIndex={i === index ? 0 : -1}
+            className={cn('group m-0 min-h-[49px] w-full cursor-grab justify-start gap-2 rounded-sm border-0 px-2 py-1.5 text-left font-normal text-foreground [-webkit-user-drag:element] hover:enabled:bg-muted aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground aria-[current=step]:hover:enabled:bg-accent aria-[current=step]:hover:enabled:text-accent-foreground',
+              over === i && 'outline-2 outline-primary outline-dashed')}
             onClick={() => select(i)}
             onDragStart={event => {
               dragged.current = i
@@ -146,61 +151,67 @@ export function Editor({ hidden, active, definition, issues, warnings, update }:
                 list.current?.querySelectorAll('button')[next].focus()
               }
             }}>
-            <span className="number">{i + 1}</span>
-            <StepIcon step={item} />
-            <span><strong>{item.ID || 'Unnamed step'}</strong>
-              <small>{tool(item)}{item.Disabled && ' · Disabled'}</small>
-              {issues[i].map(reason => <small className="Failed" key={reason}>{reason}</small>)}
+            <span className="w-[18px] flex-none text-center font-mono text-xs text-muted-foreground group-aria-[current=step]:text-accent-foreground">{i + 1}</span>
+            <span className="min-w-0 flex-1">
+              <strong className="block truncate text-[13px] font-[550] text-inherit" title={item.ID}>{item.ID || 'Unnamed step'}</strong>
+              <small className="m-0 block group-aria-[current=step]:text-accent-foreground">{tool(item)}{item.Disabled && ' · Disabled'}</small>
+              {issues[i].map(reason => <small className="m-0 block text-destructive" key={reason}>{reason}</small>)}
             </span>
+            <span aria-hidden="true" className="flex-none text-muted-foreground">⠿</span>
           </button>
         </li>)}
       </ol>
-      <select aria-label="Selected step" value={index} onChange={e => select(Number(e.target.value))}>
+      <Select aria-label="Selected step" className="hidden max-[701px]:block max-[701px]:flex-1" value={index}
+        onChange={e => select(Number(e.target.value))}>
         {steps.map((item, i) => <option key={i} value={i}>{i + 1}. {item.ID}</option>)}
-      </select>
-      <div className="wf-add">
-        <select aria-label="Add step" value="" onChange={e => insert(newStep(e.target.value as StepType, steps))}>
+      </Select>
+      <div className="flex flex-none flex-col gap-1.5 border-t border-border px-4 py-3 max-[701px]:border-0 max-[701px]:p-0">
+        <Select aria-label="Add step" className="text-primary max-[701px]:w-auto" value=""
+          onChange={e => insert(newStep(e.target.value as StepType, steps))}>
           <option disabled value="">+ Add step</option>
           <option value="agent">Agent</option><option value="command">Command</option><option value="approval">Approval</option>
-        </select>
-        <small>Drag to reorder or use ⌥ ↑ / ↓</small>
+        </Select>
+        <small className="max-[701px]:hidden">Drag to reorder or use ⌥ ↑ / ↓</small>
       </div>
     </div>
     <Divider panel="steps" label="Resize steps" vertical value={width} min={25} max={45} onChange={setWidth} />
-    <div className="inspector">
-      {first >= 0 && <div className="wf-alert" role="alert">
-        <button onClick={() => select(first)}>Step {first + 1}</button>{issues[first][0]}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {first >= 0 && <div role="alert"
+        className="flex max-h-[24%] flex-none flex-wrap items-center gap-2 overflow-auto border-b border-border bg-warning/10 px-5 py-2 text-[13px] text-warning">
+        <Button variant="outline" onClick={() => select(first)}>Step {first + 1}</Button>{issues[first][0]}
       </div>}
-      <section ref={config} className="configuration scroll" aria-label="Step configuration">
+      <section ref={config} className="scroll flex-1 px-5 pb-6 text-[13px]" aria-label="Step configuration">
         <Settings definition={definition} update={update} />
-        {step ? <div key={view.key}>
-          <div className="step-heading">
-            <StepIcon step={step} />
-            <div><small>Step {index + 1} of {steps.length} · {tool(step)}</small>
-              <h3>{step.ID || 'Unnamed step'}</h3></div>
-          </div>
-          <div className="wf-tools">
-            <button aria-label="Move up" disabled={!index} onClick={() => move(index, index - 1)}>↑</button>
-            <button aria-label="Move down" disabled={index === steps.length - 1} onClick={() => move(index, index + 1)}>↓</button>
-            <button onClick={() => insert({ ...step, ID: uniqueID(step.ID + '_copy', steps.map(s => s.ID)) }, view.file)}>Duplicate step</button>
-            <button onClick={() => patch({ Disabled: !step.Disabled })}>{step.Disabled ? 'Enable' : 'Disable'}</button>
-            <button onClick={() => replace(rows.filter((_, i) => i !== index), Math.max(0, index - 1))}>Delete step</button>
+        {step ? <div key={view.key} className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border py-2">
+            <div className="step-heading m-0 block min-w-0 flex-1 basis-40">
+              <small className="block">Step {index + 1} of {steps.length} · {tool(step)}</small>
+              <h3 className="truncate text-[15px] tracking-normal" title={step.ID}>{step.ID || 'Unnamed step'}</h3>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button variant="outline" aria-label="Move up" disabled={!index} onClick={() => move(index, index - 1)}>↑</Button>
+              <Button variant="outline" aria-label="Move down" disabled={index === steps.length - 1} onClick={() => move(index, index + 1)}>↓</Button>
+              <Button variant="outline" onClick={() => insert({ ...step, ID: uniqueID(step.ID + '_copy', steps.map(s => s.ID)) }, view.file)}>Duplicate step</Button>
+              <Button variant="outline" onClick={() => patch({ Disabled: !step.Disabled })}>{step.Disabled ? 'Enable' : 'Disable'}</Button>
+              <Button variant="outline" onClick={() => replace(rows.filter((_, i) => i !== index), Math.max(0, index - 1))}>Delete step</Button>
+            </div>
           </div>
           {view.inactive && <small>Only the selected prompt source is saved. The other draft stays available until you close this workflow.</small>}
           {warnings.filter(warning => warning.consumer === step.ID).map((warning, i) =>
-            <p className="wf-warning" key={i}>Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}</p>)}
+            <p className="m-0 text-warning" key={i}>Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}</p>)}
           <Fields definition={definition} index={index} step={step} patch={patch} file={view.file} switchSource={switchSource} active={active} />
         </div> : <p>Add a step to start editing.</p>}
       </section>
       {open && <Divider panel="output-panel" label="Resize output" value={height} min={20} max={55} onChange={setHeight} />}
-      <section id="output-panel" aria-label="Step output" className="output" style={{ flexBasis: open ? height + '%' : 'auto' }}>
-        <button className="output-toggle" onClick={() => setOpen(!open)} aria-expanded={open}
-          aria-controls="output" aria-keyshortcuts="Meta+j Control+j">
-          <Icon name="Command" /><strong>Output</strong><small>Pending</small><Icon name={open ? 'down' : 'up'} />
+      <section id="output-panel" aria-label="Step output" style={{ flexBasis: open ? height + '%' : 'auto' }}
+        className={cn('flex min-h-0 flex-none flex-col bg-muted text-[13px]', open ? 'min-h-[90px]' : 'border-t border-border')}>
+        <button className="m-0 min-h-[42px] w-full flex-none justify-start gap-2 rounded-none px-5 font-semibold text-foreground hover:enabled:bg-border"
+          onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="output" aria-keyshortcuts="Meta+j Control+j">
+          <Icon name="Command" size={15} /><strong>Output</strong><small className="mr-auto">Pending</small><Icon name={open ? 'down' : 'up'} size={15} />
         </button>
-        <div id="output" hidden={!open} className="scroll">
+        <div id="output" hidden={!open} className="scroll px-5 pt-0 pb-4">
           {Object.entries(step?.Outputs ?? {}).map(([name, output]) =>
-            <pre key={name}>{name} · {output?.Filename} · {output?.Required ? 'Required' : 'Optional'}</pre>)}
+            <pre className="m-0 py-1 font-mono text-xs" key={name}>{name} · {output?.Filename} · {output?.Required ? 'Required' : 'Optional'}</pre>)}
           <small>Saving stores this workflow locally. Output is available after execution.</small>
         </div>
       </section>
