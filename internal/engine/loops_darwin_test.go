@@ -740,7 +740,7 @@ func TestLoopForecast(t *testing.T) {
 	frozen := workflow.Frozen{Inputs: map[string]string{"note": "off"}}
 
 	// gate, note, check, note-r2, check-r2, l-limit, report
-	got, _ := Forecast(expanded, frozen, nil, 0)
+	got, _ := compareForecast(t, expanded, frozen, nil, 0)
 	want := []Outlook{WillRun, WillSkip, WillRun, WillSkip, MaySkip, MaySkip, MaySkip}
 	if !slices.Equal(got, want) {
 		t.Fatalf("new run = %v, want %v", got, want)
@@ -757,7 +757,7 @@ func TestLoopForecast(t *testing.T) {
 		{map[string]storage.ConditionDecision{"note": run, "check-r2": run, "note-r2": skip, "l-limit": run}, WillSkip},
 		{map[string]storage.ConditionDecision{"note": run, "check-r2": skip, "note-r2": skip, "l-limit": skip}, MaySkip},
 	} {
-		if got, _ = Forecast(expanded, frozen, tc.saved, 6); got[6] != tc.want {
+		if got, _ = compareForecast(t, expanded, frozen, tc.saved, 6); got[6] != tc.want {
 			t.Fatalf("after the loop = %v, want %s", got, tc.want)
 		}
 	}
@@ -772,7 +772,7 @@ func TestLoopForecast(t *testing.T) {
 	check(t, err)
 	// gate, note, check, note-r2, check-r2, l-limit, report, again, again-r2,
 	// m-limit, last
-	got, _ = Forecast(expanded, frozen, map[string]storage.ConditionDecision{"note": run, "check-r2": run, "note-r2": skip, "l-limit": run}, 6)
+	got, _ = compareForecast(t, expanded, frozen, map[string]storage.ConditionDecision{"note": run, "check-r2": run, "note-r2": skip, "l-limit": run}, 6)
 	if got[6] != WillSkip || got[10] != MaySkip {
 		t.Fatalf("between and after two loops = %v", got)
 	}
