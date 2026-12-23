@@ -2,6 +2,17 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.4.1 (2026-12-23)
+
+- Fixed: turning **Edit without asking** on or off in a profile did not stop an earlier run from being resumed, retried, approved or continued. A run reviewed as asking before each edit could go on without asking. Runs now record this option, like the level and the switches.
+- An unfinished run from v1.4.0 whose profile has **Edit without asking** on is refused, because v1.4.0 did not record the option. Use **Run again**, or turn the option off to continue with questions.
+- v1.4.0 was tried with real agents: Codex with **Skills** and **MCP servers**, and Claude Code writing files with and without asking. See the [trial](docs/evidence/v1.4.0-capabilities.md#trial-of-the-released-build).
+
+The local database does not change. The known limits of v1.4.0 still apply, except the one about Codex's MCP servers and skills. Also:
+
+- With **MCP servers** on, Codex may start servers that are not in your `mcp_servers` table, such as the one for its apps. Their calls do not ask.
+- With Codex 0.180.0, only a read-only step was tried. Writing files and cancelling were not.
+
 ## v1.4.0 (2026-12-23)
 
 Agent permissions. Each profile says what its agent may do and load, and Vela checks it when the agent starts.
