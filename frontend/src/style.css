@@ -34,7 +34,6 @@ body, h1, h2, h3, ol, ul, pre, dl, dd { margin: 0 }
 main {
   --v1-paper: var(--background);
   --v1-surface: var(--muted);
-  --v1-code: var(--muted);
   --v1-ink: var(--foreground);
   --v1-muted: var(--muted-foreground);
   --v1-border: var(--border);
@@ -72,15 +71,15 @@ strong, h2, h3 { font-weight: 600 }
 h2 { font-size: 18px; letter-spacing: -.35px }
 h3 { font-size: 15px }
 .scroll { overflow: auto; min-height: 0; scrollbar-width: thin; overscroll-behavior: contain }
-.label-line, .row, .rows li, .agent-name, .step-heading, .list-heading, .output-meta, .filters, .filters label {
+.label-line, .row, .list-heading {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-[role=status], .state, .success, .pending { display: inline-flex; align-items: center; gap: 6px }
-[role=status]::before, .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+[role=status] { display: inline-flex; align-items: center; gap: 6px }
+[role=status]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
 .connected::before { background: var(--v1-positive) }
-.workspace, .inspector, .step-list, .output { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.workspace, .step-list { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .workspace { overflow: hidden }
 .link { padding: 6px 4px; font-size: 13px }
 .action, .action:hover:enabled { background: var(--primary); color: var(--primary-foreground); padding: 8px 13px; font-size: 13px; font-weight: 600 }
@@ -89,26 +88,12 @@ h3 { font-size: 15px }
 .action:focus-visible { outline-color: var(--primary-foreground) }
 .action svg { fill: currentColor }
 
-.editor-host, .configuration, .inspector { flex: 1; min-height: 0 }
-.editor { display: flex; height: 100% }
 .step-list { flex: none; background: var(--v1-surface); min-width: 222px }
 .list-heading { padding: 22px 22px 12px; gap: 8px }
 .list-heading small { font-weight: 600; padding: 0 6px; background: var(--v1-hover); border-radius: 4px }
 .step-list select { display: none }
 ol, ul { padding: 0; list-style: none }
-ol { padding: 4px 12px 20px }
 ol li { position: relative }
-ol li + li { margin-top: 9px }
-ol li:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  top: calc(50% + 18px);
-  left: 56px;
-  height: calc(100% - 27px);
-  width: 1px;
-  background: var(--v1-border);
-  pointer-events: none;
-}
 ol button {
   width: 100%;
   min-height: 68px;
@@ -127,113 +112,41 @@ ol button[aria-current], ol button[aria-current]:hover:enabled {
 ol button[aria-current] strong, ol button[aria-current] .number { color: var(--v1-accent) }
 .number { flex: 0 0 17px; text-align: center; font: 12px var(--v1-mono) }
 ol strong { font-size: 13.5px }
-ol small, .rows small { display: block; margin-top: 2px }
-.step-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 37px;
-  height: 37px;
-  border-radius: 10px;
-  background: color-mix(in srgb, currentColor 12%, var(--v1-paper));
-  flex: none;
-}
-.Claude { color: light-dark(#b84e27, #fa946c) }
-.Codex, .Completed, .success { color: var(--v1-positive) }
-.Command, .Running { color: var(--primary) }
-.Approval, .Awaiting, .pending { color: var(--v1-warning) }
-.Failed { color: var(--destructive) }
-.divider {
-  flex: none;
-  position: relative;
-  z-index: 1;
-  background: var(--v1-border);
-  touch-action: none;
-  user-select: none;
-}
-.divider[aria-orientation=vertical] { width: 1px; cursor: col-resize }
-.divider[aria-orientation=horizontal] { height: 1px; cursor: row-resize }
-.divider::before, .divider::after { content: ""; position: absolute; inset: 0 -5px }
-.divider[aria-orientation=horizontal]::before { inset: -5px 0 }
-.divider::after { inset: 47% -1px; border-radius: 3px; background: var(--v1-muted); opacity: .48; pointer-events: none }
-.divider[aria-orientation=horizontal]::after { inset: -1px 47% }
-.divider:is(:hover, :focus-visible) { outline: 1px solid var(--v1-accent); background: var(--v1-accent) }
-.configuration { padding: 26px clamp(20px, 3vw, 48px) }
-.step-heading { gap: 14px; margin-bottom: 26px }
-.step-heading h3 { font-size: 21px; letter-spacing: -.55px }
+ol small { display: block; margin-top: 2px }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr)); gap: 16px }
-.field, .prompt, summary, dl, .rows { font-size: 13px }
-.field > div, input, select, .filters label {
+summary, dl { font-size: 13px }
+input, select {
   border: 1px solid var(--v1-border);
   border-radius: 6px;
   padding: 8px 11px;
   background: var(--v1-paper);
 }
-.field > div { margin-top: 7px; display: flex; align-items: center; gap: 7px; min-height: 38px; overflow-wrap: anywhere }
-.prompt { margin: 24px 0 0 }
 .label-line { justify-content: space-between }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--v1-mono) }
-.prompt pre { background: var(--v1-code); border: 1px solid var(--v1-border); border-radius: 7px; margin-top: 7px; padding: 15px; min-height: 125px }
-mark { background: var(--v1-selection); color: var(--v1-accent); border-radius: 3px; padding: 2px 0 }
 details { border-top: 1px solid var(--v1-border) }
-.configuration details { margin-top: 24px }
 summary { font-weight: 600; padding: 14px 0 }
 dl { display: grid; grid-template-columns: minmax(100px, 37%) 1fr; gap: 13px; padding: 10px 0 20px }
-dt, .output-meta { color: var(--v1-muted) }
-.output { background: var(--v1-surface); flex: none; min-height: 90px }
-.output:has([aria-expanded=false]) { min-height: 0; border-top: 1px solid var(--v1-border) }
-.output-toggle { width: 100%; padding: 0 22px; min-height: 46px; flex: none; border-radius: 0; font-size: 13px; color: var(--v1-ink) }
-.output-toggle small { margin-right: auto }
-.success, .pending { font-size: 12px }
-.output-meta { font-size: 12px; gap: 5px; margin-bottom: 10px }
-#output { padding: 0 26px 18px }
-#output pre { font-size: 12.5px }
+dt { color: var(--v1-muted) }
 /* The body of every page: full width, from the left. A screen with a column caps it at 760px. */
 .page { padding: 4px 32px 40px }
 .page > :is(h3, .row, dl, .management) { max-width: 760px }
 .page > h3:first-child { margin-top: 22px }
-.page > h3, .page > .label-line, .filters { margin-bottom: 18px }
+.page > h3 { margin-bottom: 18px }
 .page > * + h3 { margin-top: 34px }
 @media (max-width: 1000px) { .page { padding: 4px 16px 24px } }
-.rows li, .row, .agent { padding: 15px 4px; border-bottom: 1px solid var(--v1-border) }
-.rows li, .row { gap: 16px; justify-content: flex-start; flex-wrap: wrap; color: var(--v1-ink); width: 100% }
-.rows li div, .row strong, .filters label { flex: 1 }
+.row { padding: 15px 4px; border-bottom: 1px solid var(--v1-border) }
+.row { gap: 16px; justify-content: flex-start; flex-wrap: wrap; color: var(--v1-ink); width: 100% }
+.row strong { flex: 1 }
 .run-id { font: 12px var(--v1-mono); color: var(--v1-muted) }
-.state { min-width: 145px; font-weight: 500 }
 .row { text-align: left }
 .link { color: var(--v1-accent) }
-.filters { flex-wrap: wrap }
-.filters label { padding-block: 0; color: var(--v1-muted) }
-.filters input { border: 0; padding-inline: 0; flex: 1; color: var(--v1-ink); min-width: 0 }
-.filters label:focus-within { outline: 2px solid var(--v1-accent) }
-.filters input:focus-visible { outline: none }
-.agent dl { margin-left: 47px }
 
-@media (max-width: 800px) {
-  .configuration { padding: 18px }
-  .step-heading { margin-bottom: 18px }
-  ol { padding-inline: 6px }
-  ol button { gap: 8px; padding-inline: 5px }
-  ol li:not(:last-child)::after { left: 49px }
-  .output-toggle { padding: 0 12px }
-}
 @media (max-width: 700px) {
-  .editor { flex-direction: column }
   .step-list { flex-basis: auto !important; padding: 9px 14px; border-bottom: 1px solid var(--v1-border) }
   .step-list select { display: block }
-  .list-heading, ol, .divider[aria-orientation=vertical] { display: none }
-  .rows li { gap: 10px }
-  .state { min-width: 0 }
+  .list-heading, ol { display: none }
 }
 @media (max-width: 520px) {
-  .output-toggle small { display: none }
-  .output-toggle strong { margin-right: auto }
   .fields { grid-template-columns: 1fr }
-}
-@media (max-height: 600px) {
-  .list-heading { padding-block: 10px }
-  ol button { min-height: 56px; padding-block: 6px }
-  ol li + li { margin-top: 4px }
-  ol li:not(:last-child)::after { height: calc(100% - 32px) }
-  .output-toggle { min-height: 38px }
 }
 }

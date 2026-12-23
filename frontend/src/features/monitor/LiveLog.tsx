@@ -3,6 +3,7 @@ import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Icon } from '../../components/Icon'
 import { Button } from '../../components/ui/button'
+import { Select } from '../../components/ui/select'
 import { formatBytes, formatTimestamp } from './liveState'
 
 const rowHeight = 24
@@ -153,8 +154,8 @@ export function LiveLog({
           onChange={e => onQueryChange(e.target.value)}
         />
       </label>
-      <select
-        className="h-7 rounded-md border border-input bg-background px-2 py-0 text-xs"
+      <Select
+        className="h-7 min-h-0 w-auto rounded-md py-0 text-xs"
         aria-label="Filter stream"
         value={stream}
         onChange={e => onStreamChange(e.target.value)}
@@ -163,7 +164,7 @@ export function LiveLog({
         <option value="stdout">stdout</option>
         <option value="stderr">stderr</option>
         <option value="system">system</option>
-      </select>
+      </Select>
       <small>
         {count
           ? `${(first + 1).toLocaleString('en-US')}–${last.toLocaleString('en-US')} of ${count.toLocaleString('en-US')}`

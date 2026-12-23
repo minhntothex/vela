@@ -10,10 +10,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Every state has a sign, so the dot of `.state` would be a second one. */
-.em .state { min-width: 0 }
-.em .state::before { display: none }
-
 /* The decision comes first in the DOM, so keyboard and VoiceOver reach it first.
    Only the grid moves it. Every child has its own area, because an empty decision
    is not displayed and must not shift the others. */

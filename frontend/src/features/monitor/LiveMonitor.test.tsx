@@ -1070,6 +1070,62 @@ test('refreshes when the post-gate notification repeats an already applied seque
   await waitFor(() => expect(api.GetRunSnapshot.mock.calls.length).toBeGreaterThan(before))
 })
 
+const noLogs: LogPage = {
+  entries: [], startOffset: 0, endOffset: 0, nextCursor: 0, totalBytes: 0, hasOlder: false, hasMore: false,
+}
+
+test('opens on the failed step, says what it blocks and leads back to it', async () => {
+  const [plan, implement, check] = makeRunDetail().steps!
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail({
+    status: Status.Failed,
+    steps: [plan, { ...implement, status: Status.Failed, attempts: [implement.attempts![0]] }, check],
+  }))
+  api.ReadAttemptLogs.mockResolvedValue(noLogs)
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  const list = within(await screen.findByRole('list', { name: 'Execution steps' }))
+  const [, failed, blocked] = list.getAllByRole('button')
+  expect(failed.getAttribute('aria-current')).toBe('step')
+  expect(screen.queryByRole('button', { name: 'Inspect failure' })).toBeNull()
+  const progress = screen.getByRole('progressbar', { name: 'Step progress' }) as HTMLProgressElement
+  expect([progress.value, progress.max]).toEqual([1, 3])
+
+  fireEvent.keyDown(failed, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(blocked)
+  screen.getByText('Blocked because step 2 (implement) failed.')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect failure' }))
+  expect(failed.getAttribute('aria-current')).toBe('step')
+})
+
+test('an approval step with no attempts says that it waits for a decision', async () => {
+  const [plan, , check] = makeRunDetail().steps!
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail({
+    status: Status.AwaitingApproval,
+    steps: [plan, { ...check, stepId: 'approve', kind: 'approval', status: Status.AwaitingApproval }],
+  }))
+  api.ReadAttemptLogs.mockResolvedValue(noLogs)
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByText('Awaiting manual approval')
+  screen.getByText('Inspect the completed outputs and evidence before approving this step.')
+})
+
+test('another run opens on its own default step, not on the one picked before', async () => {
+  const other = makeRunDetail({ runId: 'run-other', workflowName: 'Other run' })
+  api.GetRunSnapshot.mockImplementation(async (id: string) => id === 'run-other' ? other : makeRunDetail())
+  api.ReadAttemptLogs.mockResolvedValue(noLogs)
+
+  const { rerender } = render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByRole('heading', { level: 3, name: 'implement' })
+  fireEvent.click(within(screen.getByRole('list', { name: 'Execution steps' })).getAllByRole('button')[0])
+  screen.getByRole('heading', { level: 3, name: 'plan' })
+
+  rerender(<LiveMonitor runId="run-other" onBack={vi.fn()} />)
+  await screen.findByRole('heading', { level: 2, name: 'Other run' })
+  screen.getByRole('heading', { level: 3, name: 'implement' })
+})
+
 test('a decision that appears keeps focus and the log in place, and comes before the steps', async () => {
   api.GetRunSnapshot.mockResolvedValueOnce(makeRunDetail({ lastSequence: 8 }))
   api.ReplayRunEvents.mockResolvedValue({ runId: 'run-live', events: [], lastSequence: 8, hasMore: false } satisfies ReplayPage)
