@@ -15,7 +15,6 @@ import (
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
 	"github.com/minhntothex/vela/internal/engine"
-	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/process"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
@@ -43,6 +42,8 @@ type StepPreview struct {
 	Args       []string `json:"args"`
 	Pending    []string `json:"pending"`
 	Advisory   string   `json:"advisory,omitempty"`
+	// Capabilities is set for a checked agent step.
+	Capabilities *StepCapabilities `json:"capabilities,omitempty"`
 }
 
 type LoopPreview struct {
@@ -69,23 +70,24 @@ type RunPreview struct {
 var (
 	errPolicy             = errors.New("Executable missing or not runnable. Check its path and execute permission.")
 	errPreview            = errors.New("Check the step references and available outputs.")
-	errPermission         = errors.New("Choose read-only or workspace-write permission.")
+	errPermission         = errors.New("Choose a permission level that this agent supports.")
 	errProfileEnvironment = errors.New("Remove environment references from the agent profile. Vela cannot apply them.")
-	errAutoEdit           = errors.New("Editing without asking needs Claude Code with workspace-write permission.")
+	errAutoEdit           = errors.New("Editing without asking needs Claude Code with workspace-write or run-commands permission.")
 )
 
 // editsUnasked is what the preview and the native confirmation say about a step
 // that uses a profile with EditWithoutAsking.
 const editsUnasked = "Claude edits files without asking. Later command steps run the edited code with your account's access."
 
-type adapterKey struct{ agent, profile string }
 type launchPlan struct {
 	prepared
 	ask claude.AskPermission
+	// secrets are the values a question may not be asked about.
+	secrets []string
 	// protected lists the prompt and context files that always ask.
 	protected []string
 	preview   RunPreview
-	adapters  map[adapterKey]executor.Adapter
+	adapters  stepAdapters
 	binaries  map[string]os.FileInfo
 	settings  storage.Preferences
 }
@@ -117,21 +119,17 @@ func profileFor(s workflow.Step, p storage.Project, profiles []storage.Profile) 
 	return matches[0], nil
 }
 
-func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (StepPreview, error) {
+// configure builds the row and the adapter of a step. profile is the zero value
+// for a step that is not an agent.
+func (l *launchPlan) configure(s workflow.Step, profile storage.Profile) (StepPreview, error) {
 	row := StepPreview{ID: s.ID}
 	name := s.Executable
-	var profile storage.Profile
 	if s.Type == workflow.Agent {
-		var err error
-		profile, err = profileFor(s, l.review.Project, profiles)
-		if err != nil {
-			return row, err
-		}
 		if len(profile.EnvironmentRefs) > 0 {
 			return row, errProfileEnvironment
 		}
-		if profile.Permission != "read-only" && profile.Permission != "workspace-write" {
-			return row, errPermission
+		if err := checkCapabilities(s.Agent, profile); err != nil {
+			return row, err
 		}
 		if err := adapters.ValidateOptions(s.Agent, profile.Model, profile.Effort); err != nil {
 			return row, err
@@ -156,41 +154,46 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 	}
 	l.binaries[path] = info
 	row.Executable = path
-	key := adapterKey{s.Agent, s.Profile}
-	write := profile.Permission == "workspace-write"
-	unasked := s.Agent == "claude" && write && profile.EditWithoutAsking
+	unasked := editsUnaskedBy(s.Agent, profile)
+	level := claude.Level(profile.Permission)
 	switch s.Agent {
 	case "claude":
 		t, err := claude.NewProcessTransport(path)
 		if err != nil {
 			return row, errPolicy
 		}
-		a := claude.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort}
-		row.Policy = "Claude Code · read-only · tools disabled"
-		if write {
-			a.Ask, a.Level = l.ask, claude.WorkspaceWrite
-			row.Policy = "Claude Code · workspace-write · read and edit tools, asks before writing"
+		a := claude.Adapter{
+			Transport: t, Model: profile.Model, Effort: profile.Effort, Level: level,
+			Instructions: profile.ProjectInstructions, MCP: profile.MCPServers, Secrets: l.secrets,
+		}
+		if level == claude.WorkspaceWrite || level == claude.RunCommands || a.MCP {
+			a.Ask = l.ask
 		}
 		if unasked {
 			a.AutoEdit = &claude.AutoEdit{Protected: l.protected}
-			row.Policy = "Claude Code · workspace-write · read and edit tools"
 		}
-		l.adapters[key] = a
+		l.adapters[s.ID] = a
 	case "codex":
 		t, err := codex.NewProcessTransport(path)
 		if err != nil {
 			return row, errPolicy
 		}
-		l.adapters[key] = codex.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort, WorkspaceWrite: write}
-		row.Policy = "Codex · " + profile.Permission
+		l.adapters[s.ID] = codex.Adapter{
+			Transport: t, Model: profile.Model, Effort: profile.Effort, WorkspaceWrite: level == claude.WorkspaceWrite,
+			ProjectInstructions: profile.ProjectInstructions, MCPServers: profile.MCPServers, Skills: profile.Skills,
+		}
 	default:
 		row.Policy = "Local command · may modify files"
+		return row, nil
 	}
-	if s.Type == workflow.Agent {
-		row.Policy += " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
-	}
+	row.Capabilities = capabilitiesOf(s.Agent, profile)
+	row.Policy = row.Capabilities.words() + " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
 	if unasked {
 		row.Policy += ". " + editsUnasked
+	}
+	// The native confirmation lists each note once, so they end the policy.
+	if notes := row.Capabilities.Notes; len(notes) > 0 {
+		row.Policy = strings.TrimSuffix(row.Policy, ".") + ". " + strings.Join(notes, " ")
 	}
 	return row, nil
 }
@@ -337,8 +340,8 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		return nil, err
 	}
 	v.frozen.UIStart = true
-	l := &launchPlan{prepared: v, settings: settings, adapters: make(map[adapterKey]executor.Adapter), binaries: make(map[string]os.FileInfo)}
-	l.ask = r.askClaude
+	l := &launchPlan{prepared: v, settings: settings, adapters: make(stepAdapters), binaries: make(map[string]os.FileInfo)}
+	l.ask, l.secrets = r.askClaude, m.secrets
 	l.preview.Workspace = v.frozen.Workspace
 	d := v.definition
 	l.protected = protectedPaths(d, v.frozen, prior.frozen)
@@ -380,7 +383,19 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			continue
 		}
 		skipped := certainlyEmpty(s.ID)
-		row, problem := l.configure(s, profiles)
+		source := d.SourceID(s.ID)
+		row := StepPreview{ID: s.ID}
+		var profile storage.Profile
+		var problem error
+		if s.Type == workflow.Agent {
+			profile, problem = profileInEffect(s, v.review.Project, profiles, prior.records, source, i >= prior.from && !skipped)
+		}
+		if problem == nil {
+			row, problem = l.configure(s, profile)
+		}
+		if problem == nil && i >= prior.from && slashPrompt(profile, s.Agent, v.frozen.Prompts[source]) {
+			problem = errSlashPrompt
+		}
 		if len(origins) > 0 {
 			row.SourceID, row.Loop, row.Round = origins[i].SourceID, origins[i].Loop, origins[i].Round
 		}
@@ -398,11 +413,11 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			}
 			l.preview.LongestSeconds += int64(timeout/time.Second) * int64(attempts)
 			// Without a timeout the total above is not a maximum.
-			if timeout == 0 && !slices.Contains(l.preview.UntimedSteps, d.SourceID(s.ID)) {
-				l.preview.UntimedSteps = append(l.preview.UntimedSteps, d.SourceID(s.ID))
+			if timeout == 0 && !slices.Contains(l.preview.UntimedSteps, source) {
+				l.preview.UntimedSteps = append(l.preview.UntimedSteps, source)
 			}
-			if strings.Contains(row.Policy, editsUnasked) && !slices.Contains(l.preview.EditsWithoutAsking, d.SourceID(s.ID)) {
-				l.preview.EditsWithoutAsking = append(l.preview.EditsWithoutAsking, d.SourceID(s.ID))
+			if c := row.Capabilities; c != nil && c.EditWithoutAsking && !slices.Contains(l.preview.EditsWithoutAsking, source) {
+				l.preview.EditsWithoutAsking = append(l.preview.EditsWithoutAsking, source)
 			}
 		}
 		tolerated := problem != nil
@@ -427,15 +442,25 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			row.Prompt, row.Args, row.Pending = resolved.Prompt, resolved.Args, pending
 		}
 		if problem != nil {
-			// Only a step that certainly will not run may stay unverified. Its
-			// row has no executable, so it cannot be dispatched.
-			if !skipped || !tolerated {
+			// Only a step that certainly will not run may stay unverified, or a
+			// finished one whose profile is gone or serves another agent. The row
+			// has no executable, so it cannot be dispatched.
+			finished := i < prior.from && (errors.Is(problem, errProfileRemoved) || errors.Is(problem, errProfileChanged))
+			if !finished && (!skipped || !tolerated) {
 				return nil, problem
 			}
 			row = StepPreview{ID: s.ID, Policy: policySkippedUnverified}
+			if finished {
+				row.Policy = policyFinishedUnverified
+			}
 			if len(origins) > 0 {
 				row.SourceID, row.Loop, row.Round = origins[i].SourceID, origins[i].Loop, origins[i].Round
 			}
+		} else if s.Type == workflow.Agent {
+			if l.frozen.Agents == nil {
+				l.frozen.Agents = make(map[string]workflow.AgentRecord)
+			}
+			l.frozen.Agents[source] = recordFor(s.Agent, profile)
 		}
 		l.preview.Steps = append(l.preview.Steps, row)
 	}

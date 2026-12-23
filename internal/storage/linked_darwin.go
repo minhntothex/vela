@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"unicode/utf8"
@@ -17,6 +18,14 @@ type RerunRequest struct {
 	ParentID, RunID, StepID string
 	Sequence                int64
 	Feedback                string
+	// Agents replaces the parent's record, because a child runs with the
+	// profiles as they are when it is reviewed. Nil keeps the parent's.
+	Agents map[string]workflow.AgentRecord
+	// ReviewDigest is the review the child was confirmed with. A review of the
+	// parent no longer holds after a change to a profile or a setting. Set it
+	// only when the content the child copies is what was reviewed. Empty
+	// keeps the parent's.
+	ReviewDigest string
 }
 
 func loadSources(ctx context.Context, tx *sql.Tx, id string) (map[string]executor.AttemptKey, error) {
@@ -83,20 +92,34 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 	if c.LastSequence != req.Sequence || c.Uncertain || start > c.NextStep || len(c.Steps) != len(snap.Version.Definition.Steps) {
 		return ErrStale
 	}
+	// Nil copies the parent's stored value as it is.
+	var frozen, digest any
+	if req.ReviewDigest != "" {
+		digest = req.ReviewDigest
+	}
+	if req.Agents != nil {
+		replaced := snap.Frozen
+		replaced.Agents = req.Agents
+		data, err := json.Marshal(replaced)
+		if err != nil {
+			return err
+		}
+		frozen = data
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if err = oneRequest(tx.ExecContext(ctx, `INSERT INTO run_snapshots(run_id,workflow_version_id,frozen_json,from_step,feedback,project_id,review_digest)
- SELECT ?,v.workflow_version_id,v.frozen_json,?,?,v.project_id,v.review_digest FROM run_snapshots v JOIN workflow_runs r USING(run_id)
+ SELECT ?,v.workflow_version_id,COALESCE(?,v.frozen_json),?,?,v.project_id,COALESCE(?,v.review_digest) FROM run_snapshots v JOIN workflow_runs r USING(run_id)
  WHERE r.run_id=? AND r.last_sequence=? AND r.status IN ('completed','failed','cancelled')
  AND NOT EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)`,
-		req.RunID, req.StepID, req.Feedback, req.ParentID, req.Sequence)); err != nil {
+		req.RunID, frozen, req.StepID, req.Feedback, digest, req.ParentID, req.Sequence)); err != nil {
 		return err
 	}
 	var emitted []RunEvent
-	// The child's version and frozen data are copies, so its digest is the same.
+	// The digest covers the version, which the child copies.
 	child := run
 	child.RunID = req.RunID
 	snap.RunID = req.RunID

@@ -167,6 +167,12 @@ func mapSafeError(err, fallback error) error {
 		return errStore
 	case errors.Is(err, errPolicy):
 		return errPolicy
+	case errors.Is(err, errProfileChanged):
+		return safeError{cause: errProfileChanged, message: errProfileChanged.Error()}
+	case errors.Is(err, errProfileRemoved):
+		return safeError{cause: errProfileRemoved, message: errProfileRemoved.Error()}
+	case errors.Is(err, errSlashPrompt):
+		return safeError{cause: errSlashPrompt, message: errSlashPrompt.Error()}
 	case errors.Is(err, errPreview):
 		return errPreview
 	default:
@@ -282,7 +288,8 @@ func (l *launchPlan) reviewedExecutable(stepID string) (string, error) {
 }
 
 func samePlan(a, b *launchPlan) bool {
-	if a.key != b.key || !reflect.DeepEqual(a.preview, b.preview) || len(a.binaries) != len(b.binaries) {
+	if a.key != b.key || !reflect.DeepEqual(a.preview, b.preview) || len(a.binaries) != len(b.binaries) ||
+		!reflect.DeepEqual(a.frozen.Agents, b.frozen.Agents) {
 		return false
 	}
 	for path, info := range a.binaries {
@@ -414,7 +421,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		return lease.Check()
 	}
 	scheduler.ReviewedExecutable = l.reviewedExecutable
-	scheduler.Adapter = func(agent, profile string) executor.Adapter { return l.adapters[adapterKey{agent, profile}] }
+	scheduler.Adapter = func(_, _ string) executor.Adapter { return l.adapters }
 	scheduler.AllowSkip = func(_, stepID string) bool {
 		return canSkipDefinitionStep(l.definition, l.frozen, stepID)
 	}

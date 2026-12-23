@@ -62,3 +62,22 @@ func TestConfirmMessageShowsThatEditsAreNotAsked(t *testing.T) {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Each note follows the steps once, so that a long workflow still fits.
+func TestConfirmMessageListsNotesOnce(t *testing.T) {
+	review := app.Review{Workflow: app.Workflow{Definition: workflow.Definition{Name: "Deliver"}}, Workspace: "/demo"}
+	notes := []string{"Commands have no sandbox.", "Vela asks before every command."}
+	const words = "Claude Code · run-commands."
+	step := app.StepPreview{Policy: words + " " + strings.Join(notes, " "), Executable: "/bin/claude", Capabilities: &app.StepCapabilities{Notes: notes}}
+	var preview app.RunPreview
+	for _, id := range []string{"plan", "build"} {
+		step.ID = id
+		preview.Steps = append(preview.Steps, step)
+	}
+	want := "Deliver\n/demo\nCommands can change files. Agents may send prompts to their provider.\n" +
+		"plan · " + words + ` ["/bin/claude"]` + "\n" +
+		"build · " + words + ` ["/bin/claude"]` + "\n" + strings.Join(notes, "\n")
+	if got := confirmMessage(review, preview, true); got != want {
+		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
+	}
+}

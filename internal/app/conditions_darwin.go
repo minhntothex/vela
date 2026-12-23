@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	advisoryEmptyPrompt     = "The prompt is empty if its conditional producer is skipped, and the step would fail."
-	reasonConditionReader   = "Another step's condition reads this step's output, so it cannot be skipped."
-	reasonExemptRetry       = "Steps protected by an approval cannot be retried, even when a condition skipped that approval. Start a linked rerun."
-	policySkippedUnverified = "Skipped by its condition · not checked"
+	advisoryEmptyPrompt      = "The prompt is empty if its conditional producer is skipped, and the step would fail."
+	reasonConditionReader    = "Another step's condition reads this step's output, so it cannot be skipped."
+	reasonExemptRetry        = "Steps protected by an approval cannot be retried, even when a condition skipped that approval. Start a linked rerun."
+	policySkippedUnverified  = "Skipped by its condition · not checked"
+	policyFinishedUnverified = "Already finished · not checked"
 )
 
 // ConditionTest names a condition without the value it compares against.
@@ -48,6 +49,9 @@ type earlier struct {
 	frozen     *workflow.Frozen
 	definition *workflow.Definition
 	steps      []storage.StepRun
+	// records holds a continued run's steps to the level, switches, model and
+	// effort it was reviewed with. A new run has none.
+	records map[string]workflow.AgentRecord
 }
 
 // continuation returns what the action keeps of its source run. The step named
@@ -67,6 +71,7 @@ func continuation(snap storage.RunSnapshot, c storage.Checkpoint, action Confirm
 			}
 		}
 	default:
+		prior.records = snap.Frozen.Agents
 		// The gate being approved was already decided.
 		if c.Status == storage.AwaitingApproval {
 			prior.from++

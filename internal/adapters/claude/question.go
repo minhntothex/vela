@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/redact"
 )
 
 // maxQuestion bounds the whole question. Vela denies a call it cannot show.
@@ -18,7 +19,7 @@ const maxQuestion = 4 << 10
 
 // question answers a Bash or MCP request. The user sees everything that runs,
 // and the reply carries nothing else. Edit without asking does not apply.
-func question(ctx context.Context, a executor.Attempt, f frame, ask AskPermission, servers []string, denied func(why string)) []byte {
+func question(ctx context.Context, a executor.Attempt, f frame, ask AskPermission, secrets, servers []string, denied func(why string)) []byte {
 	var text, why string
 	var input any
 	if f.Request.Tool == "Bash" {
@@ -28,6 +29,9 @@ func question(ctx context.Context, a executor.Attempt, f frame, ask AskPermissio
 	}
 	if why == "" && len(text) > maxQuestion {
 		why = "too long to show"
+	}
+	if why == "" && redact.Text(text, secrets...) != text {
+		why = "it holds a secret"
 	}
 	if why != "" {
 		denied(why)

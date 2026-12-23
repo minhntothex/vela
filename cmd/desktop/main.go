@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -106,6 +107,19 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 			}
 			groups = append(groups, g)
 		}
+		// Each note is listed once after the steps, so that a long workflow
+		// still fits the dialog.
+		var notes []string
+		for _, step := range preview.Steps {
+			if step.Capabilities == nil {
+				continue
+			}
+			for _, note := range step.Capabilities.Notes {
+				if !slices.Contains(notes, note) {
+					notes = append(notes, note)
+				}
+			}
+		}
 		for _, g := range groups {
 			step := g.step
 			label := step.ID
@@ -118,12 +132,17 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 				continue
 			}
 			argv, _ := json.Marshal(append([]string{step.Executable}, step.Args...))
+			policy := step.Policy
+			if c := step.Capabilities; c != nil && len(c.Notes) > 0 {
+				policy = strings.TrimSuffix(policy, " "+strings.Join(c.Notes, " "))
+			}
 			profile := ""
 			if step.Loop != "" && len(profiles[step.Loop+":"+step.SourceID]) > 1 {
 				profile = " · profile " + step.Profile
 			}
-			lines = append(lines, label+" · "+step.Policy+profile+" "+string(argv))
+			lines = append(lines, label+" · "+policy+profile+" "+string(argv))
 		}
+		lines = append(lines, notes...)
 	} else {
 		for _, path := range review.Project.ContextFiles {
 			lines = append(lines, "Context · "+path)
