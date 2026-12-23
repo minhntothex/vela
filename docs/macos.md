@@ -19,8 +19,22 @@ silicon and OS releases other than macOS 14.8.1 remain unverified.
    [Apple’s opening guidance](https://support.apple.com/en-us/102445).
 4. Check for Workflows, the Mochi sidebar icon, the desktop connection status
    and the version in the bottom bar. In Agents, select trusted local CLI
-   executables if Finder did not inherit your shell's search path. Install and
-   authenticate the CLIs separately.
+   executables if Vela does not find them. Install and authenticate the CLIs
+   separately.
+
+## What Vela runs at start
+
+Finder and the Dock give an app only the system `PATH`, which does not reach
+tools such as `node`, `pnpm` or a CLI installed with them. When every `PATH`
+entry is `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` or `/usr/local/bin`, or `PATH`
+is empty, Vela runs your shell (`$SHELL`, or `/bin/zsh`) once as an interactive
+login shell. Your shell startup files run. Vela takes `PATH` and nothing else.
+
+The window opens at once. Looking up and starting programs waits for the shell,
+for at most 10 seconds plus process cleanup. If the shell fails or takes longer,
+Vela keeps its `PATH` and logs one line. A start from a terminal whose `PATH`
+has any other folder runs no shell. After you install a tool into a new folder,
+quit Vela and open it again.
 
 ## Permissions and removal
 

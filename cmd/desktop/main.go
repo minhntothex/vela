@@ -16,6 +16,7 @@ import (
 	"github.com/minhntothex/vela/internal/app"
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/desktop"
+	"github.com/minhntothex/vela/internal/process"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
@@ -201,6 +202,9 @@ func limitPause(ctx context.Context, db interface {
 }
 
 func main() {
+	// Before anything looks up or starts a program.
+	stopShellPath := process.LoadShellPath()
+	defer stopShellPath()
 	base, err := os.UserConfigDir()
 	if err != nil {
 		log.Fatal("cannot locate application data")
@@ -314,6 +318,7 @@ func main() {
 		}
 	}()
 	host.OnShutdown(func() {
+		stopShellPath() // Release anything still waiting for PATH.
 		stopRecovery()
 		app.ShutdownRuns(runs)
 		app.ShutdownExecutions(executions)
