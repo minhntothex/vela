@@ -72,7 +72,7 @@ func TestModelChoiceForOneOfTwoSteps(t *testing.T) {
 	check(t, err)
 	first, second := p.Steps[0], p.Steps[1]
 	if !first.Capabilities.ChangedForRun || first.Capabilities.Model != "m2" || first.Capabilities.Effort != "high" ||
-		!strings.HasSuffix(first.Policy, " · Model: m2 · Effort: high"+chosenWords) {
+		!strings.HasSuffix(first.Policy, " · Model: m2 · Effort: high"+chosenWords+". "+noteDenied) {
 		t.Fatalf("first: %q %+v", first.Policy, first.Capabilities)
 	}
 	if second.Capabilities.ChangedForRun || second.Capabilities.Model != "m1" || second.Policy != plain.Steps[1].Policy {
@@ -225,7 +225,7 @@ func TestEmptyModelChoiceIsKept(t *testing.T) {
 		if got := c.records(child.ID); !got["first"].Chosen || got["first"].Model != "" || got["second"].Chosen {
 			t.Fatalf("%s records %+v", name, got)
 		}
-		if len(shown) != 2 || !shown[0].Capabilities.ChangedForRun || !strings.HasSuffix(shown[0].Policy, chosenWords) {
+		if len(shown) != 2 || !shown[0].Capabilities.ChangedForRun || !strings.HasSuffix(shown[0].Policy, chosenWords+". "+noteDenied) {
 			t.Fatalf("%s showed %+v", name, shown)
 		}
 		from = child.ID

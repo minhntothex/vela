@@ -583,7 +583,7 @@ loops:
 			return ""
 		}
 		if argv[0] != row.Executable || row.Profile != "Writer" || flag("--model") != "sample-model" || flag("--effort") != "low" || flag("--permission-mode") != "manual" ||
-			!strings.Contains(row.Policy, "workspace-write") || !strings.HasSuffix(row.Policy, "Model: sample-model · Effort: low") {
+			!strings.Contains(row.Policy, "workspace-write") || !strings.HasSuffix(row.Policy, "Model: sample-model · Effort: low. "+noteDenied) {
 			t.Errorf("%s: ran %q, row %+v", row.ID, argv, row)
 		}
 	}

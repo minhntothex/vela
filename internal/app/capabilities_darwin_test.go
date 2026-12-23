@@ -87,15 +87,16 @@ func TestCapabilityPreview(t *testing.T) {
 		{storage.Profile{Permission: "read-files", ProjectInstructions: true},
 			"Claude Code · read-files · reads and searches workspace files without asking · project instructions" + defaults, nil, false, false},
 		{storage.Profile{Permission: "read-only", MCPServers: true},
-			"Claude Code · read-only · built-in tools disabled · MCP servers" + defaults + ". " + noteClaudeMCP + " " + noteMCPFile + " " + noteSlash + " " + noteMCPWrites,
-			[]string{noteClaudeMCP, noteMCPFile, noteSlash, noteMCPWrites}, true, false},
-		{storage.Profile{Permission: "workspace-write"}, "Claude Code · workspace-write · read and edit tools, asks before writing" + defaults, nil, true, false},
+			"Claude Code · read-only · built-in tools disabled · MCP servers" + defaults + ". " + noteClaudeMCP + " " + noteMCPFile + " " + noteSlash + " " + noteMCPWrites + " " + noteDenied,
+			[]string{noteClaudeMCP, noteMCPFile, noteSlash, noteMCPWrites, noteDenied}, true, false},
+		{storage.Profile{Permission: "workspace-write"}, "Claude Code · workspace-write · read and edit tools, asks before writing" + defaults + ". " + noteDenied,
+			[]string{noteDenied}, true, false},
 		{storage.Profile{Permission: "run-commands"},
-			"Claude Code · run-commands · read, edit and command tools, asks before writing" + defaults + ". " + noteNoSandbox + " " + noteAskCommands,
-			[]string{noteNoSandbox, noteAskCommands}, true, false},
+			"Claude Code · run-commands · read, edit and command tools, asks before writing" + defaults + ". " + noteNoSandbox + " " + noteAskCommands + " " + noteDenied,
+			[]string{noteNoSandbox, noteAskCommands, noteDenied}, true, false},
 		{storage.Profile{Permission: "run-commands", EditWithoutAsking: true},
-			"Claude Code · run-commands · read, edit and command tools" + defaults + ". " + editsUnasked + " " + noteNoSandbox + " " + noteAskCommands,
-			[]string{noteNoSandbox, noteAskCommands}, true, true},
+			"Claude Code · run-commands · read, edit and command tools" + defaults + ". " + editsUnasked + " " + noteNoSandbox + " " + noteAskCommands + " " + noteDenied,
+			[]string{noteNoSandbox, noteAskCommands, noteDenied}, true, true},
 	} {
 		l, row, err := configure("claude", tc.profile)
 		check(t, err)

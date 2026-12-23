@@ -32,6 +32,7 @@ const (
 	notePersonal    = "Codex always applies your personal instructions in ~/.codex/AGENTS.md."
 	noteCodexMCP    = "Codex MCP calls do not ask and run outside the sandbox."
 	noteMCPWrites   = "MCP servers can change files, so a step that uses them counts as writing."
+	noteDenied      = "One denied request fails the step."
 )
 
 // StepCapabilities is what an agent step may do and load, so the interface does
@@ -95,6 +96,9 @@ func capabilitiesOf(agent string, p storage.Profile) *StepCapabilities {
 		}
 		if r.MCPServers {
 			c.Notes = append(c.Notes, noteClaudeMCP, noteMCPFile, noteSlash, noteMCPWrites)
+		}
+		if level := claude.Level(r.Level); level == claude.WorkspaceWrite || level == claude.RunCommands || r.MCPServers {
+			c.Notes = append(c.Notes, noteDenied)
 		}
 	case "codex":
 		c.Notes = append(c.Notes, notePersonal)

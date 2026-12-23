@@ -132,8 +132,8 @@ echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"re
 	check(t, err)
 
 	const model = " · Model: CLI default · Effort: CLI default"
-	const off = "Claude Code · workspace-write · read and edit tools, asks before writing" + model
-	const on = "Claude Code · workspace-write · read and edit tools" + model + ". " + unaskedSentence
+	const off = "Claude Code · workspace-write · read and edit tools, asks before writing" + model + ". " + noteDenied
+	const on = "Claude Code · workspace-write · read and edit tools" + model + ". " + unaskedSentence + " " + noteDenied
 	review := func() {
 		t.Helper()
 		v, err := r.m.ReviewWorkflow(ctx, req.ProjectID, req.WorkflowID)
