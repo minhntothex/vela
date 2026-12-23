@@ -294,6 +294,22 @@ export interface RunResult {
 }
 
 /**
+ * StepCapabilities is what an agent step may do and load, so the interface does
+ * not have to read it out of the policy text.
+ */
+export interface StepCapabilities {
+    "agent": string;
+    "level": string;
+    "projectInstructions"?: boolean;
+    "mcpServers"?: boolean;
+    "skills"?: boolean;
+    "editWithoutAsking"?: boolean;
+    "model"?: string;
+    "effort"?: string;
+    "notes"?: string[] | null;
+}
+
+/**
  * StepCondition is "run", "may_skip" or "skip" for one step or approval gate.
  * A step that is not listed runs.
  */
@@ -324,6 +340,11 @@ export interface StepPreview {
     "args": string[] | null;
     "pending": string[] | null;
     "advisory"?: string;
+
+    /**
+     * Capabilities is set for a checked agent step.
+     */
+    "capabilities"?: StepCapabilities | null;
 }
 
 export interface Workflow {

@@ -276,7 +276,7 @@ func TestCancelledAnswerAllowsNothing(t *testing.T) {
 	reply := question(ctx, attempt, f, func(context.Context, executor.AttemptKey, string, string) bool {
 		cancel()
 		return true
-	}, nil, nil)
+	}, nil, nil, nil)
 	if allowedInput(t, string(reply)) != "" {
 		t.Fatal(string(reply))
 	}
@@ -627,5 +627,29 @@ func TestRefusalStopsProcess(t *testing.T) {
 	})
 	if err != nil || result.Reason != unexpectedStart || time.Since(started) > 10*time.Second {
 		t.Fatal(result, err, time.Since(started))
+	}
+}
+
+// The app removes secrets from a question, which would then no longer show
+// what runs. The call is denied without asking.
+func TestQuestionWithASecretIsDenied(t *testing.T) {
+	const secret = "opaque-private-marker"
+	config := `{"mcpServers":{"probe":{"command":"/bin/false"}}}`
+	root := workspace(t, map[string]string{".mcp.json": config})
+	got := runSession(t, Adapter{Level: RunCommands, MCP: true, Secrets: []string{secret}}, root, true, []string{"probe"},
+		bash("echo "+secret, ""),
+		toolRequest("mcp__probe__ping", "probe", `{"value":"`+secret+`"}`),
+		bash("echo public", ""))
+	if len(got.questions) != 1 || got.questions[0] != "Run command:\necho public" || len(got.replies) != 3 {
+		t.Fatalf("questions %q, replies %q", got.questions, got.replies)
+	}
+	for _, reply := range got.replies[:2] {
+		if !strings.Contains(reply, `"behavior":"deny"`) || strings.Contains(reply, secret) {
+			t.Fatal(reply)
+		}
+	}
+	want := "Denied without asking: it holds a secret"
+	if count := strings.Count(strings.Join(got.notes, "\n"), want); count != 2 || strings.Contains(strings.Join(got.notes, "\n"), secret) {
+		t.Fatalf("notes %q", got.notes)
 	}
 }

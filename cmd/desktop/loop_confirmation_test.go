@@ -107,7 +107,16 @@ func TestLoopExampleConfirmation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !strings.Contains(message, row.Policy+" "+string(argv)) || !strings.Contains(row.Executable, long) {
+				// Notes leave their step lines and are listed once.
+				policy := row.Policy
+				if c := row.Capabilities; c != nil && len(c.Notes) > 0 {
+					note := strings.Join(c.Notes, " ")
+					policy = strings.TrimSuffix(policy, " "+note)
+					if strings.Count(message, note) != 1 {
+						t.Fatalf("the notes of %s are not listed once:\n%s", row.ID, message)
+					}
+				}
+				if !strings.Contains(message, policy+" "+string(argv)) || !strings.Contains(row.Executable, long) {
 					t.Fatalf("%s is not visible:\n%s", row.ID, message)
 				}
 			}

@@ -27,8 +27,12 @@ type Profile struct {
 	Permission string `json:"permission"`
 	// EditWithoutAsking lets Claude change files without a question. An absent
 	// field is off.
-	EditWithoutAsking bool     `json:"editWithoutAsking,omitempty"`
-	EnvironmentRefs   []string `json:"environmentRefs"`
+	EditWithoutAsking bool `json:"editWithoutAsking,omitempty"`
+	// The switches. Each is off when its field is absent.
+	ProjectInstructions bool     `json:"projectInstructions,omitempty"`
+	MCPServers          bool     `json:"mcpServers,omitempty"`
+	Skills              bool     `json:"skills,omitempty"`
+	EnvironmentRefs     []string `json:"environmentRefs"`
 }
 
 type Preferences struct {

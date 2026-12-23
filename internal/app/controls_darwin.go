@@ -668,6 +668,17 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			frozen.Context = map[string]workflow.ContextReference{}
 		}
 		applyForecast(&out, def, forecast(def, frozen, prior), prior.from)
+		// Say the refusal here, not after the user has chosen the action.
+		switch action {
+		case "resume", "retry", "continue_limit":
+			refusal, err := r.recordRefusal(ctx, def, frozen, prior)
+			if err != nil {
+				return ControlPreview{}, err
+			}
+			if refusal != nil {
+				return ControlPreview{Action: action, Sequence: c.LastSequence, Reason: refusal.Error()}, nil
+			}
+		}
 	}
 	return out, nil
 }
@@ -992,9 +1003,7 @@ func (r *Runs) runReviewed(
 		return lease.Check()
 	}
 	scheduler.ReviewedExecutable = checked.reviewedExecutable
-	scheduler.Adapter = func(agent, profile string) executor.Adapter {
-		return checked.adapters[adapterKey{agent, profile}]
-	}
+	scheduler.Adapter = func(_, _ string) executor.Adapter { return checked.adapters }
 
 	if beforeDispatch != nil {
 		if err := beforeDispatch(ctx, checked); err != nil {
@@ -1177,7 +1186,15 @@ func (r *Runs) RerunFromStep(ctx context.Context, req LinkedRerunRequest) (RunRe
 		return RunResult{}, errControlStale
 	}
 	confirmStepID := snap.Version.Definition.Steps[start].ID
-	return r.runReviewed(ctx, ConfirmAction{Kind: "rerun", StepID: confirmStepID}, parentID, newID, parentID, nil, func(runCtx context.Context, s *engine.Scheduler, _ *launchPlan) (engine.Execution, error) {
+	return r.runReviewed(ctx, ConfirmAction{Kind: "rerun", StepID: confirmStepID}, parentID, newID, parentID, nil, func(runCtx context.Context, s *engine.Scheduler, checked *launchPlan) (engine.Execution, error) {
+		// The child runs with the profiles as they are now, so it records them.
+		// A change to a profile or a setting ended the parent's review. The child
+		// takes the new one only when its copied content is what was shown;
+		// otherwise the store refuses it.
+		rerunReq.Agents = checked.frozen.Agents
+		if sameContent(snap.Frozen, checked.frozen) {
+			rerunReq.ReviewDigest = checked.key.Digest
+		}
 		return s.Rerun(runCtx, rerunReq)
 	})
 }

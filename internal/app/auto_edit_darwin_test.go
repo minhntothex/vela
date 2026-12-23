@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/minhntothex/vela/internal/events"
-	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 )
@@ -264,12 +263,12 @@ echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"re
 func TestCodexIgnoresEditWithoutAsking(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "codex")
 	check(t, os.WriteFile(bin, []byte("#!/bin/sh\n"), 0700))
-	l := &launchPlan{adapters: map[adapterKey]executor.Adapter{}, binaries: map[string]os.FileInfo{}}
-	row, err := l.configure(workflow.Step{ID: "a", Type: workflow.Agent, Agent: "codex", Profile: "Writer"}, []storage.Profile{
-		{Name: "Writer", Agent: "codex", Executable: bin, Permission: "workspace-write", EditWithoutAsking: true},
+	l := &launchPlan{adapters: stepAdapters{}, binaries: map[string]os.FileInfo{}}
+	row, err := l.configure(workflow.Step{ID: "a", Type: workflow.Agent, Agent: "codex", Profile: "Writer"}, storage.Profile{
+		Name: "Writer", Agent: "codex", Executable: bin, Permission: "workspace-write", EditWithoutAsking: true,
 	})
 	check(t, err)
-	if want := "Codex · workspace-write · Model: CLI default · Effort: CLI default"; row.Policy != want {
+	if want := "Codex · workspace-write · Model: CLI default · Effort: CLI default. " + notePersonal; row.Policy != want {
 		t.Fatalf("policy = %q", row.Policy)
 	}
 }

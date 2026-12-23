@@ -106,6 +106,13 @@ export interface Profile {
      * field is off.
      */
     "editWithoutAsking"?: boolean;
+
+    /**
+     * The switches. Each is off when its field is absent.
+     */
+    "projectInstructions"?: boolean;
+    "mcpServers"?: boolean;
+    "skills"?: boolean;
     "environmentRefs": string[] | null;
 }
 

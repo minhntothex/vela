@@ -12,6 +12,20 @@ type ContextReference struct {
 // Credentials are resolved separately and must never be passed here.
 type NonsecretInputs map[string]string
 
+// AgentRecord is the profile in effect for one agent step when its run was
+// reviewed. Resume, retry, approve and continue hold the step to it.
+type AgentRecord struct {
+	Agent string
+	// Profile is the ID of the profile, or empty for the CLI default.
+	Profile             string `json:",omitempty"`
+	Level               string
+	ProjectInstructions bool   `json:",omitempty"`
+	MCPServers          bool   `json:",omitempty"`
+	Skills              bool   `json:",omitempty"`
+	Model               string `json:",omitempty"`
+	Effort              string `json:",omitempty"`
+}
+
 // Frozen holds the captured workspace, input values and prompt bytes. Prompts
 // are keyed by the ID of the enabled agent step in the reviewed definition, so
 // every round of a loop shares one, and have not had substitutions applied.
@@ -25,6 +39,9 @@ type Frozen struct {
 	Managed        bool                        `json:",omitempty"`
 	Context        map[string]ContextReference `json:",omitempty"`
 	DefaultTimeout time.Duration               `json:",omitempty"`
+	// Agents records what each agent step was reviewed to run with, keyed as
+	// Prompts is. A run from before v1.4.0 has none.
+	Agents map[string]AgentRecord `json:",omitempty"`
 	// Expansion is set only for a workflow with loops.
 	Expansion *Expansion `json:",omitempty"`
 }

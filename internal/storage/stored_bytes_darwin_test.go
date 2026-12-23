@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/minhntothex/vela/internal/executor"
@@ -64,4 +65,32 @@ func TestWorkflowWithoutLoopsKeepsStoredBytes(t *testing.T) {
 	requireOK(t, err)
 	requireOK(t, s.LinkRun(ctx, RerunRequest{ParentID: "run", RunID: "child", StepID: "ask", Sequence: c.LastSequence}))
 	same("linked decision digest", decisionDigestOf("child"), "9f81d7f06e4f63f7734888f26b81a66c3617826f90fe3c3b0eec8cdcddd0ede7")
+
+	frozenOf := func(runID string) string {
+		t.Helper()
+		var data []byte
+		requireOK(t, s.db.QueryRow(`SELECT frozen_json FROM run_snapshots WHERE run_id=?`, runID).Scan(&data))
+		return string(data)
+	}
+	same("linked frozen data", frozenOf("child"), string(stored))
+	// A rerun with a record writes it into the child and leaves the parent.
+	records := map[string]workflow.AgentRecord{"ask": {Agent: "claude", Level: "read-only"}}
+	requireOK(t, s.LinkRun(ctx, RerunRequest{ParentID: "run", RunID: "recorded", StepID: "ask", Sequence: c.LastSequence, Agents: records}))
+	same("parent of a recorded child", frozenOf("run"), string(stored))
+	same("recorded child", frozenOf("recorded"), strings.TrimSuffix(string(stored), "}")+`,"Agents":{"ask":{"Agent":"claude","Level":"read-only"}}}`)
+
+	// A profile from before the switches loads with them off and keeps its bytes.
+	const old = `{"id":"p","name":"Writer","agent":"codex","executable":"","model":"","effort":"","permission":"workspace-write","environmentRefs":null}`
+	_, err = s.db.Exec(`INSERT INTO agent_profiles(id,name,config) VALUES('p','Writer',?)`, old)
+	requireOK(t, err)
+	profiles, err := s.Profiles(ctx)
+	requireOK(t, err)
+	if len(profiles) != 1 || profiles[0].ProjectInstructions || profiles[0].MCPServers || profiles[0].Skills {
+		t.Fatalf("switches are not off: %+v", profiles)
+	}
+	_, err = s.PutProfile(ctx, profiles[0])
+	requireOK(t, err)
+	var saved string
+	requireOK(t, s.db.QueryRow(`SELECT config FROM agent_profiles WHERE id='p'`).Scan(&saved))
+	same("profile", saved, old)
 }

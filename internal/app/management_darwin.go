@@ -199,6 +199,9 @@ func (m *Management) ActiveProject(ctx context.Context) (string, error) {
 }
 
 func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storage.Profile, error) {
+	if p.Permission == "" {
+		p.Permission = "read-only"
+	}
 	switch {
 	case len(p.EnvironmentRefs) > 0:
 		return storage.Profile{}, errProfileEnvironment
@@ -208,18 +211,17 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 		return storage.Profile{}, errInvalid
 	case !slices.Contains([]string{"codex", "claude"}, p.Agent):
 		return storage.Profile{}, errors.New("Choose Claude Code or Codex.")
-	case !slices.Contains([]string{"", "read-only", "workspace-write"}, p.Permission):
-		return storage.Profile{}, errPermission
-	case p.EditWithoutAsking && (p.Agent != "claude" || p.Permission != "workspace-write"):
-		return storage.Profile{}, errAutoEdit
 	case p.Executable != "" && (!filepath.IsAbs(p.Executable) || strings.ContainsAny(p.Executable, "\r\n")):
 		return storage.Profile{}, errors.New("Enter an absolute executable path or leave it blank to search PATH.")
 	}
-	if err := adapters.ValidateOptions(p.Agent, p.Model, p.Effort); err != nil {
+	if err := checkCapabilities(p.Agent, p); err != nil {
 		return storage.Profile{}, err
 	}
-	if p.Permission == "" {
-		p.Permission = "read-only"
+	if p.EditWithoutAsking && !editsUnaskedBy(p.Agent, p) {
+		return storage.Profile{}, errAutoEdit
+	}
+	if err := adapters.ValidateOptions(p.Agent, p.Model, p.Effort); err != nil {
+		return storage.Profile{}, err
 	}
 	v, err := m.db.PutProfile(ctx, p)
 	if errors.Is(err, storage.ErrStale) {

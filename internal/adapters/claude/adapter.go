@@ -43,6 +43,9 @@ type AskPermission func(context.Context, executor.AttemptKey, string, string) bo
 
 type Adapter struct {
 	Ask AskPermission
+	// Secrets are values the app removes from a question. Such a question no
+	// longer shows what would run, so its call is denied.
+	Secrets []string
 	// AutoEdit lets edits run without Ask. Nil asks for every edit.
 	AutoEdit *AutoEdit
 	Level    Level
@@ -216,7 +219,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 			tool := f.Request.Tool
 			switch builtIn := slices.Contains(tools, tool); {
 			case tool == "Bash" && builtIn, strings.HasPrefix(tool, "mcp__") && len(servers) > 0:
-				return question(ctx, attempt, f, a.Ask, servers, func(why string) { note("Denied without asking: " + why) })
+				return question(ctx, attempt, f, a.Ask, a.Secrets, servers, func(why string) { note("Denied without asking: " + why) })
 			case builtIn:
 				return permissionReply(ctx, attempt, f, a.Ask,
 					func(rel string) bool { return a.AutoEdit.mustAsk(attempt.Workspace, rel) },
