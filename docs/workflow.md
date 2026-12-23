@@ -148,30 +148,79 @@ When the last round ends without a stop verdict, the run pauses and, with notifi
 
 The limit cannot be resumed, skipped, retried or rerun. If you edit files by hand while the run waits, Vela refuses to continue it or to make a linked rerun of it. If the sample continues after `CHANGES`, its conditional polish and final test are skipped.
 
-### Editing without asking
-
-For Claude workspace-write profiles, **Edit without asking** is off by default. When enabled, ordinary workspace edits and writes can proceed without a question. Paths with a dot-prefixed part, `AGENTS.md`, `CLAUDE.md`, `AGENTS.override.md`, `CLAUDE.local.md`, workflow prompt files and project context files still ask. Writes outside the workspace or into `.git` are refused, including through links.
-
-Codex workspace-write already permits edits without asking. **Later command steps run the edited code with your account's access and no sandbox.** Review the workflow and its commands before starting.
-
 ### Running the loop sample
 
 Use a disposable Go module with tests, a Git repository with a commit and an index, and both agents. Copy [the review prompt](examples/prompts/review.md) to `prompts/review.md` in the project. A `prompt_file` path is relative to the workspace. Supply a ticket when starting.
 
-Choose a Codex **Workspace write** profile for `implement` and `polish`. Keep `plan` and `review` read-only. The read-only reviewer sees only the text in its prompt, so the sample supplies the plan, test results, diff and previous review.
+Choose a Codex **Workspace write** profile for `implement` and `polish`. Keep `plan` and `review` at **Read-only**. `review` runs Claude Code, which has no built-in tools at that level and sees only the text in its prompt, so the sample supplies the plan, test results, diff and previous review.
 
 The sample allows up to five rounds with two agent turns per round, plus the plan and polish turns: at most 12 agent turns. The loop timeouts total at most 280 minutes, and polish and its test add at most 30 minutes. The plan uses the default timeout, which can be unset, so there is no fixed total unless you set one. These figures exclude pauses and manual retries.
 
 The changes command copies the Git index and uses the copy to include new, non-ignored files in the diff without changing your index. It fails outside a Git repository, in a repository with no index yet, or before the first commit. Make a commit and ensure an index exists before running it. Ignored files are not included.
 
+## Permission levels and switches
+
+In **Agents**, each profile has a permission level and a few switches. The run preview shows them for each agent step, and the confirmation before a start lists them again. A new profile is **Read-only** with **Project instructions**, **MCP servers** and **Skills** off, and so is a step without a profile. These settings are for agent steps only. Command steps always run with your account's access.
+
+### Levels
+
+| Level | Claude Code | Codex |
+|---|---|---|
+| **Read-only** | No built-in tools. Claude cannot open, change or run anything on its own. | Reads files and runs commands that change nothing, inside its read-only sandbox. |
+| **Read files** | Reads and searches files in the workspace without asking. | Not offered. |
+| **Workspace write** | Also edits and writes files in the workspace, and asks before each one. | Also edits files in the workspace, inside its sandbox, without network access and without asking. |
+| **Run commands** | Also runs commands. **They have no sandbox and use your account's access.** Vela asks before every command. | Not offered. Codex already runs commands inside its sandbox. |
+
+### Switches
+
+All are off until you turn them on, at any level.
+
+| Switch | Claude Code | Codex |
+|---|---|---|
+| **Project instructions** | Claude is given `CLAUDE.md` from the workspace, or `AGENTS.md` if there is none. | Codex loads the project's `AGENTS.md` files. |
+| **MCP servers** | The servers in the project's `.mcp.json`. Vela asks before every call. | The servers, plugins and apps of your Codex configuration. **Calls do not ask and run outside the sandbox.** |
+| **Skills** | Not offered. | Your own skills and the project's skills. |
+
+- Your personal `~/.codex/AGENTS.md` always applies to Codex, with **Project instructions** on or off.
+- For Claude Code, the instruction file and `.mcp.json` must each be a regular file inside the workspace of at most 64 KiB, and the instruction file must be UTF-8 text. Files that the instructions import are not included.
+- Claude Code's servers start from `.mcp.json` as the file is when the step starts, even if an earlier step changed it.
+- With **MCP servers** on, Vela refuses a Claude prompt that starts with `/`, because it would run a server's command without asking. This includes a prompt that starts with a path, such as `/tmp/report.md`, and one with blank lines or spaces before the `/`. Put a word first.
+- Codex does not load the servers of a project's `.codex/config.toml` unless Codex trusts that project.
+
+### What Claude Code asks you
+
+Codex never asks: Vela declines every Codex approval request. Claude Code's requests appear in the run monitor, with **Allow tool** and **Deny tool**.
+
+- **Writes and edits.** Check the relative target. Write may create a missing file and its missing folders. Write and Edit refuse a file with more than one hard link.
+- **Commands and MCP calls.** The monitor shows the whole command or call, with line breaks as they are. It says how many lines there are and when some are out of view. Read to the end before you answer. Control characters and text direction marks appear as `⟨U+XXXX⟩`.
+
+A write outside the workspace, into Git metadata or through a symbolic link is refused without asking, and so is a read outside the workspace. Vela also refuses a command or call that is longer than 4 KiB, holds a secret that Vela knows or cannot be read. These limits apply to Claude's requests. They do not restrict what an allowed command does.
+
+**A denial fails that attempt**, whether you chose **Deny tool** or it was refused without asking. That includes a read outside the workspace.
+
+### Editing without asking
+
+For Claude Code at **Workspace write** or **Run commands**, **Edit without asking** is off by default. When it is on, ordinary edits and writes in the workspace go ahead without a question. Paths with a dot-prefixed part, `AGENTS.md`, `CLAUDE.md`, `AGENTS.override.md`, `CLAUDE.local.md`, workflow prompt files and project context files still ask. Writes outside the workspace or into `.git` are refused, including through links. Commands and MCP calls still ask.
+
+Codex at **Workspace write** already edits without asking. **Later command steps run the edited code with your account's access and no sandbox.** Review the workflow and its commands before starting.
+
+### After an upgrade from v1.3.0 or earlier
+
+**Project instructions**, **MCP servers** and **Skills** are off in your existing profiles. A Codex profile that relied on your MCP servers, skills or project `AGENTS.md` needs those switches turned on. **Edit without asking** stays as you had it.
+
+v1.3.0 and earlier could also make Codex record a project as trusted when a Codex step ran with a **Workspace write** profile, whether or not it changed anything. Codex then loads that project's own Codex settings and MCP servers, also outside Vela. Vela does not change your Codex configuration. To find such a project, look in `~/.codex/config.toml` for an entry like this:
+
+```toml
+[projects."/path/to/your/project"]
+trust_level = "trusted"
+```
+
+The path is the top folder of the project's Git repository. For a Git worktree it is the main checkout, not the worktree's folder. Outside Git it is the project folder. Codex writes the same entry when you trust a project yourself, and the two look alike. Remove the entry if you do not want that project trusted.
+
 ## Running the example
 
-Use a disposable Go module with a test suite, Git, and both agents available. Review commands, project instructions, and CLI permission settings before starting. Keep plan and review on the default read-only policy. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each step's policy in Run preview. Remove environment references from the project and profiles before running.
-
-Read-only disables Claude Code tools and selects the Codex read-only sandbox. With `workspace-write`, Codex can edit inside the sandbox without network access. Vela declines every Codex approval request. Claude Code gets only Read, Edit, Write, Glob and Grep. For Write and Edit, check the relative target in the monitor and choose Allow or Deny. Vela rejects paths outside the workspace, Git metadata and symbolic links without prompting. Write may create a missing file and its missing folders when allowed. Write and Edit refuse a file with more than one hard link. Write runs hold the workspace exclusively. Local commands retain their usual permissions.
+Use a disposable Go module with a test suite, Git, and both agents available. Review commands and project instructions before starting. Keep plan and review on the default read-only level. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each agent step's level and switches in Run preview. Remove environment references from the project and profiles before running.
 
 The sample uses a read-only `git diff --stat` command after approval so a first trial has no remote side effects. The implementation step can still modify local files. A failed test stops the run. A rejected gate prevents the final command. To fix a failure, start a linked rerun from implementation and review fresh evidence.
 
 The default failure policy is stop. `max_attempts` includes the first attempt. Automatic retries require a verified repeatable operation. See [execution rules](technical.md) for manual retries and recovery.
-
-Codex runs with your own Codex configuration. If it lists MCP servers, a Codex step can call them. They are outside the sandbox and Vela cannot confirm where they connect. Remove servers you do not want a workflow to reach from your Codex configuration before running.

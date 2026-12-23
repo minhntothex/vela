@@ -775,6 +775,31 @@
   color: var(--muted);
 }
 
+/* A question needs more room than the other decisions, and scrolls on its own so
+   that Allow and Deny below it stay in reach. */
+.em-decisions:has(.em-question) {
+  max-height: 70%;
+}
+
+.em-tool-list li.em-question-item {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.em-question {
+  max-height: clamp(64px, 100vh - 420px, 240px);
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 700px) {
   .em-header,
   .em-detail,

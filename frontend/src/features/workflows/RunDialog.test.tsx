@@ -188,6 +188,48 @@ test('shows fixed safe backend start refusal reasons while hiding arbitrary erro
   await screen.findByText(previewRefusal)
 })
 
+const agentStep = (id: string, capabilities: object, profile = '') =>
+  ({ id, executable: '/bin/agent', prompt: 'Go', pending: null, policy: 'POLICY-TEXT', profile, capabilities })
+
+test('agent steps show their level, switches and model in words, with each note once', async () => {
+  const sandbox = "Claude's commands have no sandbox and use your account's access."
+  const asks = 'Vela asks before every command Claude runs.'
+  const personal = 'Codex always applies your personal instructions in ~/.codex/AGENTS.md.'
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true })
+  api.PreviewRun.mockResolvedValue({ ...preview, steps: [
+    agentStep('a', { agent: 'claude', level: 'read-only' }, 'Reader'),
+    agentStep('b', { agent: 'claude', level: 'read-files', projectInstructions: true }),
+    agentStep('c', { agent: 'claude', level: 'workspace-write' }),
+    agentStep('d', { agent: 'claude', level: 'run-commands', mcpServers: true, editWithoutAsking: true, model: 'sonnet', effort: 'max', notes: [sandbox, asks] }),
+    agentStep('e', { agent: 'claude', level: 'run-commands', notes: [sandbox, asks] }),
+    agentStep('f', { agent: 'codex', level: 'read-only', notes: [personal] }),
+    agentStep('g', { agent: 'codex', level: 'workspace-write', skills: true, notes: [personal] }),
+    { id: 'h', executable: '/bin/go', args: ['test'], policy: 'Local command · may modify files', capabilities: null },
+  ] })
+  await open()
+  expect(screen.queryByRole('region', { name: 'Run preview steps' })).toBeNull()
+  click('Preview run')
+  await screen.findByRole('heading', { name: 'Run preview' })
+  // The keyboard can reach and scroll the preview, also with no control inside it.
+  expect(screen.getByRole('region', { name: 'Run preview steps' }).tabIndex).toBe(0)
+  const row = (id: string) => [...document.querySelectorAll('.wf-run section')]
+    .find(section => section.querySelector(':scope > strong')?.textContent === id)!.textContent
+  expect(row('a')).toContain('a · Claude Code · Read-only · Profile: ReaderNo built-in toolsModel: CLI default · Effort: CLI default')
+  expect(row('b')).toContain('Read filesReads and searches workspace files without askingAlso loads: Project instructions')
+  expect(row('c')).toContain('Workspace writeRead and edit tools, asks before writing')
+  expect(row('d')).toContain('Run commandsRead, edit and command toolsAlso loads: MCP serversModel: sonnet · Effort: max'
+    + "Edits files without asking. Later command steps run the edited code with your account's access.")
+  expect(row('e')).toContain('Read, edit and command tools, asks before writing')
+  expect(row('f')).toContain('Codex · Read-onlyModel:')
+  expect(row('g')).toContain('Codex · Workspace writeAlso loads: Skills')
+  expect(row('h')).toContain('h · Local command · may modify files')
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.textContent).not.toMatch(/POLICY-TEXT|read-only|read-files|workspace-write|run-commands/)
+  const notes = screen.getByRole('region', { name: 'Agent notes' })
+  expect([...notes.querySelectorAll('li')].map(item => item.textContent)).toEqual([sandbox, asks, personal])
+  expect(dialog.textContent!.split(sandbox)).toHaveLength(2)
+})
+
 test('deactivating Workflows closes an open RunDialog so a hidden modal cannot trap clicks', async () => {
   api.ListWorkflows.mockResolvedValue([{ id: workflow.id, versionId: workflow.versionId, name: workflow.definition.Name }])
   api.GetWorkflow.mockResolvedValue(workflow)
