@@ -21,12 +21,12 @@ func NewProcessTransport(executable string) (*ProcessTransport, error) {
 }
 
 func (t *ProcessTransport) Probe(ctx context.Context) (string, []byte, error) {
-	out, err := process.Probe(ctx, t.path, "--version")
+	out, err := process.Probe(ctx, t.path, nil, "--version")
 	return t.path, out, err
 }
 
 func (t *ProcessTransport) Open(ctx context.Context, workspace string) (Session, error) {
-	pipe, err := process.OpenStdio(ctx, t.path, workspace, maxConfigBytes, "app-server", "--stdio")
+	pipe, err := process.OpenStdio(ctx, t.path, workspace, maxConfigBytes, nil, "app-server", "--stdio")
 	if err != nil {
 		return nil, err
 	}

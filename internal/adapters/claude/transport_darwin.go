@@ -9,6 +9,16 @@ import (
 	"github.com/minhntothex/vela/internal/process"
 )
 
+// unwanted names the variables Claude Code is started without. Each one takes
+// effect in spite of the flags Vela passes.
+var unwanted = []string{
+	"CLAUDE_CODE_PLUGIN_DIRS",  // loads plugins, whose hooks run when MCP servers are on
+	"CLAUDE_ENV_FILE",          // a script run before every command, which the question does not show
+	"CLAUDE_CODE_SHELL_PREFIX", // a program put around every command, which the question does not show
+	"CLAUDE_CODE_EXTRA_BODY",   // fields merged into each request, including `system`
+	"CLAUDE_CODE_EFFORT_LEVEL", // overrides the effort Vela passes and records
+}
+
 // ProcessTransport uses a pinned Claude Code executable for every attempt.
 type ProcessTransport struct {
 	path string
@@ -26,14 +36,14 @@ func NewProcessTransport(executable string) (*ProcessTransport, error) {
 }
 
 func (t *ProcessTransport) Probe(ctx context.Context, args ...string) (string, []byte, error) {
-	out, err := process.Probe(ctx, t.path, args...)
+	out, err := process.Probe(ctx, t.path, unwanted, args...)
 	return t.path, out, err
 }
 
 func (t *ProcessTransport) Run(ctx context.Context, req Request, stdout func([]byte) bool) (code *int, stderr process.StderrSummary, runErr error) {
 	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	pipe, err := process.OpenStdio(startup, t.path, req.Workspace, MaxLineBytes, req.Args...)
+	pipe, err := process.OpenStdio(startup, t.path, req.Workspace, MaxLineBytes, unwanted, req.Args...)
 	if err != nil {
 		return nil, stderr, err
 	}
