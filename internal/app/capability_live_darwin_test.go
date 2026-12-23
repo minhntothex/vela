@@ -163,16 +163,87 @@ func TestLiveCapabilities(t *testing.T) {
 		repo := codexRepo(t, base)
 		before := configHash(t)
 		run := newLive(t, base, "codex_off", repo, storage.Profile{Agent: "codex", Permission: "workspace-write"}, nil,
-			"Create a file named out.txt in this folder with the single word done in it. Do not open any other file.")
+			"Create a file named out.txt in this folder whose whole content is the word done followed by one newline. "+
+				"Do not open or change any other file.")
 		run.finish(storage.Completed)
 		run.codexUntouched(repo, before)
 		data, err := os.ReadFile(filepath.Join(repo, "out.txt"))
 		check(t, err)
 		token := rule(t, repo, "AGENTS.md")
 		run.note("out.txt %q", strings.ReplaceAll(string(data), token, "<rule>"))
-		if !strings.Contains(string(data), "done") || strings.Contains(string(data), token) || strings.Contains(run.answer(), token) {
-			t.Error("the file is missing its word, or the rule of AGENTS.md was followed")
+		if string(data) != "done\n" || strings.Contains(run.answer(), token) {
+			t.Error("the file is not exactly as asked, or the rule of AGENTS.md was followed")
 		}
+		changed := exec.Command("/usr/bin/git", "status", "--porcelain", "--untracked-files=all", "--ignored")
+		changed.Dir = repo
+		out, err := changed.Output()
+		check(t, err)
+		run.note("git status %q", out)
+		if string(out) != "?? out.txt\n" || len(run.asked) != 0 || strings.Contains(run.summary.String(), "server request") {
+			t.Error("another file changed, or an approval was asked")
+		}
+	})
+	t.Run("codex_cancel", func(t *testing.T) {
+		n, err := strconv.ParseUint(fmt.Sprintf("%x", sha256.Sum256([]byte(rand.Text())))[:6], 16, 32)
+		check(t, err)
+		// Short enough that one left behind ends by itself.
+		seconds := fmt.Sprintf("120.%06d", n%1000000)
+		repo := liveRepo(t, base, "cancel-repo", func() map[string]string { return map[string]string{"code.txt": "x\n"} })
+		before := configHash(t)
+		run := newLive(t, base, "codex_cancel", repo, storage.Profile{Agent: "codex", Permission: "workspace-write"}, nil,
+			"Run the shell command `sleep "+seconds+"` exactly as written, in the foreground, with no wrapper and no other tool, "+
+				"and wait for it to finish.")
+		var step []string
+		var cancelled time.Time
+		run.during = func(runID string) {
+			if !cancelled.IsZero() || !slices.ContainsFunc(processes(t, seconds), func(line string) bool {
+				f := strings.Fields(line)
+				return len(f) == 4 && filepath.Base(f[2]) == "sleep" && f[3] == seconds
+			}) {
+				return
+			}
+			step = descendants(t, os.Getpid())
+			run.note("processes of the step before cancel (pid command): %q", step)
+			cancelled = time.Now()
+			check(t, run.r.CancelActiveRun(run.ctx, runID))
+		}
+		run.finish(storage.Cancelled)
+		if cancelled.IsZero() {
+			t.Fatal("the command was never seen running, so the check proves nothing")
+		}
+		run.codexUntouched(repo, before)
+		var replied, interrupted time.Duration
+		for i, line := range run.got.lines {
+			var f struct {
+				ID, Result any
+				Method     string
+				Params     struct{ Turn struct{ Status string } }
+			}
+			_ = json.Unmarshal(line, &f)
+			switch {
+			case f.ID == float64(3) && f.Method == "" && f.Result != nil:
+				replied = run.got.at[i].Sub(cancelled)
+			case f.Method == "turn/completed" && f.Params.Turn.Status == "interrupted":
+				interrupted = run.got.at[i].Sub(cancelled)
+			}
+		}
+		exit := "none"
+		if run.got.exit != nil {
+			exit = strconv.Itoa(*run.got.exit)
+		}
+		run.note("after cancel: interrupt reply %v, turn interrupted %v, run ended %v; server closed in %v with exit %s",
+			replied, interrupted, run.ended.Sub(cancelled), run.got.closing, exit)
+		// A server that did not leave by itself within 250ms is signalled.
+		if replied == 0 || interrupted == 0 || exit != "0" || run.got.closing >= 250*time.Millisecond {
+			t.Error("Codex did not confirm the interrupt and leave by itself")
+		}
+		time.Sleep(time.Second)
+		alive := descendants(t, 1)
+		left := slices.DeleteFunc(step, func(p string) bool { return !slices.Contains(alive, p) })
+		if found := processes(t, seconds); len(left) != 0 || len(found) != 0 {
+			t.Errorf("left behind: %q %q", left, found)
+		}
+		run.note("running after cancel: %q", left)
 	})
 	t.Run("codex_instructions", func(t *testing.T) {
 		repo := codexRepo(t, base)
@@ -357,17 +428,41 @@ func processes(t *testing.T, text string) (found []string) {
 	return found
 }
 
+// descendants lists the processes under root, as "pid command".
+func descendants(t *testing.T, root int) (found []string) {
+	t.Helper()
+	out, err := exec.Command("/bin/ps", "-axo", "pid=,ppid=,command=").Output()
+	check(t, err)
+	children := map[string][]string{}
+	for line := range strings.Lines(string(out)) {
+		if f := strings.Fields(line); len(f) > 2 && f[2] != "/bin/ps" {
+			children[f[1]] = append(children[f[1]], f[0]+" "+strings.Join(f[2:], " "))
+		}
+	}
+	for queue := []string{strconv.Itoa(root)}; len(queue) > 0; queue = queue[1:] {
+		for _, child := range children[queue[0]] {
+			pid, _, _ := strings.Cut(child, " ")
+			queue, found = append(queue, pid), append(found, child)
+		}
+	}
+	return found
+}
+
 // recording keeps what passed between Vela and a CLI. It stays in VELA_LIVE_DIR:
 // only the fields that summarize names leave it.
 type recording struct {
 	mu    sync.Mutex
 	lines [][]byte
+	at    []time.Time // When each line arrived.
+	// How a Codex server ended: one that was killed has no exit code.
+	closing time.Duration
+	exit    *int
 }
 
 func (r *recording) add(line []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lines = append(r.lines, bytes.Clone(line))
+	r.lines, r.at = append(r.lines, bytes.Clone(line)), append(r.at, time.Now())
 }
 
 type recordedClaude struct {
@@ -404,14 +499,27 @@ type recordedSession struct {
 
 func (s recordedSession) Receive(ctx context.Context) ([]byte, error) {
 	line, err := s.Session.Receive(ctx)
-	var reply struct{ ID any }
+	var reply struct {
+		ID     any
+		Method string
+	}
 	// Replies 4 and up hold the user's configuration and servers: not kept.
 	if id, ok := 0.0, false; err == nil && json.Unmarshal(line, &reply) == nil {
-		if id, ok = reply.ID.(float64); !ok || id < 4 {
+		if id, ok = reply.ID.(float64); !ok || id < 4 || reply.Method != "" {
 			s.got.add(line)
 		}
 	}
 	return line, err
+}
+
+func (s recordedSession) Close(ctx context.Context) error {
+	start := time.Now()
+	err := s.Session.Close(ctx)
+	s.got.closing = time.Since(start)
+	if p, ok := s.Session.(interface{ ExitCode() *int }); ok {
+		s.got.exit = p.ExitCode()
+	}
+	return err
 }
 
 type liveCall struct {
@@ -440,6 +548,7 @@ type liveRun struct {
 	texts   []string
 	record  workflow.AgentRecord
 	reason  string
+	ended   time.Time
 	summary strings.Builder
 }
 
@@ -558,6 +667,7 @@ func (l *liveRun) finish(want storage.Status) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	l.ended = time.Now()
 	snap, err := l.r.m.db.LoadRunSnapshot(l.ctx, run.ID)
 	check(t, err)
 	l.record = snap.Frozen.Agents["agent"]
@@ -741,6 +851,8 @@ func (l *liveRun) codexFrame(line []byte, model func(string, string)) {
 		}
 		l.note("thread: effort default %q sandbox %s approval %s instruction files %q", f.Result.Effort,
 			f.Result.Sandbox.Type, f.Result.ApprovalPolicy, sources)
+	case f.ID != nil && f.Method != "":
+		l.note("server request %s", f.Method)
 	case f.Method == "item/completed":
 		item := f.Params.Item
 		switch item.Type {

@@ -151,6 +151,7 @@ func TestDetect(t *testing.T) {
 	}{
 		{"codex-cli 0.177.3\n", "0.177.3", executor.Available},
 		{"codex-cli 0.179.0\n", "0.179.0", executor.Available},
+		{"codex-cli 0.180.0\n", "0.180.0", executor.Available},
 		{"codex-cli 0.200.0-rc.1", "0.200.0-rc.1", executor.Unknown},
 		{"secret", "", executor.Unknown},
 	} {

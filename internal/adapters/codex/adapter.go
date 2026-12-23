@@ -82,7 +82,7 @@ func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
 		return caps, errors.New("unrecognized Codex version")
 	}
 	caps.Executable, caps.Version = path, match[1]
-	if caps.Version == "0.177.3" || caps.Version == "0.179.0" {
+	if caps.Version == "0.177.3" || caps.Version == "0.179.0" || caps.Version == "0.180.0" {
 		caps.Interrupt = executor.Available
 	}
 	// The adapter can decline permissions. It does not offer host approval.
