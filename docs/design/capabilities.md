@@ -42,6 +42,8 @@ All are off by default and independent of the level.
 
 Vela never edits the configuration of either CLI.
 
+Codex starts every thread read-only, and Vela applies the write sandbox to the turn. A thread started with `workspace-write` made Codex record the project as trusted in `~/.codex/config.toml` and then start the project's own MCP servers. v1.3.0 and earlier did that. Projects that they marked stay marked until the user removes the entry. In a project that is not trusted, Codex does not load the servers of the project's `.codex/config.toml`, even with **MCP servers** on.
+
 ## Checked at start
 
 A mismatch ends the attempt as a definite failure with a fixed reason, before the agent can use a tool.

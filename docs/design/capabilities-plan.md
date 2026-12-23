@@ -97,7 +97,7 @@ Files: run dialog, rerun and run again panels, `cmd/desktop` smoke, their tests,
 ### K3.1 Acceptance and live run
 
 1. Offline through the app layer with fake CLIs: each level and switch, the refusals, and the record after reopening.
-2. Live, in a disposable repository, at most 10 turns with the models of [Live agent turns](../testing.md#live-agent-turns), counted in a file before each start, failures included: a Claude reviewer at `read-files` that must open a file; a Claude step at `run-commands` that asks for a harmless command that Claude treats as safe, one allowed and one denied; Claude with a test MCP server and project instructions; Codex with everything off and with project instructions on.
+2. Live, in a disposable repository, at most 10 turns with the models of [Live agent turns](../testing.md#live-agent-turns), counted in a file before each start, failures included: a Claude reviewer at `read-files` that must open a file; a Claude step at `run-commands` that asks for a harmless command that Claude treats as safe, one allowed and one denied; Claude with a test MCP server and project instructions; Codex with everything off and with project instructions on, one of them writing a file, with `~/.codex/config.toml` unchanged afterwards.
 3. Write `docs/evidence/v1.4.0-capabilities.md`. A product bug stops the release.
 
 ## Release
