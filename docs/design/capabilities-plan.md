@@ -87,11 +87,13 @@ Files: `internal/app` request, preview, launch and controls; `internal/storage` 
 
 Cases: one of two steps with one profile; a loop step; a disabled or skipped step; a value equal to the profile's; a removed step on rerun; concurrency of two runs with different values.
 
+Run again and rerun keep the choices of the earlier run and show them in the preview. They cannot be edited there. A new choice is made in the run dialog.
+
 ### K2.2 Model and effort in the run dialog
 
-Files: run dialog, rerun and run again panels, `cmd/desktop` smoke, their tests, guide.
+Files: run dialog, the shown choices of rerun and run again, `cmd/desktop` smoke, their tests, guide.
 
-1. For each agent step, a collapsed control with the profile's model and effort as the start value and the same choices as the profile form. Changing one requires a new preview.
+1. In the run dialog, for each agent step, a collapsed control with the profile's model and effort as the start value and the same choices as the profile form. Changing one requires a new preview.
 2. A WebView smoke with fake CLIs: a profile with a level above read-only and a switch, a changed model, the preview, a question for a command, the result.
 
 ### K3.1 Acceptance and live run

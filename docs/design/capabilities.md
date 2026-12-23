@@ -59,7 +59,7 @@ Claude Code adds new `system` lines between versions; 2.1.357 prints one before 
 
 ## Model and effort for one run
 
-The run dialog can change the model and effort of each agent step. The profile does not change. A step in a loop uses the same choice in every round. Run again and rerun start from the choices of the earlier run, and the preview shows them.
+The run dialog can change the model and effort of each agent step. The profile does not change. A step in a loop uses the same choice in every round. Run again and rerun keep the choices of the earlier run, and the preview shows them. A step without a choice uses the profile as it is now.
 
 ## Recorded with the run
 
