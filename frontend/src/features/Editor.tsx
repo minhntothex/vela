@@ -109,14 +109,14 @@ export function Editor({ hidden, active, definition, issues, warnings, update }:
   }
 
   const first = issues.findIndex(row => row.length > 0)
-  // Up to 700 px the step list becomes one row above the form. 701 matches the old divider rule.
+  // Up to 700 px the step list becomes one row above the form, and its divider is hidden.
   return <div className="flex h-full max-[701px]:flex-col" hidden={hidden}>
     <div id="steps" style={{ flexBasis: width + '%' }}
       className="flex min-h-0 min-w-[222px] flex-none flex-col text-[13px] max-[701px]:min-w-0 max-[701px]:basis-auto! max-[701px]:flex-row max-[701px]:items-center max-[701px]:gap-2.5 max-[701px]:border-b max-[701px]:border-border max-[701px]:px-3.5 max-[701px]:py-2">
       <div className="flex min-h-[42px] flex-none items-center justify-between gap-2 px-4 max-[701px]:hidden">
         <h3 className="text-[13px]">Steps</h3><small>{steps.length}</small>
       </div>
-      <ol ref={list} className="scroll m-0 flex-1 px-2 pt-0 pb-4 max-[701px]:hidden" aria-label="Workflow steps">
+      <ol ref={list} className="scroll flex-1 px-2 pb-4 max-[701px]:hidden" aria-label="Workflow steps">
         {rows.map(({ item, view }, i) => <li key={view.key}>
           <button draggable aria-current={i === index ? 'step' : undefined} tabIndex={i === index ? 0 : -1}
             className={cn('group m-0 min-h-[49px] w-full cursor-grab justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground [-webkit-user-drag:element] hover:enabled:bg-muted aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground aria-[current=step]:hover:enabled:bg-accent aria-[current=step]:hover:enabled:text-accent-foreground',
@@ -184,9 +184,9 @@ export function Editor({ hidden, active, definition, issues, warnings, update }:
         <Settings definition={definition} update={update} />
         {step ? <div key={view.key} className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2 border-b border-border py-2">
-            <div className="step-heading m-0 block min-w-0 flex-1 basis-40">
+            <div className="step-heading min-w-0 flex-1 basis-40">
               <small className="block">Step {index + 1} of {steps.length} · {tool(step)}</small>
-              <h3 className="truncate text-[15px] tracking-normal" title={step.ID}>{step.ID || 'Unnamed step'}</h3>
+              <h3 className="truncate text-[15px]" title={step.ID}>{step.ID || 'Unnamed step'}</h3>
             </div>
             <div className="flex flex-wrap gap-1.5">
               <Button variant="outline" aria-label="Move up" disabled={!index} onClick={() => move(index, index - 1)}>↑</Button>
@@ -209,9 +209,9 @@ export function Editor({ hidden, active, definition, issues, warnings, update }:
           onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="output" aria-keyshortcuts="Meta+j Control+j">
           <Icon name="Command" size={15} /><strong>Output</strong><small className="mr-auto">Pending</small><Icon name={open ? 'down' : 'up'} size={15} />
         </button>
-        <div id="output" hidden={!open} className="scroll px-5 pt-0 pb-4">
+        <div id="output" hidden={!open} className="scroll px-5 pb-4">
           {Object.entries(step?.Outputs ?? {}).map(([name, output]) =>
-            <pre className="m-0 py-1 font-mono text-xs" key={name}>{name} · {output?.Filename} · {output?.Required ? 'Required' : 'Optional'}</pre>)}
+            <pre className="py-1 text-xs" key={name}>{name} · {output?.Filename} · {output?.Required ? 'Required' : 'Optional'}</pre>)}
           <small>Saving stores this workflow locally. Output is available after execution.</small>
         </div>
       </section>

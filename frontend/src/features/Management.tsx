@@ -5,6 +5,7 @@ import { PickWorkspace } from '../bindings/github.com/minhntothex/vela/internal/
 import type { CleanupPreview, Detection } from '../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Profile, Project, Preferences as Settings } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
+import { useFocusNext } from '../components/navigation'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
@@ -23,20 +24,20 @@ const changed = 'vela-projects-changed'
 const column = 'management max-w-[760px] text-[13px] wrap-anywhere'
 export const line = 'flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-1 py-[7px]'
 const grow = 'min-w-0 flex-1 basis-44'
-export const facts = 'm-0 grid grid-cols-[150px_minmax(0,1fr)] gap-x-4 gap-y-1 border-b border-border px-1 pt-2.5 pb-3.5 text-xs'
+export const facts = 'grid grid-cols-[150px_minmax(0,1fr)] gap-x-4 gap-y-1 border-b border-border px-1 pt-2.5 pb-3.5 text-xs'
 const fields = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] items-start gap-x-5 gap-y-3.5'
 // The section line spans the column; only the fields under it are narrower.
 const formFields = 'mt-3.5 max-w-[640px] ' + fields
 const actions = 'col-span-full flex flex-wrap justify-end gap-2'
 const note = 'm-0 text-xs text-muted-foreground'
 const toggle = 'toggle flex-row items-center gap-2'
-const box = 'm-0 size-3.5 flex-none accent-primary focus-visible:outline-offset-2'
+const box = 'm-0 size-3.5 flex-none accent-primary'
 // Under the label of its radio or checkbox: the box and the gap are 22px.
 const explanation = 'mt-1 block pl-[22px]'
 
 export function Section({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="mt-[22px] flex min-h-[34px] flex-wrap items-center justify-between gap-3 border-b border-border pb-1.5">
-    <h3 className="m-0 text-[13px]">{title}</h3>
+    <h3 className="text-[13px]">{title}</h3>
     {children}
   </div>
 }
@@ -156,11 +157,13 @@ function Folder({ value, label, update }: { value: string; label: string; update
 }
 
 function Remove({ name, remove, disabled }: { name: string; remove: () => void; disabled: boolean }) {
-  const [confirm, ask] = useState(false)
+  // undefined until asked, so that only a cancelled confirmation takes focus.
+  const [confirm, ask] = useState<boolean>()
   return confirm ? <div className="flex flex-wrap justify-end gap-2">
-    <Button type="button" variant="outline" disabled={disabled} onClick={() => ask(false)}>Cancel</Button>
+    <Button type="button" variant="outline" autoFocus disabled={disabled} onClick={() => ask(false)}>Cancel</Button>
     <Button type="button" variant="destructive" disabled={disabled} onClick={remove}>Confirm removal</Button>
-  </div> : <Button type="button" variant="outline" aria-label={'Remove ' + name} disabled={disabled} onClick={() => ask(true)}>Remove</Button>
+  </div> : <Button type="button" variant="outline" autoFocus={confirm === false} aria-label={'Remove ' + name}
+    disabled={disabled} onClick={() => ask(true)}>Remove</Button>
 }
 
 const blankProject: Project = { id: '', name: '', root: '', workingDirectory: '.', defaultProfileId: '', environmentRefs: [], contextFiles: {} }
@@ -188,7 +191,7 @@ function ProjectForm({ project, profiles, close, save }: {
   }}>
     <Section title={project.id ? 'Edit project' : 'Add project'} />
     <div className={formFields}>
-      <Label className="col-span-full">Project name<Input required name="name" defaultValue={project.name} /></Label>
+      <Label className="col-span-full">Project name<Input required autoFocus name="name" defaultValue={project.name} /></Label>
       <Folder label="Project folder" value={root} update={setRoot} />
       <Label>Working directory<Input name="dir" defaultValue={project.workingDirectory} /></Label>
       <Label>Default profile<Select name="profile" defaultValue={project.defaultProfileId}>
@@ -213,18 +216,22 @@ async function projectData() {
 export function Projects() {
   const { data, failed } = useQuery(projectData)
   const [draft, edit] = useState<Project>()
+  // The ID of the project whose form closed last, '' for a new one: its button takes focus back.
+  const [left, leave] = useState<string>()
+  const focusNext = useFocusNext()
   const { busy, run, notice } = useAction()
   if (!data) return <p className="text-[13px] text-muted-foreground">{failed ? 'Projects unavailable.' : 'Loading projects…'}</p>
+  const close = () => { leave(draft?.id); edit(undefined) }
   return <div className={column}>
     <Section title="Local workspaces">
-      {!draft && <Button type="button" onClick={() => edit({ ...blankProject, root: data.defaultRoot })}>Add project</Button>}
+      {!draft && <Button type="button" data-add autoFocus={left === ''} onClick={() => edit({ ...blankProject, root: data.defaultRoot })}>Add project</Button>}
     </Section>
     <p className={note + ' border-b border-border px-1 py-2'}>Removing a project leaves its files on disk.</p>
-    {draft && <ProjectForm project={draft} profiles={data.profiles} close={() => edit(undefined)}
+    {draft && <ProjectForm project={draft} profiles={data.profiles} close={close}
       save={async saved => {
         await run(async () => { await api.SelectProject(saved.id) }, 'Project saved. Select it from the list.')
         window.dispatchEvent(new Event(changed))
-        edit(undefined)
+        close()
       }} />}
     {notice}
     {!draft && data.list.map(p => <article key={p.id} className={line}>
@@ -237,11 +244,14 @@ export function Projects() {
           await api.SelectProject(p.id)
           window.dispatchEvent(new Event(changed))
         }, 'Could not select project.')}>Select</Button>}
-      <Button type="button" variant="outline" disabled={busy} onClick={() => edit(p)}>Edit</Button>
-      <Remove name={p.name} disabled={busy} remove={() => run(async () => {
-        await api.RemoveProject(p.id)
-        window.dispatchEvent(new Event(changed))
-      }, 'Could not remove project.')} />
+      <Button type="button" variant="outline" autoFocus={left === p.id} disabled={busy} onClick={() => edit(p)}>Edit</Button>
+      <Remove name={p.name} disabled={busy} remove={() => {
+        focusNext('.management [data-add]')
+        void run(async () => {
+          await api.RemoveProject(p.id)
+          window.dispatchEvent(new Event(changed))
+        }, 'Could not remove project.')
+      }} />
     </article>)}
   </div>
 }
@@ -312,7 +322,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
   }}>
     <Section title={profile.id ? 'Edit profile' : 'Add profile'} />
     <div className={formFields}>
-      <Label>Profile name<Input name="name" required defaultValue={profile.name}/></Label>
+      <Label>Profile name<Input name="name" required autoFocus defaultValue={profile.name}/></Label>
       <Label>Agent<Select value={agent} onChange={e => {
         select(e.target.value)
         // A switch means something else for the other agent, so none carries over.
@@ -354,9 +364,11 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
   </form>
 }
 
-function AgentCard({ profile, edit, refresh, caps, check, checking }: {
+function AgentCard({ profile, edit, focusEdit, removing: onRemove, refresh, caps, check, checking }: {
   profile: Profile
   edit: () => void
+  focusEdit: boolean
+  removing: () => void
   refresh: () => void
   caps?: Detection
   check: () => void
@@ -372,12 +384,15 @@ function AgentCard({ profile, edit, refresh, caps, check, checking }: {
         <small className="block truncate" title={target}>{target}</small>
       </div>
       <Button type="button" variant="link" disabled={busy} onClick={check}>Check CLI</Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={edit}>Edit</Button>
-      <Remove name={profile.name} disabled={busy} remove={() => run(async () => {
-        await api.RemoveProfile(profile.id)
-        window.dispatchEvent(new Event(PROFILES_CHANGED))
-        refresh()
-      }, 'Remove project references before deleting this profile.')} />
+      <Button type="button" variant="outline" autoFocus={focusEdit} disabled={busy} onClick={edit}>Edit</Button>
+      <Remove name={profile.name} disabled={busy} remove={() => {
+        onRemove()
+        void run(async () => {
+          await api.RemoveProfile(profile.id)
+          window.dispatchEvent(new Event(PROFILES_CHANGED))
+          refresh()
+        }, 'Remove project references before deleting this profile.')
+      }} />
     </article>
     {notice}
     {(caps?.profileIds?.length ?? 0) > 1 && <small className="block px-1">Check shared with other profiles using this CLI.</small>}
@@ -398,6 +413,8 @@ export function Profiles() {
   const { data, failed, refresh } = useQuery(profiles)
   const [draft, edit] = useState<Profile>()
   const [checks, setChecks] = useState<Detection[]>([])
+  const [left, leave] = useState<string>()
+  const focusNext = useFocusNext()
   const { busy, run, notice } = useAction()
   function check(id: string) {
     return run(async () => {
@@ -413,12 +430,13 @@ export function Profiles() {
   if (!data) return <p className="text-[13px] text-muted-foreground">{failed ? 'Profiles unavailable.' : 'Loading profiles…'}</p>
   return <div className={column}>
     <Section title="Agent profiles">
-      {!draft && <Button type="button" disabled={busy} onClick={() => edit(blankProfile)}>Add profile</Button>}
+      {!draft && <Button type="button" data-add autoFocus={left === ''} disabled={busy} onClick={() => edit(blankProfile)}>Add profile</Button>}
     </Section>
     {!draft && notice}
     {!draft && !data.length && <p className="m-0 border-b border-border px-1 py-3.5 text-muted-foreground">Save a Codex or Claude Code profile to check your installation.</p>}
-    {draft ? <ProfileForm profile={draft} close={() => { edit(undefined); reloadProfiles() }} /> :
-      data.map(p => <AgentCard key={p.id} profile={p} edit={() => edit(p)} refresh={reloadProfiles}
+    {draft ? <ProfileForm profile={draft} close={() => { leave(draft.id); edit(undefined); reloadProfiles() }} /> :
+      data.map(p => <AgentCard key={p.id} profile={p} edit={() => edit(p)} focusEdit={left === p.id} refresh={reloadProfiles}
+        removing={() => focusNext('.management [data-add]')}
         checking={busy} check={() => check(p.id)} caps={checks.find(c => c.profileIds?.includes(p.id))} />)}
   </div>
 }
@@ -458,6 +476,8 @@ function Storage() {
   const { data, failed, refresh } = useQuery(usage)
   const { busy, run, notice, show } = useAction()
   const [preview, set] = useState<CleanupPreview>()
+  const focusNext = useFocusNext()
+  const back = () => focusNext('.management [data-cleanup="preview"]')
   return <section>
     <Section title="Local storage" />
     {data && <dl className={facts}><dt>Database</dt><dd>{bytes(data.databaseBytes)}</dd>
@@ -468,17 +488,24 @@ function Storage() {
       <strong>{preview.versions} versions · {bytes(preview.bytes)}</strong>
       <p className={note + ' mb-2'}>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'All versions are retained.'}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => set(undefined)}>{preview.token ? 'Cancel' : 'Close'}</Button>
-        {preview.token && <Button type="button" variant="destructive" disabled={busy} onClick={() => run(async () => {
-          set(undefined)
-          await local.ConfirmCleanup(preview.token, true)
-          refresh()
-          show('Cleanup complete.')
-        }, 'Cleanup could not proceed. Preview again.')}>Confirm cleanup</Button>}
+        <Button type="button" variant="outline" data-cleanup="close" disabled={busy} onClick={() => { back(); set(undefined) }}>
+          {preview.token ? 'Cancel' : 'Close'}</Button>
+        {preview.token && <Button type="button" variant="destructive" disabled={busy} onClick={() => {
+          back()
+          void run(async () => {
+            set(undefined)
+            await local.ConfirmCleanup(preview.token, true)
+            refresh()
+            show('Cleanup complete.')
+          }, 'Cleanup could not proceed. Preview again.')
+        }}>Confirm cleanup</Button>}
       </div>
-    </div> : <Button type="button" variant="link" disabled={busy} onClick={() => run(async () => {
-      set(await local.PreviewCleanup())
-    }, 'Preview unavailable.')}>Preview cleanup</Button>}
+    </div> : <Button type="button" variant="link" data-cleanup="preview" disabled={busy} onClick={() => {
+      focusNext('.management [data-cleanup="close"]')
+      void run(async () => {
+        set(await local.PreviewCleanup())
+      }, 'Preview unavailable.')
+    }}>Preview cleanup</Button>}
     {notice}
   </section>
 }

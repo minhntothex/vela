@@ -73,3 +73,14 @@ test('says when an attempt has no log lines', () => {
   screen.getByText('0 of 0')
   screen.getByText('No log lines yet.')
 })
+
+test('a dismissed export message gives focus back to Export', async () => {
+  render(<LiveLog entries={[]} loading={false} loadingOlder={false} hasOlder={false} query="" stream=""
+    onQueryChange={vi.fn()} onStreamChange={vi.fn()} onLoadOlder={vi.fn()} onExport={async () => ({ cancelled: true }) as never}
+    prependedCount={0} prependedVersion={0} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+  const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+  dismiss.focus()
+  fireEvent.click(dismiss)
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Export' }))
+})

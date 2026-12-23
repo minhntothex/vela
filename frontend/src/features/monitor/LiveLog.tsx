@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Icon } from '../../components/Icon'
+import { useFocusNext } from '../../components/navigation'
 import { Button } from '../../components/ui/button'
 import { Select } from '../../components/ui/select'
 import { formatBytes, formatTimestamp } from './liveState'
@@ -62,6 +63,7 @@ export function LiveLog({
   const [exporting, setExporting] = useState(false)
   const [savedExport, setSavedExport] = useState<FileSaveResult | null>(null)
   const [exportError, setExportError] = useState('')
+  const focusNext = useFocusNext()
   const lastPrependedVersion = useRef(prependedVersion)
 
   useEffect(() => {
@@ -143,7 +145,7 @@ export function LiveLog({
 
   return <div className="em-log flex min-h-[180px] flex-[1_0_180px] flex-col overflow-hidden rounded-md border border-border bg-muted">
     <div className="em-toolbar">
-      <label className="flex h-7 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-background px-2 py-0 text-muted-foreground focus-within:outline-2 focus-within:outline-ring">
+      <label className="flex h-7 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-background px-2 text-muted-foreground focus-within:outline-2 focus-within:outline-ring">
         <Icon name="search" size={14} />
         <input
           type="search"
@@ -176,7 +178,7 @@ export function LiveLog({
       <Button type="button" variant="outline" disabled={!count} onClick={handleCopy}>
         {copied ? 'Copied' : 'Copy'}
       </Button>
-      <Button type="button" variant="outline" disabled={exporting} onClick={() => handleExport('text')}>
+      <Button type="button" variant="outline" data-export disabled={exporting} onClick={() => handleExport('text')}>
         {exporting ? 'Exporting…' : 'Export'}
       </Button>
       <Button type="button" variant="outline" aria-pressed={follow}
@@ -202,7 +204,7 @@ export function LiveLog({
           : `Saved ${savedExport.filename} (${(savedExport.lineCount ?? 0).toLocaleString('en-US')} lines · ${formatBytes(savedExport.bytes)}${savedExport.truncated ? ' · truncated to size limit' : ''})`}
       </span>
       {savedExport.saved && savedExport.path && <small>{savedExport.path}</small>}
-      <Button type="button" variant="outline" onClick={() => setSavedExport(null)}>Dismiss</Button>
+      <Button type="button" variant="outline" onClick={() => { focusNext('.em-log [data-export]'); setSavedExport(null) }}>Dismiss</Button>
     </div>}
 
     <div className="em-viewport" role="region" ref={viewport} tabIndex={0}

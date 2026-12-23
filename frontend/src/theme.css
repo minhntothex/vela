@@ -25,7 +25,7 @@
   --muted: #f8f8f8;
   --muted-foreground: #585858;
   --border: #dcdcdc;
-  --input: #a3a3a3;
+  --input: #888888;
   --success: #196141;
   --warning: #785400;
   --destructive: #a42244;
@@ -45,7 +45,7 @@
   --muted: #191919;
   --muted-foreground: #b7b7b7;
   --border: #404040;
-  --input: #707070;
+  --input: #7a7a7a;
   --success: #86d6a2;
   --warning: #f5d263;
   --destructive: #ff90ab;
@@ -100,6 +100,8 @@
   body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; tab-size: 8; overscroll-behavior: none }
   html, body, #root { height: 100%; overflow: hidden }
   :focus-visible { outline: 2px solid var(--primary); outline-offset: -2px }
+  /* A ring drawn inside a box this small disappears into its checked fill. */
+  input:is([type=checkbox], [type=radio]):focus-visible { outline-offset: 2px }
 
   button, summary, select { cursor: pointer }
   button {

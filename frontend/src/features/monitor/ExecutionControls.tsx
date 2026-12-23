@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CancelActiveRun,
   ContinuePastLimit,
@@ -12,6 +12,7 @@ import {
 } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { ControlPreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { useFocusNext } from '../../components/navigation'
 import { Button } from '../../components/ui/button'
 import { BypassWarning } from '../workflows/ConditionNotes'
 import { safeBackendReason } from '../workflows/safeBackendReason'
@@ -71,6 +72,19 @@ export function ExecutionControls({
   const [error, setError] = useState('')
   const [pendingAction, setPendingAction] = useState<{ action: ControlAction; stepId: string; preview: ControlPreview } | null>(null)
   const [feedback, setFeedback] = useState('')
+  const toolbar = useRef<HTMLDivElement>(null)
+  // The control that opened the confirmation.
+  const opener = useRef<HTMLElement | null>(null)
+  const focusNext = useFocusNext()
+
+  // A closed confirmation gives focus back. The opener may be gone with the old status.
+  function dismiss() {
+    // A mouse click in WebKit focuses nothing: the opener is then the page itself.
+    const from = opener.current
+    const target = from?.isConnected && from !== document.body ? from : toolbar.current
+    if (document.activeElement !== document.body) target?.focus()
+    setPendingAction(null)
+  }
 
   const status = detail.status
   const steps = detail.steps ?? []
@@ -96,6 +110,7 @@ export function ExecutionControls({
   }, [detail.runId])
 
   async function requestPreview(action: ControlAction, stepId: string, initialFeedback = '') {
+    opener.current = document.activeElement as HTMLElement | null
     setBusy(true)
     setError('')
     setNotice('')
@@ -135,6 +150,14 @@ export function ExecutionControls({
   async function handleConfirm() {
     if (!pendingAction || !pendingAction.preview.allowed) return
     const { action, stepId, preview } = pendingAction
+    // Every action that succeeds closes the confirmation. The toolbar outlives the status change.
+    focusNext('.em-controls')
+    const used = document.activeElement
+    // Held on the toolbar, so that the shell sees focus to move when it swaps the run.
+    const openRun = (id: string) => {
+      if (used !== document.body) toolbar.current?.focus()
+      onOpenRun(id)
+    }
     setBusy(true)
     setError('')
     setNotice('')
@@ -181,7 +204,7 @@ export function ExecutionControls({
           setPendingAction(null)
           setFeedback('')
           if (result.id && result.id !== detail.runId) {
-            onOpenRun(result.id)
+            openRun(result.id)
           } else {
             onRunChanged()
           }
@@ -191,7 +214,7 @@ export function ExecutionControls({
           const result = await RunAgain(detail.runId)
           setPendingAction(null)
           if (result.id && result.id !== detail.runId) {
-            onOpenRun(result.id)
+            openRun(result.id)
           } else {
             onRunChanged()
           }
@@ -243,7 +266,8 @@ export function ExecutionControls({
 
   // `contents`: the buttons sit in the bar, and what they open takes a row of its own under it.
   return <div className="contents">
-    <div className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2" role="toolbar" aria-label="Execution controls">
+    {/* Focusable from code only: focus lands here when what held it is gone. */}
+    <div ref={toolbar} tabIndex={-1} className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2" role="toolbar" aria-label="Execution controls">
       {status === Status.Running && <>
         {approvedBoundaryWaiting && (
           <Button type="button" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
@@ -307,7 +331,7 @@ export function ExecutionControls({
     {pendingAction && <div className="em-confirm flex max-h-[45vh] basis-full flex-col gap-2.5 overflow-auto rounded-md border border-border bg-muted p-3 text-[13px]" role="region" aria-label="Confirm execution action">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong>{actionHeading(pendingAction.action, name(pendingDisplayStepId))}</strong>
-        <Button type="button" variant="ghost" onClick={() => setPendingAction(null)}>Dismiss</Button>
+        <Button type="button" variant="ghost" onClick={dismiss}>Dismiss</Button>
       </div>
       <p className="m-0 text-muted-foreground">{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>
 
@@ -361,7 +385,7 @@ export function ExecutionControls({
         >
           {busy ? 'Applying…' : 'Confirm'}
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setPendingAction(null)}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
       </div>
     </div>}
   </div>

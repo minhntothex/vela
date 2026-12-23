@@ -252,3 +252,27 @@ test('a run that was continued says so', async () => {
   within(list).getByText('Rounds used up · Continued with the last result')
   expect(screen.queryByRole('button', { name: /Rerun from fix_rounds/ })).toBeNull()
 })
+
+test('focus returns to the control after a dismissed confirmation, and to the toolbar after a confirmed one', async () => {
+  runs.PreviewControl.mockResolvedValue({ allowed: true, summary: 'Plan', sequence: 9 })
+  runs.ContinuePastLimit.mockResolvedValue({ id: 'run' })
+  await open(limitRun())
+  // A keyboard press: the control has focus when it is used.
+  const press = (button: HTMLElement) => { button.focus(); fireEvent.click(button) }
+  const controls = screen.getByRole('toolbar', { name: 'Execution controls' })
+  const opener = within(controls).getByRole('button', { name: 'Continue with last result' })
+  const confirmation = () => screen.findByRole('region', { name: 'Confirm execution action' })
+  for (const close of ['Dismiss', 'Cancel']) {
+    press(opener)
+    press(within(await confirmation()).getByRole('button', { name: close }))
+    expect(document.activeElement).toBe(opener)
+  }
+  // Opened by a click that focused nothing, closed from the keyboard.
+  opener.blur()
+  fireEvent.click(opener)
+  press(within(await confirmation()).getByRole('button', { name: 'Cancel' }))
+  expect(document.activeElement).toBe(controls)
+  press(opener)
+  press(within(await confirmation()).getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(document.activeElement).toBe(controls))
+})

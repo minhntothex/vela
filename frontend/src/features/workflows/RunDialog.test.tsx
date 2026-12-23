@@ -245,3 +245,27 @@ test('deactivating Workflows closes an open RunDialog so a hidden modal cannot t
     expect(document.querySelector('dialog.wf-run')).toBeNull()
   })
 })
+
+test('focus follows the run dialog from inputs to preview, back, and out', async () => {
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true,
+    workflow: { ...workflow, definition: { ...workflow.definition, Inputs: null } } })
+  api.ListWorkflows.mockResolvedValue([{ id: workflow.id, versionId: workflow.versionId, name: workflow.definition.Name }])
+  api.GetWorkflow.mockResolvedValue({ ...workflow, definition: { ...workflow.definition, Inputs: null } })
+  render(<Workflows active />)
+  fireEvent.click(await screen.findByText('Deliver'))
+  // A keyboard press: the control has focus when it is used.
+  const press = async (name: string) => {
+    const button = await screen.findByRole('button', { name })
+    button.focus()
+    fireEvent.click(button)
+  }
+  const focused = (target: () => Element) => waitFor(() => expect(document.activeElement).toBe(target()))
+  await press('Run…')
+  await press('Preview run')
+  await focused(() => screen.getByRole('region', { name: 'Run preview steps' }))
+  await press('Edit inputs and models')
+  // The first control of the returned form: the model section, above Preview run.
+  await focused(() => document.querySelector('.wf-run summary')!)
+  await press('Close')
+  await focused(() => screen.getByRole('button', { name: 'Run…' }))
+})
