@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vela preview at a fixed size</title>
+    <style>
+      :root { color-scheme: light dark }
+      body { margin: 12px; font: 14px/1.6 system-ui, sans-serif }
+      nav { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 8px }
+      /* An outline, so that the window inside is exactly the size asked for. */
+      iframe { display: block; border: 0; outline: 1px solid #888 }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="Frame"></nav>
+    <iframe title="Vela"></iframe>
+    <script type="module" src="./frame.ts"></script>
+  </body>
+</html>

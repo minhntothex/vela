@@ -1,4 +1,8 @@
 import { useEffect, useRef } from 'react'
+import { Button } from '../../components/ui/button'
+import { Input } from '../../components/ui/input'
+import { Label } from '../../components/ui/label'
+import { Select } from '../../components/ui/select'
 import { OutputSource, StepType, uniqueID, validID, type Definition, type Step } from './definition'
 
 type Loop = NonNullable<Definition['Loops']>[number]
@@ -40,10 +44,10 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
       ? null : total + (last - first + 1) * (loop.MaxRounds - 1) + 1
   }, steps.length)
 
-  return <section ref={section} aria-label="Repeat steps" className="wf-repeat">
-    <h3>Repeat steps</h3>
+  return <section ref={section} aria-label="Repeat steps" className="wf-repeat flex flex-col gap-2">
+    <h3 className="text-[13px]">Repeat steps</h3>
     {loops.length > 0 && <small>{expanded === null ? 'Choose valid steps and rounds to count steps.' : `${expanded} of 100 expanded steps`}</small>}
-    {loops.length > 0 && expanded !== null && expanded > 100 && <small className="Failed">Reduce loops to at most 100 expanded steps.</small>}
+    {loops.length > 0 && expanded !== null && expanded > 100 && <small className="text-destructive">Reduce loops to at most 100 expanded steps.</small>}
     {loops.map((loop, index) => {
       const last = steps.find(step => step.ID === loop.Last)
       const outputs = Object.entries(last?.Outputs ?? {}).filter(([, output]) => output?.Source === OutputSource.FinalLine)
@@ -53,26 +57,27 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
       const until = (value: string, repeat = repeats) => replace(index, { ...loop,
         Until: repeat ? { Output: loop.Until.Output, NotEquals: value } : { Output: loop.Until.Output, Equals: value } })
       const problem = loopProblem(loop, steps)
-      return <fieldset key={index} data-loop={index}>
-        <legend>Loop {index + 1}</legend>
-        <label>Loop ID<input value={loop.ID} onChange={e => replace(index, { ...loop, ID: e.target.value })} /></label>
+      return <fieldset key={index} data-loop={index} className="m-0 min-w-0 rounded-md border border-border p-3">
+        <legend className="px-1 text-xs font-semibold whitespace-nowrap">Loop {index + 1}</legend>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] items-start gap-3">
+        <Label>Loop ID<Input value={loop.ID} onChange={e => replace(index, { ...loop, ID: e.target.value })} /></Label>
         {(!validID(loop.ID) || loops.some((other, i) => i !== index && other.ID === loop.ID)) &&
-          <small className="Failed">Give each loop a unique valid ID.</small>}
-        {(['First', 'Last'] as const).map(end => <label key={end}>{end} step
-          <select value={loop[end]} onChange={e => replace(index, { ...loop, [end]: e.target.value })}>
+          <small className="col-span-full text-destructive">Give each loop a unique valid ID.</small>}
+        {(['First', 'Last'] as const).map(end => <Label key={end}>{end} step
+          <Select value={loop[end]} onChange={e => replace(index, { ...loop, [end]: e.target.value })}>
             <option value="">Choose a step</option>
             {steps.map((step, i) => <option key={i} value={step.ID}>{step.ID}{step.Disabled && ' · Disabled'}</option>)}
             {loop[end] && !steps.some(step => step.ID === loop[end]) && <option value={loop[end]}>{loop[end]} (not available)</option>}
-          </select>
-        </label>)}
-        {problem && <small className="Failed">{problem}</small>}
-        <label>Verdict output<select data-verdict value={loop.Until.Output}
+          </Select>
+        </Label>)}
+        {problem && <small className="col-span-full text-destructive">{problem}</small>}
+        <Label>Verdict output<Select data-verdict value={loop.Until.Output}
           onChange={e => replace(index, { ...loop, Until: { ...loop.Until, Output: e.target.value } })}>
           <option value="">Choose an output</option>
           {outputs.map(([name]) => <option key={name} value={name}>{name}</option>)}
           {loop.Until.Output && !outputs.some(([name]) => name === loop.Until.Output) && <option value={loop.Until.Output}>{loop.Until.Output} (not available)</option>}
-        </select></label>
-        {last && last.Type !== StepType.Approval && outputs.length === 0 && <button type="button" onClick={() => {
+        </Select></Label>
+        {last && last.Type !== StepType.Approval && outputs.length === 0 && <Button type="button" variant="outline" className="self-end justify-self-start" onClick={() => {
           const names = Object.keys(last.Outputs ?? {})
           const files = Object.values(last.Outputs ?? {}).map(output => output?.Filename)
           let name = uniqueID('verdict', names)
@@ -82,28 +87,29 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
             Steps: steps.map(step => step !== last ? step : { ...step, Outputs: { ...step.Outputs,
               [name]: { Source: OutputSource.FinalLine, Filename: name + '.txt', Path: '', Required: true, Values: ['CHANGES', 'MINOR', 'PASS'] } } }),
             Loops: loops.map((item, i) => i === index ? { ...item, Until: { ...item.Until, Output: name } } : item) })
-        }}>Add verdict output</button>}
-        <label>Stop rule<select value={repeats ? 'repeat' : 'stop'} onChange={e => until(stopValue, e.target.value === 'repeat')}>
+        }}>Add verdict output</Button>}
+        <Label>Stop rule<Select value={repeats ? 'repeat' : 'stop'} onChange={e => until(stopValue, e.target.value === 'repeat')}>
           <option value="stop">Stop when the verdict is</option><option value="repeat">Repeat while the verdict is</option>
-        </select></label>
-        <label>Verdict value<select value={stopValue} onChange={e => until(e.target.value)}>
+        </Select></Label>
+        <Label>Verdict value<Select value={stopValue} onChange={e => until(e.target.value)}>
           <option value="">Choose a value</option>
           {choices.filter(Boolean).map((value, i) => <option key={i} value={value}>{value}</option>)}
           {stopValue && !choices.includes(stopValue) && <option value={stopValue}>{stopValue}{loop.Until.Output && ' (not available)'}</option>}
-        </select></label>
-        <label>Rounds<select value={loop.MaxRounds} onChange={e => replace(index, { ...loop, MaxRounds: Number(e.target.value) })}>
+        </Select></Label>
+        <Label>Rounds<Select value={loop.MaxRounds} onChange={e => replace(index, { ...loop, MaxRounds: Number(e.target.value) })}>
           {Array.from({ length: 9 }, (_, i) => i + 2).map(rounds => <option key={rounds} value={rounds}>{rounds}</option>)}
           {(loop.MaxRounds < 2 || loop.MaxRounds > 10) && <option value={loop.MaxRounds}>{loop.MaxRounds} (not available)</option>}
-        </select></label>
-        <button type="button" aria-label={'Remove loop ' + (index + 1)} onClick={() => {
+        </Select></Label>
+        <Button type="button" variant="outline" className="self-end justify-self-start" aria-label={'Remove loop ' + (index + 1)} onClick={() => {
           focus.current = '[data-add-loop]'
           update({ ...definition, Loops: loops.filter((_, i) => i !== index) })
-        }}>Remove</button>
+        }}>Remove</Button>
+        </div>
       </fieldset>
     })}
-    <button type="button" className="link" data-add-loop onClick={() => {
+    <Button type="button" variant="link" className="self-start" data-add-loop onClick={() => {
       focus.current = `[data-loop="${loops.length}"] input`
       update({ ...definition, Loops: [...loops, { ID: uniqueID('loop', loops.map(loop => loop.ID)), First: '', Last: '', Until: { Output: '', NotEquals: 'CHANGES' }, MaxRounds: 5 }] })
-    }}>+ Add loop</button>
+    }}>+ Add loop</Button>
   </section>
 }

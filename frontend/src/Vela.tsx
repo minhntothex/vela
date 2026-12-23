@@ -30,6 +30,14 @@ function unwrapEventData(event: unknown): unknown {
   return Array.isArray(data) ? data[0] : data
 }
 
+// The title already says the state in words; the sign and color go with it.
+const TOASTS: Record<string, { sign: string; tone: string }> = {
+  awaiting_approval: { sign: '◷', tone: 'text-warning' },
+  loop_limit: { sign: '‖', tone: 'text-warning' },
+  failed: { sign: '✕', tone: 'text-destructive' },
+  completed: { sign: '✓', tone: 'text-success' },
+}
+
 function Connection({ info }: { info: PromiseLike<Info> }) {
   const [status, setStatus] = useState('Connecting to desktop…')
   useEffect(() => {
@@ -191,14 +199,14 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     <ActiveWorkspace {...workspace} />
   </button>
 
-  return <main data-theme={theme} className={cn('relative grid grid-cols-[var(--rail)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] [--rail:172px] rail:[--rail:56px]', compact && 'compact')}>
+  return <main data-theme={theme} className={cn('relative grid grid-cols-[var(--rail)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] [--rail:172px] rail:[--rail:56px]', compact && 'compact')}>
     <Button variant="ghost" size="icon" className="absolute top-2 left-[calc(var(--rail)+12px)] z-10 narrow:hidden"
       onClick={() => setCompact(!compact)} aria-label={toggleLabel} title={toggleLabel + ' (⌘B / Ctrl+B)'}
       aria-expanded={!compact} aria-controls="sidebar" aria-keyshortcuts="Meta+B Control+B">
       <Icon name="panel" />
     </Button>
     {/* Above the page, and not scrolling, so that the names beside the rail are not cut off. */}
-    <aside id="sidebar" className="relative z-20 flex min-h-0 flex-col border-r border-border bg-sidebar px-[9px] py-3">
+    <aside id="sidebar" className="relative z-20 row-span-2 flex min-h-0 flex-col border-r border-border bg-sidebar px-[9px] py-3">
       <div className="brand mb-6 flex h-[30px] flex-none items-center gap-2 px-[9px] rail:justify-center rail:px-0">
         <img src={mochi} width="28" height="28" alt="" />
         {/* The word stays for readers and tests; the drawing covers it. */}
@@ -254,20 +262,21 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
         </section>
       </>}
     </div>
-    {notifications.length > 0 && <div className="toast-stack" role="region" aria-label="Notifications" aria-live="polite">
-      {notifications.map(note => <div key={note.id} className={'toast ' + note.kind}>
-        <div className="toast-head">
-          <strong>{note.title}</strong>
-          <button type="button" className="link" aria-label={'Dismiss ' + note.title}
-            onClick={() => dismissNotification(note.id)}>Dismiss</button>
+    {/* In the layout, not over it: on top of the page it would cover a control on one screen or another. */}
+    {notifications.length > 0 && <div role="region" aria-label="Notifications" aria-live="polite"
+      className="toast-stack col-start-2 row-start-2 max-h-[30vh] min-w-0 overflow-auto border-t border-border bg-muted px-5 text-[13px]">
+      {notifications.map(note => {
+        const { sign, tone } = TOASTS[note.kind] ?? { sign: '•', tone: 'text-primary' }
+        return <div key={note.id} className={cn('toast flex flex-wrap items-center justify-end gap-x-3 border-b border-border py-1 last:border-b-0', note.kind)}>
+          <span className="flex min-w-0 flex-1 basis-64 items-center gap-2">
+            <span aria-hidden="true" className={tone}>{sign}</span>
+            <strong className={cn('flex-none font-[550]', tone)}>{note.title}</strong>
+            {note.body && <span className="truncate text-xs text-muted-foreground" title={note.body}>{note.body}</span>}
+          </span>
+          <Button variant="link" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
+          <Button variant="link" aria-label={'Dismiss ' + note.title} onClick={() => dismissNotification(note.id)}>Dismiss</Button>
         </div>
-        {note.body && <p className="toast-body">{note.body}</p>}
-        <div className="toast-actions">
-          <button type="button" className="link" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>
-            Open run
-          </button>
-        </div>
-      </div>)}
+      })}
     </div>}
   </main>
 }

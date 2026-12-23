@@ -4,14 +4,14 @@ import * as management from '../../bindings/github.com/minhntothex/vela/internal
 import type { WorkflowSummary } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Project, RunSummary, Status } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Button } from '../../components/ui/button'
+import { Input } from '../../components/ui/input'
+import { Select } from '../../components/ui/select'
 import { RunList } from './RunRow'
 import { blankFilter, EXECUTIONS_UPDATED_EVENT, runStatusOptions } from './runFormat'
 
 type TimeWindow = '' | '24h' | '7d' | '30d'
 
 const PAGE_LIMIT = 25
-
-const control = 'm-0 min-h-[30px] max-w-full min-w-0 rounded-lg border border-input bg-background px-2 py-1 text-foreground'
 
 function computeAfter(windowRange: TimeWindow): string {
   const hours = windowRange === '24h' ? 24 : windowRange === '7d' ? 24 * 7 : windowRange === '30d' ? 24 * 30 : 0
@@ -178,43 +178,44 @@ export function History({
 
   return <>
     <div className="flex flex-wrap items-center gap-2 border-b border-border pt-3.5 pb-3 text-[13px]">
-      <input
-        className={`${control} basis-full appearance-none`}
+      <Input
+        className="basis-full appearance-none"
         aria-label="Search executions"
         type="search"
         placeholder="Search run, project, workflow, or error"
         value={query}
         onChange={e => { setQuery(e.target.value); resetPage() }}
       />
-      <select
-        className={control}
+      {/* A select is as wide as its longest option; a long name must not take the row. */}
+      <Select
+        className="w-auto max-w-56"
         aria-label="Filter by project"
         value={projectId}
         onChange={e => { setProjectId(e.target.value); resetPage() }}
       >
         <option value="">All projects</option>
         {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-      <select
-        className={control}
+      </Select>
+      <Select
+        className="w-auto max-w-56"
         aria-label="Filter by workflow"
         value={workflowId}
         onChange={e => { setWorkflowId(e.target.value); resetPage() }}
       >
         <option value="">All workflows</option>
         {workflows.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-      </select>
-      <select
-        className={control}
+      </Select>
+      <Select
+        className="w-auto"
         aria-label="Filter by status"
         value={status}
         onChange={e => { setStatus(e.target.value as Status | ''); resetPage() }}
       >
         <option value="">All statuses</option>
         {runStatusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-      </select>
-      <select
-        className={control}
+      </Select>
+      <Select
+        className="w-auto"
         aria-label="Filter by time"
         value={timeWindow}
         onChange={e => { setTimeWindow(e.target.value as TimeWindow); resetPage() }}
@@ -223,7 +224,7 @@ export function History({
         <option value="24h">Last 24 hours</option>
         <option value="7d">Last 7 days</option>
         <option value="30d">Last 30 days</option>
-      </select>
+      </Select>
       <label className="flex items-center gap-1.5">
         <input
           className="m-0 p-0"
@@ -245,12 +246,11 @@ export function History({
       onOpenRun={openRun}
     />
 
-    {/* The old stylesheet styles every nav and nav button as the sidebar; these classes undo that. */}
-    <nav className="mt-3.5 flex flex-none flex-row flex-wrap items-center justify-between gap-3" aria-label="History pagination">
+    <nav className="mt-3.5 flex flex-wrap items-center justify-between gap-3" aria-label="History pagination">
       <small className="text-xs text-muted-foreground">Page {pageIndex + 1} · {items.length} {items.length === 1 ? 'run' : 'runs'}</small>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" className="w-auto py-0" disabled={pageIndex === 0 || loading} onClick={goPrev}>Previous</Button>
-        <Button type="button" variant="outline" className="w-auto py-0" disabled={!hasMore || loading} onClick={goNext}>Next</Button>
+        <Button type="button" variant="outline" disabled={pageIndex === 0 || loading} onClick={goPrev}>Previous</Button>
+        <Button type="button" variant="outline" disabled={!hasMore || loading} onClick={goNext}>Next</Button>
       </div>
     </nav>
   </>

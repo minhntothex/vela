@@ -85,6 +85,14 @@ const workflows = [
     ] }),
   workflow('quick-look', { Name: 'Quick look', Inputs: null,
     Steps: [step('look', StepType.Agent, { Profile: 'Scout', Prompt: 'Describe this project in three lines.' })] }),
+  // Its preview warns: the gate can be skipped, and a step edits files without asking.
+  workflow('publish', { Name: 'Publish notes', Inputs: { ticket: { Type: 'string', Required: false } },
+    Steps: [
+      step('draft', StepType.Agent, { Profile: 'Operator', Prompt: 'Write the notes for this release.\n{{ inputs.ticket }}' }),
+      step('confirm', StepType.Approval, { Action: 'Publish the notes', Target: 'publish', Reason: 'Check the notes before they go out.',
+        When: [{ Ref: 'inputs.ticket', Test: 'present', Value: null }] }),
+      step('publish', StepType.Command, { Executable: 'make', Args: ['publish'] }),
+    ] }),
 ]
 
 const MINUTE = 60_000

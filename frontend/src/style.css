@@ -189,9 +189,13 @@ dt, .output-meta { color: var(--v1-muted) }
 .output-meta { font-size: 12px; gap: 5px; margin-bottom: 10px }
 #output { padding: 0 26px 18px }
 #output pre { font-size: 12.5px }
-.page { padding: 30px clamp(20px, 4vw, 64px); width: min(100%, 1120px); align-self: center }
+/* The body of every page: full width, from the left. A screen with a column caps it at 760px. */
+.page { padding: 4px 32px 40px }
+.page > :is(h3, .row, dl, .management) { max-width: 760px }
+.page > h3:first-child { margin-top: 22px }
 .page > h3, .page > .label-line, .filters { margin-bottom: 18px }
 .page > * + h3 { margin-top: 34px }
+@media (max-width: 1000px) { .page { padding: 4px 16px 24px } }
 .rows li, .row, .agent { padding: 15px 4px; border-bottom: 1px solid var(--v1-border) }
 .rows li, .row { gap: 16px; justify-content: flex-start; flex-wrap: wrap; color: var(--v1-ink); width: 100% }
 .rows li div, .row strong, .filters label { flex: 1 }
@@ -226,7 +230,6 @@ dt, .output-meta { color: var(--v1-muted) }
   .output-toggle small { display: none }
   .output-toggle strong { margin-right: auto }
   .fields { grid-template-columns: 1fr }
-  .page { padding: 18px 12px }
 }
 @media (max-height: 600px) {
   .list-heading { padding-block: 10px }
