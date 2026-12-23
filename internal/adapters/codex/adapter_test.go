@@ -16,11 +16,11 @@ import (
 
 func TestWorkspaceWritePolicy(t *testing.T) {
 	write := strings.Replace(thread, "readOnly", "workspaceWrite", 1)
-	for _, reply := range []string{thread, strings.Replace(write, `"workspaceWrite"`, `"workspaceWrite","networkAccess":true`, 1), write} {
+	for _, reply := range []string{write, thread} {
 		s := &script{frames: []string{initialized, reply, started, approval, final, completed}}
-		a := Adapter{Transport: &transport{session: s}, WorkspaceWrite: true}
+		a := Adapter{Transport: &transport{session: s}, WorkspaceWrite: true, ProjectInstructions: true, MCPServers: true, Skills: true}
 		err := a.Run(t.Context(), attempt(t), func(executor.Event) {})
-		if reply != write {
+		if reply != thread {
 			if err == nil || len(s.sent) != 3 {
 				t.Fatal("accepted unsafe thread")
 			}
@@ -30,7 +30,7 @@ func TestWorkspaceWritePolicy(t *testing.T) {
 			t.Fatalf("write turn: %v", err)
 		}
 		for i, want := range map[int][]string{
-			2: {`"sandbox":"workspace-write"`, `"approvalPolicy":"on-request"`},
+			2: {`"sandbox":"read-only"`, `"approvalPolicy":"on-request"`},
 			3: {`"sandboxPolicy":{"excludeSlashTmp":true,"excludeTmpdirEnvVar":true,"networkAccess":false,"type":"workspaceWrite","writableRoots":[]}`},
 			4: {`"decision":"decline"`},
 		} {
@@ -113,7 +113,8 @@ func attempt(t *testing.T) executor.Attempt {
 
 func run(ctx context.Context, a executor.Attempt, s *script) ([]executor.Event, error) {
 	var events []executor.Event
-	err := (Adapter{Transport: &transport{session: s}, Model: "synthetic", Effort: "xhigh"}).Run(ctx, a, func(e executor.Event) {
+	a1 := Adapter{Transport: &transport{session: s}, Model: "synthetic", Effort: "xhigh", ProjectInstructions: true, MCPServers: true, Skills: true}
+	err := a1.Run(ctx, a, func(e executor.Event) {
 		events = append(events, e)
 	})
 	return events, err
@@ -198,7 +199,7 @@ func TestInvalidAttemptDoesNotOpen(t *testing.T) {
 func TestProfileDefaultsAndRefusals(t *testing.T) {
 	s := &script{frames: []string{initialized, thread, started, final, completed}}
 	tr := &transport{session: s}
-	if err := (Adapter{Transport: tr}).Run(t.Context(), attempt(t), func(executor.Event) {}); err != nil {
+	if err := (Adapter{Transport: tr, ProjectInstructions: true, MCPServers: true, Skills: true}).Run(t.Context(), attempt(t), func(executor.Event) {}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(s.sent[2].Params), `"model"`) || strings.Contains(string(s.sent[3].Params), `"effort"`) {
