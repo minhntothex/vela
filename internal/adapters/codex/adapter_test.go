@@ -65,12 +65,16 @@ type script struct {
 	beforeRead func(*script, context.Context)
 	closed     bool
 	closeErr   error
+	sendErr    string // The method whose write fails.
 }
 
 func (s *script) Send(_ context.Context, line []byte) error {
 	var f frame
 	if line[len(line)-1] != '\n' || json.Unmarshal(line, &f) != nil {
 		return errors.New("bad JSONL")
+	}
+	if s.sendErr != "" && f.Method != nil && *f.Method == s.sendErr {
+		return errors.New("write failed")
 	}
 	s.sent = append(s.sent, f)
 	return nil
@@ -132,15 +136,52 @@ func TestProviderError(t *testing.T) {
 		{[]string{started, notify, strings.Replace(failed, "secret", "", 1)}, message, false},
 		{[]string{started, strings.Replace(notify, `"U"`, `"stale"`, 1), strings.Replace(failed, "secret", "", 1)}, "", false},
 		{[]string{started, notify, final, completed}, "", false},
-		{[]string{`{"id":2,"error":{"message":"model unavailable for this account"}}`}, message, true},
+		{[]string{`{"id":2,"error":{"message":"model unavailable for this account"}}`}, message, false},
 	} {
 		a := attempt(t)
 		var got string
 		a.ProviderError = func(text string) { got = text }
 		_, err := run(t.Context(), a, &script{frames: append([]string{initialized, thread}, tc.frames...)})
-		if (err != nil) != tc.rejected || got != tc.want {
+		if err != nil || got != tc.want {
 			t.Fatal(err, got)
 		}
+	}
+}
+
+// Nothing ran when Codex refused the turn or the request could not be sent, so
+// the failure is definite. A write that failed part way is not.
+func TestNoTurn(t *testing.T) {
+	a := Adapter{ProjectInstructions: true, MCPServers: true, Skills: true}
+
+	refusedTurn := &script{frames: []string{initialized, thread, `{"id":2,"error":{"code":-32602,"message":"secret"}}`}}
+	o := exchange(t.Context(), t, a, attempt(t), refusedTurn)
+	want := executor.Result{Status: executor.Failed, Reason: string(turnRefused)}
+	if o.err != nil || len(o.events) != 1 || o.events[0].Result != want || len(o.provider) != 1 || o.provider[0] != "secret" {
+		t.Fatalf("refused turn: %v %+v %v", o.err, o.events, o.provider)
+	}
+
+	big := attempt(t)
+	big.Prompt = strings.Repeat("x", MaxFrameBytes)
+	exchange(t.Context(), t, a, big, &script{frames: []string{initialized, thread}}).refused(t, requestTooLarge)
+
+	broken := &script{frames: []string{initialized, thread}, sendErr: "turn/start"}
+	o = exchange(t.Context(), t, a, attempt(t), broken)
+	if o.err == nil || len(o.events) != 0 {
+		t.Fatalf("failed write: %v %+v", o.err, o.events)
+	}
+
+	// Cancelled while waiting for the reply: the refusal does not replace it.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	late := &script{frames: []string{initialized, thread, `{"id":2,"error":{"message":"secret"}}`},
+		beforeRead: func(s *script, _ context.Context) {
+			if len(s.frames) == 1 {
+				cancel()
+			}
+		}}
+	o = exchange(ctx, t, a, attempt(t), late)
+	if !errors.Is(o.err, context.Canceled) || len(o.events) != 0 {
+		t.Fatalf("cancelled: %v %+v", o.err, o.events)
 	}
 }
 

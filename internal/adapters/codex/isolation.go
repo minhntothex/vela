@@ -21,11 +21,12 @@ const (
 	sourcesLoaded  refusal = "Codex loaded project instructions although they are off"
 	noThreadList   refusal = "Codex could not report the MCP servers of the thread"
 	serverLeft     refusal = "Codex kept an MCP server that Vela could not turn off"
+	// These two concern turn/start itself.
+	requestTooLarge refusal = "The request to Codex is too large to send"
+	turnRefused     refusal = "Codex refused to start the turn"
 )
 
 const (
-	// config/read returns the whole configuration in one frame.
-	maxConfigBytes = 1 << 20
 	maxServerPages = 64
 	// IDs 0 to 3 are initialize, thread/start, turn/start and turn/interrupt.
 	configRequest = 4
@@ -67,9 +68,7 @@ func (s *state) settings(ctx context.Context, cwd string, a Adapter) (config map
 			Servers map[string]json.RawMessage `json:"mcp_servers"`
 		}
 	}
-	s.frameLimit = maxConfigBytes
 	err = s.query(ctx, configRequest, "config/read", map[string]any{"cwd": cwd}, &read, noServerList)
-	s.frameLimit = 0
 	if err != nil || read.Config == nil {
 		return nil, nil, noServerList
 	}

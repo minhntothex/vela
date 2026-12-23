@@ -94,6 +94,8 @@ while IFS= read -r line; do
   *'"method":"turn/start"'*)
     status=completed
     [ -f "$dir/fail" ] && status=failed
+    [ -f "$dir/noturn" ] && { echo '{"id":2,"error":{"code":1,"message":"no turn today"}}'; continue; }
+    [ -f "$dir/mute" ] && { echo '{"id":2,"error":{"code":1}}'; continue; }
     echo '{"id":2,"result":{"turn":{"id":"u","status":"inProgress"}}}'
     echo '{"method":"item/completed","params":{"threadId":"t","turnId":"u","item":{"id":"i","type":"agentMessage","phase":"final_answer","text":"done"}}}'
     printf '{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"u","status":"%s"}}}\n' $status ;;
@@ -303,11 +305,17 @@ func TestRefusalAtStartFailsDefinitelyAndRetries(t *testing.T) {
 		profile             storage.Profile
 		input               string
 		inWorkspace         bool
+		turnSent            bool // Codex answered turn/start itself with an error.
 		broken, fixed       func(*capabilityRun)
 	}
 	flags := func(name, agent, flag, reason string, p storage.Profile) refusal {
 		broken, fixed := flagged(flag)
 		return refusal{name: name, agent: agent, reason: reason, profile: p, broken: broken, fixed: fixed}
+	}
+	turn := func(name, flag, reason string) refusal {
+		tc := flags(name, "codex", flag, reason, storage.Profile{})
+		tc.turnSent = true
+		return tc
 	}
 	for _, tc := range []refusal{
 		flags("extra tool", "claude", "tool", claudeStart, storage.Profile{}),
@@ -334,6 +342,8 @@ func TestRefusalAtStartFailsDefinitelyAndRetries(t *testing.T) {
 		{name: "instructions loaded", agent: "codex", reason: "Codex loaded project instructions although they are off",
 			broken: func(c *capabilityRun) { c.put("AGENTS.md", "rule"); c.flag("loaded", true) },
 			fixed:  func(c *capabilityRun) { c.flag("loaded", false) }},
+		turn("turn refused", "noturn", "no turn today"),
+		turn("turn refused in silence", "mute", "Codex refused to start the turn"),
 	} {
 		t.Run(tc.agent+" "+tc.name, func(t *testing.T) {
 			source := oneClaudeStep
@@ -360,8 +370,8 @@ func TestRefusalAtStartFailsDefinitelyAndRetries(t *testing.T) {
 			if got := detail.Steps[0].Attempts; len(got) != 1 || got[0].Reason != "Agent: "+tc.reason || got[0].Uncertain {
 				t.Fatalf("attempts %+v", got)
 			}
-			if _, sent := c.rpc()["turn/start"]; sent {
-				t.Fatal("a refused step started a turn")
+			if _, sent := c.rpc()["turn/start"]; sent != tc.turnSent {
+				t.Fatalf("turn/start sent = %t", sent)
 			}
 			retry, err := c.r.PreviewControl(c.ctx, ControlPreviewRequest{RunID: runID, Action: "retry"})
 			check(t, err)

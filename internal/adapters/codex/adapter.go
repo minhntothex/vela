@@ -17,11 +17,12 @@ import (
 	"github.com/minhntothex/vela/internal/process"
 )
 
-// MaxFrameBytes limits a JSONL frame excluding its newline. Only the reply to
-// config/read may be larger, up to maxConfigBytes, which Receive must enforce
+// MaxFrameBytes limits a JSONL frame in either direction, excluding its
+// newline. It holds a resolved prompt of 1 MiB with every byte escaped to six,
+// as sent and as Codex echoes it, plus the envelope. Receive must enforce it
 // before allocating an unbounded buffer. Send and Receive honor context
 // independently, and canceling a read must leave the stream usable for interrupt.
-const MaxFrameBytes = 256 << 10
+const MaxFrameBytes = 8 << 20
 
 const shutdownLimit = 3 * time.Second
 
@@ -184,9 +185,21 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		params["effort"] = a.Effort
 	}
 	if err := s.send(startup, request(2, "turn/start", params)); err != nil {
-		return err
+		if !errors.Is(err, requestTooLarge) {
+			return err // Part of it may have arrived.
+		}
+		refused = true
+		terminal = &executor.Result{Status: executor.Failed, Reason: string(requestTooLarge)}
+		return nil
 	}
 	result, err := s.awaitTurn(ctx, startup)
+	// No turn started. refused stays false, so the message of Codex is shown.
+	if errors.Is(err, turnRefused) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		result, err = executor.Result{Status: executor.Failed, Reason: string(turnRefused)}, nil
+	}
 	if err == nil {
 		terminal = &result
 	}
@@ -204,8 +217,11 @@ func (s *state) send(ctx context.Context, value any) error {
 		return err
 	}
 	data, err := json.Marshal(value)
-	if err != nil || len(data) > MaxFrameBytes {
-		return errors.New("invalid or oversized Codex request")
+	if err != nil {
+		return errors.New("invalid Codex request")
+	}
+	if len(data) > MaxFrameBytes {
+		return requestTooLarge
 	}
 	if err := s.session.Send(ctx, append(data, '\n')); err != nil {
 		if ctx.Err() != nil {

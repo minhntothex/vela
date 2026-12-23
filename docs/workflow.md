@@ -135,7 +135,7 @@ After a loop, `steps.X` reads the last round whose verdict step ran. If that rou
 
 Round 1 keeps each step ID. Later copies reserve IDs such as `test-r2`; the loop also reserves `fix_rounds-limit`. Do not use generated IDs for your own steps. A workflow can have at most 100 expanded steps, including steps outside the loop and its limit record.
 
-- A Codex request is limited to 256 KiB of encoded JSON, including its prompt. A larger request fails and its attempt is uncertain.
+- A resolved prompt is at most 1 MiB, and Vela sends all of it to Codex. Codex 0.180.0 accepts at most 1,048,576 characters. If Codex refuses a turn, the step fails with its message and can be retried. A single message from Codex over 8 MiB ends the attempt as uncertain.
 - A declared output over 1 MiB is refused.
 - A workspace file output whose content did not change since dispatch is refused. Prefer `final_response` or `stdout` for reports that may repeat identical text.
 

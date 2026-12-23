@@ -15,7 +15,6 @@ import (
 )
 
 const maxEarly = 32
-const maxEarlyBytes = 1 << 20
 
 var errProtocol = errors.New("invalid Codex App Server message")
 
@@ -28,7 +27,8 @@ type frame struct {
 }
 
 func rpcID(raw json.RawMessage) (string, bool) {
-	if len(raw) == 0 {
+	// An ID of a server request is kept until the attempt ends.
+	if len(raw) == 0 || len(raw) > 256 {
 		return "", false
 	}
 	if raw[0] == '"' {
@@ -55,7 +55,7 @@ func (s *state) receive(ctx context.Context) (frame, int, error) {
 		}
 		return f, 0, errors.New("Codex App Server disconnected before terminal result")
 	}
-	if len(data) > max(s.frameLimit, MaxFrameBytes) || !utf8.Valid(data) || !object(bytes.Trim(data, " \t\r\n"), &f) {
+	if len(data) > MaxFrameBytes || !utf8.Valid(data) || !object(bytes.Trim(data, " \t\r\n"), &f) {
 		return f, 0, errProtocol
 	}
 	if len(f.ID) != 0 {
@@ -80,7 +80,6 @@ type state struct {
 	finalID, finalText string
 	serverRequests     map[string]struct{}
 	failure            string
-	frameLimit         int
 	// serverStarted records a start-up notice of any MCP server.
 	serverStarted bool
 }
@@ -264,6 +263,7 @@ func (s *state) awaitTurn(ctx, startup context.Context) (executor.Result, error)
 		}
 	}()
 	interruptSent, acknowledged := false, false
+	ran := false // A turn or an item showed before the reply to turn/start.
 	for {
 		if ctx.Err() != nil && stop == nil {
 			waitCtx, stop = context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
@@ -284,6 +284,7 @@ func (s *state) awaitTurn(ctx, startup context.Context) (executor.Result, error)
 			return executor.Result{}, err
 		}
 		if f.Method != nil {
+			ran = ran || s.turn == "" && (strings.HasPrefix(*f.Method, "turn/") || strings.HasPrefix(*f.Method, "item/"))
 			permission, err := s.answer(waitCtx, f)
 			if err != nil {
 				return executor.Result{}, err
@@ -293,7 +294,8 @@ func (s *state) awaitTurn(ctx, startup context.Context) (executor.Result, error)
 			}
 			if s.turn == "" {
 				earlyBytes += size
-				if len(early) >= maxEarly || earlyBytes > maxEarlyBytes {
+				// One echo of the prompt may arrive before the reply.
+				if len(early) >= maxEarly || earlyBytes > MaxFrameBytes {
 					return executor.Result{}, errors.New("Codex early notification buffer exceeded")
 				}
 				early = append(early, earlyEvent{f, permission})
@@ -311,6 +313,10 @@ func (s *state) awaitTurn(ctx, startup context.Context) (executor.Result, error)
 				Turn turnState
 			}
 			if err := s.decodeReply(f, &started); err != nil {
+				// Only an error with nothing of a turn before it shows that none ran.
+				if !ran && object(f.Error, &struct{}{}) {
+					return executor.Result{}, turnRefused
+				}
 				return executor.Result{}, err
 			}
 			if strings.TrimSpace(started.Turn.ID) == "" || started.Turn.Status != "inProgress" {
