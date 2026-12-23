@@ -183,6 +183,8 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | W1.0 | X2 | L1.3 | A profile option lets Claude edit workspace files without asking. Off by default. | Accepted in `5acaf74` |
 | L2.1 | X2 | L1.3, W1.0 | Edit loops in the panel and YAML. | Accepted in `5b36b5d` |
 | L2.2a | X2 | L2.1 | Guide, example workflow and review prompt. | Accepted in `fa140a6` |
-| L2.2 | X2 | L1.6, L2.2a | Rounds and the limit decision in the interface, with a WebView smoke. | Active |
-| L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Active |
-| L3.2 | X1 | L2.2, L3.1 | Integrated checks, then a live run authorized by the user. | Planned |
+| L2.2 | X2 | L1.6, L2.2a | Rounds and the limit decision in the interface, with a WebView smoke. | Accepted in `ed54387` |
+| L3.1 | X1 | L1.6 | Offline acceptance and a 100-step measurement. | Accepted in `d8e1c89` |
+| L3.1p | X1 | L3.1 | Preview and start of a 100-step looped run stay fast, with the same forecast. | Active |
+| L2.2r | X2 | L2.2 | Run list, pending outputs and control summaries use step names and rounds, not generated IDs. | Active |
+| L3.2 | X1 | L3.1p, L2.2r | Integrated checks, then a live run authorized by the user. | Planned |
