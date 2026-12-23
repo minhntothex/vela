@@ -3,7 +3,6 @@ import { Status, type RunSummary } from '../../bindings/github.com/minhntothex/v
 import { Icon } from '../../components/Icon'
 import { stateMarks } from '../../components/ui/state-mark'
 import { decisionLabel, formatDuration, formatWhen, shortRunId, statusClass, statusLabel } from './runFormat'
-import './executions.css'
 
 export function RunList({
   items,
@@ -52,7 +51,7 @@ export function RunList({
           <span className="ml-auto flex flex-wrap items-center justify-end gap-3">
             {decision && <span className="text-xs font-[550] whitespace-nowrap text-warning">{decision}</span>}
             {duration && <small className="min-w-[52px] text-right text-xs whitespace-nowrap text-muted-foreground">{duration}</small>}
-            <span className={`state ${state} flex w-[132px] min-w-0 items-center gap-1.5 text-xs font-[550] before:hidden ${stateMarks[state].tone}`}>
+            <span className={`state ${state} flex w-[132px] min-w-0 items-center gap-1.5 text-xs font-[550] ${stateMarks[state].tone}`}>
               <Icon name={stateMarks[state].icon} size={14} />{statusLabel(run.status)}
             </span>
             <Icon name="right" size={14} />

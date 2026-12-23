@@ -36,7 +36,7 @@ function StepModel({ step, base, value, disabled, onChange }: {
   return <details className="border-t border-border">
     <summary ref={summary} className="py-2">{step.ID} · {AGENTS[step.Agent] ?? step.Agent} · {words(now)}{value && ' · Changed for this run'}</summary>
     {/* A new key starts the fields again from the profile's values. */}
-    <fieldset key={resets} disabled={disabled} aria-label={`Model and effort for ${step.ID}`} className="m-0 min-w-0 border-0 p-0">
+    <fieldset key={resets} disabled={disabled} aria-label={`Model and effort for ${step.ID}`} className="min-w-0">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] items-start gap-3 pb-3">
         <ModelFields agent={step.Agent} model={now.model} effort={now.effort}
           onChange={next => onChange(next.model === base.model && next.effort === base.effort ? undefined : next)} />

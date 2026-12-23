@@ -147,7 +147,7 @@ export function LiveLog({
         <Icon name="search" size={14} />
         <input
           type="search"
-          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-foreground focus-visible:outline-none"
+          className="min-w-0 flex-1 text-xs text-foreground focus-visible:outline-none"
           aria-label="Search logs"
           placeholder="Search log lines"
           value={query}

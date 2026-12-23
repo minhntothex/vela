@@ -250,12 +250,12 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
           <h3 className="text-[13px]">Local workflows</h3>
           <Button variant="link" disabled={busy} onClick={() => { clear(); void refresh() }}>Refresh</Button>
         </div>
-        {panel && <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
+        {panel && <fieldset disabled={busy} className="min-w-0">
           <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border py-3">
             {panel === 'import' && <>
               <h3 className="w-full text-[13px]">Import a workflow</h3>
               <p className={'m-0 w-full ' + muted}>Import saves a new local copy. It does not grant trust, open referenced files or run steps.</p>
-              <input type="file" className="m-0 w-full border-0 bg-transparent p-0 text-xs" aria-label="Choose YAML file" accept=".yaml,.yml"
+              <input type="file" className="m-0 w-full text-xs" aria-label="Choose YAML file" accept=".yaml,.yml"
                 onChange={e => {
                   const file = e.target.files?.[0]
                   if (file) readFile(file)
