@@ -14,9 +14,9 @@ The code base is v1.3.0 at `1cd5ff3`. veloC0x plans, reviews and integrates. vel
 | K2.1 | C2 | K1.3 | Profile form, preview text, monitor and guide. |
 | K1.4 | C1 | K1.3 | Model and effort for one run, in the backend. |
 | K2.2 | C2 | K2.1, K1.4 | Model and effort in the run dialog, with a WebView smoke. |
-| K3.1 | C1 | K2.2 | Offline acceptance through the app layer, then a capped live run. |
+| K3.1 | C1 | K1.4 | Offline acceptance through the app layer, then a capped live run. |
 
-K1.1 runs beside K1.2, and K2.1 beside K1.4.
+K1.1 runs beside K1.2, K2.1 beside K1.4, and K3.1 beside K2.2, because it needs only the backend.
 
 ## Rules for every step
 
