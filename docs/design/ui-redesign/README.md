@@ -6,7 +6,7 @@ Harbor 3 extended to every screen: Overview, Projects, Workflows library and edi
 
 Management screens use one scrolling column with hairline rows, without cards or badges. Fields and copy follow the React app as of v1.0.0, with sample data. The editor mock now shows Agent and Profile on a step; Model and Effort sit on the agent profile. The Run dialog is not drawn.
 
-Add `#settings` or `#agents-dark` to the file URL to open a screen directly. Behavior was exercised in jsdom. Layout has not been checked in a browser yet.
+Add `#settings` or `#agents-dark` to the file URL to open a screen directly. Behavior was exercised in jsdom. The live monitor was opened in Chrome on 2026-12-23 and drew as intended. The user approved this version provisionally; see the [delivery plan](plan.md) for how it is used.
 
 ## [Harbor 3](harbor-v3.html)
 

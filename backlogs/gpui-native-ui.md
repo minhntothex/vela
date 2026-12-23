@@ -2,13 +2,17 @@
 
 [Backlog](README.md)
 
-Replace the WebView and React frontend with a native Rust UI built on GPUI. Planned for v2.0.0 as the base of the [UI redesign](ui-redesign.md).
+Dropped by the user on 2026-12-23. The idea was to replace the WebView and React frontend with a native Rust UI built on GPUI, for GPU rendering and lower memory.
 
-**First question:** How does the Rust UI reach the Go backend: FFI, a local IPC layer, or a backend rewrite? Build a spike under `spikes/gpui/` with one monitor screen and that bridge. Check accessibility and Vietnamese input, and compare launch, idle memory and 100,000-line log scrolling with the [budgets](../docs/testing.md).
+**Why it stopped**
 
-**Known trade-offs**
+- The current app already meets its [budgets](../docs/perf.md#budget-status-summary) for launch, memory and scrolling, so the gain would be small.
+- The interface and its tests would be written again. Multi-line text with an input method, the VoiceOver caret, dialogs and notifications would need code of our own or a bridge.
+- GPUI is before 1.0 and changes often, and a crash on Macs with a Touch Bar was still open.
 
-- GPUI is Rust and the backend is Go, so the UI needs FFI or IPC, or the backend moves to Rust.
-- The existing `frontend/`, its generated bindings, and its tests would be replaced.
-- GPUI API stability, Windows support, accessibility, and IME handling need checking.
-- Upside: GPU rendering and lower idle memory than a WebView.
+**What the spike showed**
+
+- A Go backend process can serve a separate UI process over standard input and output fast enough: a round trip took 0.13 ms at p95, and log events 2.8 ms at 200 a second.
+- The GPUI window was never seen drawing. Every run happened with the screen locked, so rendering, accessibility and Vietnamese input were not checked.
+
+The code is in two local branches that were not pushed, `gpui-spike` and `gpui-host`. Reopen only if the WebView misses a budget that cannot be fixed.

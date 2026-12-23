@@ -222,3 +222,19 @@ For v1.4.3. The Codex adapter refuses any message over 256 KiB, in both directio
 |---|---|---|---|---|
 | F1 | C1 | v1.4.2 | Every prompt Vela can resolve reaches Codex, and the messages that echo it back do not end the turn. A prompt that cannot be sent, or a turn that Codex refuses to start, is a definite failure with a clear reason and can be retried. Memory stays bounded. At most 2 live turns show what Codex 0.180.0 accepts. | Accepted in `fde6806`, [2 live turns](evidence/v1.4.0-capabilities.md#prompt-size-with-codex-01800) |
 | F2 | C2 | v1.4.2 | The interface tests pass three times in a row on a busy machine, without removing or weakening an assertion. A real hang still fails. | Accepted in `2131efa` |
+
+## UI redesign
+
+For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui-redesign` branch, which merges into `main` after U9 and the user's preview.
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| U1 | C3 | v1.4.3 | Tailwind CSS, the shadcn/ui setup and the Harbor tokens work beside the old styles. Every screen keeps its layout and takes the new colors in both themes. | Assigned |
+| U2 | C4 | v1.4.3 | The real screens open in a browser with invented data and no backend, one link for each case in the plan. Nothing of it reaches the production build. | Assigned |
+| U3 | C3 | U1 | The shell follows Harbor: sidebar, rail, ⌘B, wordmark, page header and status. | Planned |
+| U4 | C3 | U2, U3 | The live monitor follows Harbor, with every decision in reach at 640×520 and the log budgets kept. | Planned |
+| U5 | C4 | U2, U3 | The workflow library, editor, YAML view and Run dialog follow Harbor. | Planned |
+| U6 | C4 | U5 | Executions, Overview and notifications follow Harbor. | Planned |
+| U7 | C3 | U4 | Projects, Agents and Settings follow Harbor. | Planned |
+| U8 | C3 | U6, U7 | The old stylesheet and tokens are gone, and no screen changes. | Planned |
+| U9 | C4 | U8 | All tests, the window smokes, keyboard use and the performance budgets pass on the combined result. | Planned |

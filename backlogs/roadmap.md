@@ -50,11 +50,11 @@ Fixes only. See the [steps](../docs/steps.md#long-codex-messages-and-steady-inte
 
 ## v2.0.0
 
-- [UI redesign](ui-redesign.md) in [GPUI](gpui-native-ui.md). Starts with the GPUI spike.
+- [UI redesign](ui-redesign.md) with Tailwind CSS and shadcn/ui on the existing React app. [Plan](../docs/design/ui-redesign/plan.md).
 
 ## v3.0.0
 
-- [AGY adapter](agy-adapter.md).
+- [AGY adapter](agy-adapter.md). Trials come first, when the account has quota again. They decide whether it can move ahead of v2.0.0.
 
 
 ## Next
@@ -81,7 +81,7 @@ Not assigned to a version.
 
 Considered and set aside.
 
-- Tailwind CSS and shadcn/ui for the [UI redesign](ui-redesign.md): replaced by GPUI on 2026-12-20. Reopen if the [GPUI spike](gpui-native-ui.md) fails.
+- [GPUI native UI](gpui-native-ui.md): stopped on 2026-12-23 after a short spike. The current app meets its budgets, and a rewrite would cost more than it gains.
 
 ## Releasing
 
