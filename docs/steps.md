@@ -229,9 +229,9 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| U1 | C3 | v1.4.3 | Tailwind CSS, the shadcn/ui setup and the Harbor tokens work beside the old styles. Every screen keeps its layout and takes the new colors in both themes. | Assigned |
+| U1 | C3 | v1.4.3 | Tailwind CSS, the shadcn/ui setup and the Harbor tokens work beside the old styles. Every screen keeps its layout and takes the new colors in both themes. | Accepted in `2150fd2` |
 | U2 | C4 | v1.4.3 | The real screens open in a browser with invented data and no backend, one link for each case in the plan. Nothing of it reaches the production build. | Assigned |
-| U3 | C3 | U1 | The shell follows Harbor: sidebar, rail, ⌘B, wordmark, page header and status. | Planned |
+| U3 | C3 | U1 | The shell follows Harbor: sidebar, rail, ⌘B, wordmark, page header and status. | Assigned |
 | U4 | C3 | U2, U3 | The live monitor follows Harbor, with every decision in reach at 640×520 and the log budgets kept. | Planned |
 | U5 | C4 | U2, U3 | The workflow library, editor, YAML view and Run dialog follow Harbor. | Planned |
 | U6 | C4 | U5 | Executions, Overview and notifications follow Harbor. | Planned |
