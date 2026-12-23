@@ -232,9 +232,9 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U1 | C3 | v1.4.3 | Tailwind CSS, the shadcn/ui setup and the Harbor tokens work beside the old styles. Every screen keeps its layout and takes the new colors in both themes. | Accepted in `2150fd2` |
 | U2 | C4 | v1.4.3 | The real screens open in a browser with invented data and no backend, one link for each case in the plan. Nothing of it reaches the production build. | Accepted in `f8a9ce2` |
 | U3 | C3 | U1 | The shell follows Harbor: sidebar, rail, ⌘B, wordmark, page header and status. | Accepted in `5d955c7` |
-| U4 | C3 | U2, U3 | The live monitor follows Harbor, with every decision in reach at 640×520 and the log budgets kept. | Assigned |
-| U5 | C4 | U3, U6 | The workflow library, editor, YAML view and Run dialog follow Harbor. | Assigned |
+| U4 | C3 | U2, U3 | The live monitor follows Harbor, with every decision in reach at 640×520 and the log budgets kept. | Accepted in `5bc3383` |
+| U5 | C4 | U3, U6 | The workflow library, editor, YAML view and Run dialog follow Harbor. | Accepted in `66103fc` |
 | U6 | C4 | U2 | Executions, Overview and notifications follow Harbor. | Accepted in `f3ea675`, notifications move to U5 |
-| U7 | C3 | U4 | Projects, Agents and Settings follow Harbor. | Planned |
-| U8 | C3 | U6, U7 | The old stylesheet and tokens are gone, and no screen changes. | Planned |
+| U7 | C3 | U4 | Projects, Agents and Settings follow Harbor. | Assigned |
+| U8 | C4, C3 | U6, U7 | The old stylesheet and tokens are gone, and no screen changes. | Parts outside the U7 screens assigned to C4; the rest follows U7 |
 | U9 | C4 | U8 | All tests, the window smokes, keyboard use and the performance budgets pass on the combined result. | Planned |
