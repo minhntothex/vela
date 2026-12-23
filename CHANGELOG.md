@@ -2,6 +2,27 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.3.0 (2026-12-23)
+
+Bounded loops. A group of steps can repeat until a review passes, up to a limit you set.
+
+- Add a loop under **Workflow settings** or with `loops` in YAML. The last step gives a verdict in its final line, and the loop stops when the verdict meets your rule. See the [guide](docs/workflow.md#repeating-steps) and the [example](docs/examples/loops.yaml).
+- A step can read what the previous round produced, such as the last review.
+- When the rounds are used up, the run pauses and notifies you. Read the last report, then continue with that result or cancel.
+- The preview shows the most agent turns and the longest time a run can take. The monitor groups steps by round.
+- A Claude profile with **Workspace write** has a new **Edit without asking** option, off by default. Vela still asks for dot files, `AGENTS.md`, `CLAUDE.md`, prompt files and context files. Later command steps run the edited code with your account's access. See [editing without asking](docs/workflow.md#editing-without-asking).
+- Declared command output can be up to 1 MiB.
+
+Upgrading updates the local database, and v1.2.0 cannot open it afterwards. Back up `~/Library/Application Support/Vela` first if you may want to return to v1.2.0.
+
+Known limits:
+
+- Loops cannot be nested.
+- Editing workspace files by hand while a run waits at the round limit prevents continuing.
+- A Codex request over 256 KiB fails with an uncertain attempt. macOS refuses a command argument close to 1 MiB.
+- Run search does not match names such as "round 2".
+- In the example, `implement` receives the plan but not the ticket, and nothing reviews the changes that `polish` makes. Check them yourself. See the [live run](docs/evidence/v1.3.0-loops.md).
+
 ## v1.2.0 (2026-12-22)
 
 Conditions. A step can run or be skipped based on a run input or an earlier result.
