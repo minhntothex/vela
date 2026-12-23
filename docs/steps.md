@@ -236,5 +236,5 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U5 | C4 | U3, U6 | The workflow library, editor, YAML view and Run dialog follow Harbor. | Accepted in `66103fc` |
 | U6 | C4 | U2 | Executions, Overview and notifications follow Harbor. | Accepted in `f3ea675`, notifications move to U5 |
 | U7 | C3 | U4 | Projects, Agents and Settings follow Harbor. | Accepted in `82f7a38` |
-| U8 | C4, C3 | U6, U7 | The old stylesheet and tokens are gone, and no screen changes. | Parts outside the U7 screens assigned to C4; the rest follows U7 |
+| U8 | C4, C3 | U6, U7 | The old stylesheet and tokens are gone, and no screen changes. | First part accepted in `d5e6f00`; the rest assigned to C3 |
 | U9 | C4 | U8 | All tests, the window smokes, keyboard use and the performance budgets pass on the combined result. | Planned |
