@@ -213,3 +213,12 @@ For v1.4.2. macOS starts an app from Finder or the Dock with a short `PATH`. Cod
 |---|---|---|---|---|
 | P1 | C1 | v1.4.1 | Vela started with the system `PATH` takes `PATH`, and nothing else, from the user's login shell. A slow, failing or noisy shell cannot block or break the app. A start from a terminal is unchanged. | Accepted in `d0c86d1` |
 | P2 | C2 | v1.4.1 | With Codex 0.180.0, one live step writes a file and one is cancelled, in at most 4 turns. **Interrupt** reads **Available** only if the cancel is confirmed. | Accepted in `f4a8345`, [2 live turns](evidence/v1.4.0-capabilities.md#writing-and-cancelling-with-codex-01800) |
+
+## Long Codex messages and steady interface tests
+
+For v1.4.3. The Codex adapter refuses any message over 256 KiB, in both directions, while a resolved prompt may hold 1 MiB. A longer prompt is not sent, yet the attempt is recorded as uncertain. A longer message from Codex ends a running turn.
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| F1 | C1 | v1.4.2 | Every prompt Vela can resolve reaches Codex, and the messages that echo it back do not end the turn. A prompt that cannot be sent, or a turn that Codex refuses to start, is a definite failure with a clear reason and can be retried. Memory stays bounded. At most 2 live turns show what Codex 0.180.0 accepts. | Open |
+| F2 | C2 | v1.4.2 | The interface tests pass three times in a row on a busy machine, without removing or weakening an assertion. A real hang still fails. | Open |

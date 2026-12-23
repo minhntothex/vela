@@ -41,6 +41,13 @@ Easier authoring. No engine change.
 
 - [Agent capability profiles](agent-capability-profiles.md). [Design](../docs/design/capabilities.md).
 
+## v1.4.3
+
+Fixes only. See the [steps](../docs/steps.md#long-codex-messages-and-steady-interface-tests).
+
+- Codex prompts and messages over 256 KiB.
+- Interface tests that fail on a busy machine.
+
 ## v2.0.0
 
 - [UI redesign](ui-redesign.md) in [GPUI](gpui-native-ui.md). Starts with the GPUI spike.
@@ -55,7 +62,6 @@ Easier authoring. No engine change.
 Not assigned to a version.
 
 - [OpenCode adapter](opencode-adapter.md)
-- A Codex prompt over the 256 KiB request limit fails before it is sent. Make that a definite failure with a clear reason, and check whether the CLI accepts larger requests.
 - [Team workflow parity](team-workflow-parity.md)
 - [Session continuity](session-continuity.md)
 - [Agent questions](agent-questions.md)
@@ -70,7 +76,6 @@ Not assigned to a version.
 - [Standalone runner and API](standalone-runner-and-api.md)
 - [Usage analytics](usage-analytics.md)
 - [Workflow canvas](workflow-canvas.md)
-- Tests that can fail on a busy machine: `LiveLog.perf`, profile saving in `Management` and keyboard navigation in `Shell`. They pass alone.
 
 ## Dropped
 
