@@ -1,0 +1,214 @@
+import type {
+  ApprovalDecisionRequest,
+  ControlPreview,
+  ControlPreviewRequest,
+  LinkedRerunRequest,
+  PermissionInteraction,
+  PermissionResponseRequest,
+  RunPreview,
+  RunRequest,
+  RunResult,
+  StepControlRequest,
+} from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
+import { Status, type ApprovalSummary, type StepDetail } from '../../src/bindings/github.com/minhntothex/vela/internal/storage/models'
+import { StepType } from '../../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
+import {
+  advance,
+  changed,
+  currentStep,
+  endAttempt,
+  findRun,
+  finishLater,
+  liveAttempt,
+  newRun,
+  nextID,
+  notSimulated,
+  outputs,
+  serve,
+  startAttempt,
+  stepDefinition,
+  world,
+  type Run,
+} from '../world'
+
+const result = (run: Run): RunResult =>
+  ({ id: run.detail.runId, status: run.detail.status, step: currentStep(run)?.stepId ?? '', cleanupUncertain: false })
+
+const newRunID = () => (Date.now().toString(16) + nextID('r').slice(2)).slice(-10)
+
+export const PreviewRun = serve((req: RunRequest): RunPreview => {
+  const workflow = world.workflows.find(item => item.id === req.workflowId)!
+  const project = world.projects.find(item => item.id === req.projectId)!
+  const token = nextID('preview')
+  world.previews.set(token, req)
+  const steps = (workflow.definition.Steps ?? []).filter(step => !step.Disabled && step.Type !== StepType.Approval)
+  const loops = (workflow.definition.Loops ?? []).map(loop =>
+    ({ id: loop.ID, first: loop.First, last: loop.Last, rounds: loop.MaxRounds }))
+  return {
+    token, workspace: project.root,
+    loops: loops.length ? loops : undefined,
+    maxAgentTurns: steps.filter(step => step.Type === StepType.Agent).length * (loops[0]?.rounds ?? 1),
+    longestSeconds: 3600,
+    steps: steps.map(step => {
+      const profile = world.profiles.find(item => item.name === step.Profile)
+      const choice = req.modelChoices?.[step.ID]
+      return {
+        id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
+        profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '', prompt: step.Prompt,
+        args: step.Args, pending: null,
+        capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
+          model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
+          changedForRun: Boolean(choice) } : undefined,
+      }
+    }),
+  }
+})
+
+export const CancelRun = serve((token: string): void => { world.previews.delete(token) })
+
+export const StartRun = serve((token: string): RunResult => {
+  const req = world.previews.get(token)
+  if (!req) throw new Error('The preview expired.')
+  world.previews.delete(token)
+  const run = newRun(newRunID(), world.workflows.find(item => item.id === req.workflowId)!,
+    world.projects.find(item => item.id === req.projectId)!, Date.now(), req.inputs as Record<string, string> ?? {})
+  advance(run)
+  return result(run)
+})
+
+export const CancelActiveRun = serve((runID: string): void => {
+  const run = findRun(runID)
+  const step = currentStep(run)
+  if (step && liveAttempt(run)) endAttempt(run, step, Status.Cancelled)
+  else if (step) step.status = Status.Cancelled
+  Object.assign(run.detail, { status: Status.Cancelled, limitReached: false, pendingApproval: null, pendingPermissions: [] })
+  changed(run)
+})
+
+export const PauseRun = serve((runID: string): void => {
+  const run = findRun(runID)
+  run.pauseRequested = true
+  finishLater(run)
+})
+
+export const ResumeRun = serve((runID: string): RunResult => {
+  const run = findRun(runID)
+  advance(run)
+  return result(run)
+})
+
+export const ContinuePastLimit = serve((req: StepControlRequest): RunResult => {
+  const run = findRun(req.runId)
+  currentStep(run)!.status = Status.Completed
+  run.detail.limitReached = false
+  run.detail.nextStep++
+  advance(run)
+  return result(run)
+})
+
+export const RetryStep = serve((req: StepControlRequest): RunResult => {
+  const run = findRun(req.runId)
+  startAttempt(run, currentStep(run)!)
+  changed(run)
+  finishLater(run)
+  return result(run)
+})
+
+export const SkipStep = serve((req: StepControlRequest): void => {
+  const run = findRun(req.runId)
+  currentStep(run)!.status = Status.Skipped
+  run.detail.nextStep++
+  run.detail.status = Status.Paused
+  changed(run)
+})
+
+// A rerun or a run again is a new linked run that keeps the steps before start.
+function child(parent: Run, start: number, feedback?: string): RunResult {
+  const run = newRun(newRunID(), parent.workflow,
+    world.projects.find(item => item.id === parent.detail.projectId) ?? world.projects[0], Date.now(),
+    parent.detail.inputs as Record<string, string>)
+  run.detail.parentRunId = parent.detail.runId
+  run.detail.feedback = feedback || undefined
+  run.detail.fromStep = parent.detail.steps![start].stepId
+  parent.detail.steps!.slice(0, start).forEach((step, i) => {
+    const attempt = step.attempts?.at(-1)
+    run.detail.steps![i] = { ...structuredClone(step), attempts: [],
+      artifacts: outputs(step),
+      reusedFrom: attempt ? { runId: parent.detail.runId, stepId: step.stepId, attemptId: attempt.id } : step.reusedFrom }
+  })
+  run.detail.nextStep = start
+  advance(run)
+  return result(run)
+}
+
+function rerunStart(run: Run, stepId: string): number {
+  const steps = run.detail.steps!
+  let index = Math.max(0, steps.findIndex(step => step.stepId === stepId))
+  while (index > 0 && steps[index - 1].kind === 'approval') index--
+  return index
+}
+
+export const RerunFromStep = serve((req: LinkedRerunRequest): RunResult => {
+  const parent = findRun(req.parentRunId)
+  return child(parent, rerunStart(parent, req.stepId), req.feedback)
+})
+
+export const RunAgain = serve((runID: string): RunResult => child(findRun(runID), 0))
+
+const SUMMARIES: Record<string, string> = {
+  cancel: 'Cancel the run. Completed results stay recorded.',
+  resume: 'Resume the run from its current step.',
+  continue_limit: 'Continue with the last result and resume the run.',
+  retry: 'Run the failed step again in this run.',
+  skip: 'Skip the step without running it. The next step does not start yet.',
+  rerun: 'Start a linked run that reuses the earlier results.',
+  run_again: 'Start a new run from step 1 with no inherited results.',
+}
+
+export const PreviewControl = serve((req: ControlPreviewRequest): ControlPreview => {
+  const run = findRun(req.runId)
+  const ids = (steps: StepDetail[]) => steps.filter(step => !step.limit).map(step => step.stepId)
+  const steps = run.detail.steps!
+  const start = req.action === 'run_again' ? 0 : req.action === 'rerun' ? rerunStart(run, req.stepId)
+    : req.action === 'continue_limit' ? run.detail.nextStep + 1 : run.detail.nextStep
+  const runs = req.action !== 'cancel' && req.action !== 'skip'
+  return {
+    action: req.action, allowed: true, summary: SUMMARIES[req.action] ?? '', sequence: run.detail.lastSequence,
+    reusedSteps: req.action === 'cancel' || req.action === 'run_again' ? [] : ids(steps.slice(0, start)),
+    stepsToRun: runs ? ids(steps.slice(start)) : [],
+    needsFeedback: req.action === 'rerun' && stepDefinition(run, steps[start]).Type === StepType.Agent,
+  }
+})
+
+export const DecideApproval = serve((req: ApprovalDecisionRequest): RunResult => {
+  const run = findRun(req.runId)
+  const approval = run.detail.approvals!.find(item => item.id === req.approvalId)!
+  Object.assign(approval, { decision: req.decision, feedback: req.feedback || undefined, decidedMs: Date.now() })
+  run.detail.pendingApproval = null
+  if (req.decision === 'approved') {
+    currentStep(run)!.status = Status.Completed
+    run.detail.status = Status.Running
+    run.detail.nextStep++
+    advance(run)
+  } else {
+    currentStep(run)!.status = Status.Cancelled
+    run.detail.status = Status.Cancelled
+    changed(run)
+  }
+  return result(run)
+})
+
+export const ReopenApproval = serve((_runID: string, _stepID: string): ApprovalSummary => notSimulated('reopening an expired approval'))
+
+export const PermissionInteractions = serve((runID: string): PermissionInteraction[] =>
+  findRun(runID).detail.pendingPermissions!.map(item => ({
+    id: item.id, stepId: item.stepId, attemptId: item.attemptId, provider: item.provider,
+    requestId: item.requestId, expiresMs: item.expiresMs, interactive: true, reason: world.questions.get(item.id),
+  })))
+
+export const RespondPermission = serve((req: PermissionResponseRequest): void => {
+  const run = findRun(req.runId)
+  run.detail.pendingPermissions = run.detail.pendingPermissions!.filter(item => item.id !== req.permissionId)
+  changed(run)
+  finishLater(run)
+})

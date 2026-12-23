@@ -1,0 +1,190 @@
+// The invented projects, profiles, workflows and runs.
+import type { Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
+import { ConditionOutcome, Status, type Profile, type Project } from '../src/bindings/github.com/minhntothex/vela/internal/storage/models'
+import { OutputSource, StepType, type Definition, type Output, type Step } from '../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
+import { newStep } from '../src/features/workflows/definition'
+import {
+  ask,
+  currentStep,
+  endAttempt,
+  newRun,
+  openApproval,
+  reachLimit,
+  startAttempt,
+  world,
+  type Run,
+} from './world'
+
+const project = (name: string, defaultProfileId: string, extra: Partial<Project> = {}): Project => ({
+  id: name, name, root: `~/code/${name}`, workingDirectory: '.', defaultProfileId,
+  contextFiles: {}, environmentRefs: [], ...extra,
+})
+
+const profiles: Profile[] = [
+  { id: 'builder', name: 'Builder', agent: 'codex', executable: '', model: '', effort: '', permission: 'workspace-write', environmentRefs: [] },
+  { id: 'reviewer', name: 'Reviewer', agent: 'claude', executable: '', model: 'sonnet', effort: 'medium', permission: 'read-files', projectInstructions: true, environmentRefs: [] },
+  { id: 'operator', name: 'Operator', agent: 'claude', executable: '/opt/homebrew/bin/claude', model: 'opus', effort: 'max',
+    permission: 'run-commands', editWithoutAsking: true, projectInstructions: true, mcpServers: true, environmentRefs: ['CI_USER', 'API_KEY'] },
+  { id: 'scout', name: 'Scout', agent: 'claude', executable: '', model: 'haiku', effort: 'low', permission: 'read-only', environmentRefs: [] },
+  { id: 'auditor', name: 'Auditor with every Codex switch turned on', agent: 'codex', executable: '', model: 'gpt-6-luna', effort: 'xhigh',
+    permission: 'read-only', projectInstructions: true, mcpServers: true, skills: true, environmentRefs: [] },
+]
+
+const file = (Source: OutputSource, Filename: string, Values?: string[]): Output =>
+  ({ Source, Filename, Path: '', Required: true, Values })
+
+const step = (ID: string, Type: StepType, extra: Partial<Step> = {}): Step =>
+  ({ ...newStep(Type), ID, Timeout: (Type === StepType.Approval ? 0 : 600e9) as Step['Timeout'], ...extra })
+
+const plan = step('plan', StepType.Agent, { Profile: 'Reviewer',
+  Prompt: 'Inspect the project and propose a testable plan for this task.\nDo not change files. Return the plan in Markdown.\n{{ inputs.task }}',
+  Outputs: { plan: file(OutputSource.FinalResponse, 'plan.md') } })
+const implement = step('implement', StepType.Agent, { Agent: 'codex', Profile: 'Builder',
+  Prompt: 'Implement the following plan with tests. Do not commit or push.\n{{ steps.plan.outputs.plan.content }}' })
+const test = step('test', StepType.Command, { Executable: 'go', Args: ['test', '-v', './...'],
+  Outputs: { results: file(OutputSource.Stdout, 'tests.txt') } })
+const review = step('review', StepType.Agent, { Profile: 'Reviewer',
+  Prompt: 'Review the changes against the plan. Identify blocking issues and missing tests. Do not edit files.\nPlan:\n{{ steps.plan.outputs.plan.content }}\nTests:\n{{ steps.test.outputs.results.content }}',
+  Outputs: { report: file(OutputSource.FinalResponse, 'review.md') } })
+const approve = step('approve', StepType.Approval, { Action: 'Show the local diff summary', Target: 'summary',
+  Reason: 'Inspect the test result and review before finishing.',
+  Evidence: ['steps.test.outputs.results', 'steps.review.outputs.report'] })
+const summary = step('summary', StepType.Command, { Executable: 'git', Args: ['diff', '--stat'] })
+
+const workflow = (id: string, definition: Omit<Definition, 'Version'>): Workflow =>
+  ({ id, versionId: `${id}-v1`, definition: { Version: 1, ...definition } })
+
+const workflows = [
+  workflow('feature-review', { Name: 'Feature review', Inputs: { task: { Type: 'string', Required: true } },
+    Steps: [plan, implement, test, review, approve, summary] }),
+  workflow('bug-fix', { Name: 'Bug fix', Inputs: { task: { Type: 'string', Required: true } },
+    Steps: [
+      step('fix', StepType.Agent, { Agent: 'codex', Profile: 'Builder', Prompt: 'Fix this bug.\n{{ inputs.task }}' }),
+      test,
+      step('review', StepType.Agent, { Profile: 'Reviewer', Prompt: 'Review the fix. End with PASS or CHANGES on its own line.',
+        Outputs: { report: file(OutputSource.FinalResponse, 'review.md'),
+          verdict: file(OutputSource.FinalLine, 'verdict.txt', ['CHANGES', 'PASS']) } }),
+      summary,
+    ],
+    Loops: [{ ID: 'fix_rounds', First: 'fix', Last: 'review', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 2 }] }),
+  workflow('release-notes', { Name: 'Release notes', Inputs: { announce: { Type: 'string', Required: false } },
+    Steps: [
+      step('draft', StepType.Agent, { Profile: 'Reviewer', Prompt: 'Draft release notes from the recent changes.',
+        Outputs: { notes: file(OutputSource.FinalResponse, 'notes.md') } }),
+      step('announce', StepType.Command, { Executable: 'make', Args: ['announce'],
+        When: [{ Ref: 'inputs.announce', Test: 'present', Value: null }] }),
+      step('check', StepType.Command, { Executable: 'make', Args: ['lint-docs'] }),
+    ] }),
+  workflow('dependency-update', { Name: 'Dependency update with a security review, a staged rollout and release notes for every service',
+    Inputs: null, Steps: [plan, implement, test, review] }),
+  workflow('docs-check', { Name: 'Documentation check', Inputs: null,
+    Steps: [
+      step('links', StepType.Command, { Executable: 'make', Args: ['check-links'] }),
+      step('spelling', StepType.Command, { Executable: 'make', Args: ['spelling'], Disabled: true }),
+      step('report', StepType.Agent, { Profile: 'Scout', Prompt: 'Summarize the broken links.' }),
+    ] }),
+  workflow('quick-look', { Name: 'Quick look', Inputs: null,
+    Steps: [step('look', StepType.Agent, { Profile: 'Scout', Prompt: 'Describe this project in three lines.' })] }),
+]
+
+const MINUTE = 60_000
+
+interface Seed {
+  id: string
+  workflow: string
+  project: string
+  ago: number
+  // How many steps have completed.
+  done: number
+}
+
+// Completes the first steps of a run, a few seconds each.
+function seed({ id, workflow: workflowId, project: projectId, ago, done }: Seed): [Run, number] {
+  let at = Date.now() - ago * MINUTE
+  const chosen = workflows.find(item => item.id === workflowId)!
+  const inputs: Record<string, string> = chosen.definition.Inputs?.task ? { task: 'Fix cache expiry' } : {}
+  const run = newRun(id, chosen, world.projects.find(item => item.id === projectId)!, at, inputs)
+  for (const step of run.detail.steps!.slice(0, done)) {
+    run.detail.nextStep++
+    if (step.limit) continue
+    if (step.kind === 'approval') {
+      openApproval(run, step, at)
+      Object.assign(run.detail.approvals!.at(-1)!, { decision: 'approved', decidedMs: at += 8000 })
+      run.detail.pendingApproval = null
+      step.status = Status.Completed
+      continue
+    }
+    startAttempt(run, step, at)
+    endAttempt(run, step, Status.Completed, at += [24, 72, 9, 18, 4][run.detail.nextStep % 5] * 1000)
+  }
+  run.detail.status = run.detail.nextStep === run.detail.steps!.length ? Status.Completed : Status.Running
+  return [run, at]
+}
+
+function attempt(run: Run, at: number, status: Status, reason?: string, lines?: number) {
+  startAttempt(run, currentStep(run)!, at, lines)
+  if (status !== Status.Running) endAttempt(run, currentStep(run)!, status, at + 30_000, reason)
+  run.detail.status = status
+}
+
+// A command of 4 KiB, to check that all of it can be read before answering.
+export const question = ['set -euo pipefail', 'cd ~/code/atlas',
+  ...Array.from({ length: 80 }, (_, i) => `go test ./internal/cache -run 'TestExpiry/case_${String(i + 1).padStart(2, '0')}' -count=1`),
+].join('\n').slice(0, 4096)
+
+export function seedWorld(longLogLines: number) {
+  world.projects = [
+    project('atlas', 'reviewer', { contextFiles: { rules: 'docs/rules.md' } }),
+    project('beacon', ''),
+    project('atlas-infrastructure-and-deployment-tooling', 'operator',
+      { root: '~/code/platform/shared/services/atlas-infrastructure-and-deployment-tooling', workingDirectory: 'deploy/environments' }),
+  ]
+  world.active = 'atlas'
+  world.profiles = structuredClone(profiles)
+  world.workflows = structuredClone(workflows)
+  world.trusted = new Set(['feature-review-v1'])
+
+  // Older history, so that the list has a second page.
+  for (let i = 30; i > 0; i--) {
+    const workflowId = ['feature-review', 'release-notes'][i % 2]
+    const [run] = seed({ id: ((i * 0x1f3a5b7c9d) % 0xffffffffff).toString(16).padStart(10, '0'), workflow: workflowId,
+      project: ['atlas', 'beacon'][i % 3 % 2], ago: 1500 + i * 700, done: 99 })
+    run.detail.status = Status.Completed
+  }
+
+  let [run, at] = seed({ id: '3310fa92c7', workflow: 'feature-review', project: 'atlas', ago: 1400, done: 1 })
+  attempt(run, at, Status.Cancelled, 'Cancelled by you.')
+  ;[run, at] = seed({ id: 'e5607d18aa', workflow: 'feature-review', project: 'beacon', ago: 300, done: 2 })
+  attempt(run, at, Status.Failed, 'exit status 1')
+  attempt(run, at + MINUTE, Status.Failed, 'exit status 1: TestCacheExpiry expected a refreshed entry')
+  ;[run] = seed({ id: '04ab9f3c65', workflow: 'feature-review', project: 'atlas', ago: 120, done: 99 })
+
+  // Its announce step had no input to announce, so the condition skipped it.
+  ;[run, at] = seed({ id: 'c93e51a7d0', workflow: 'release-notes', project: 'atlas', ago: 26, done: 1 })
+  Object.assign(run.detail.steps![1], { status: Status.Skipped, conditionDecision: {
+    outcome: ConditionOutcome.ConditionOwnFalse, results: [{ ref: 'inputs.announce', test: 'present', match: false }] } })
+  run.detail.nextStep = 2
+  attempt(run, at, Status.Completed)
+  run.detail.nextStep = 3
+
+  // Both rounds of the loop asked for changes.
+  ;[run] = seed({ id: '5b8e0a7c31', workflow: 'bug-fix', project: 'atlas', ago: 14, done: 6 })
+  reachLimit(run)
+
+  ;[run] = seed({ id: 'a1f4c09e2b', workflow: 'feature-review', project: 'atlas', ago: 4, done: 4 })
+  openApproval(run, currentStep(run)!, Date.now() - 2 * MINUTE)
+
+  ;[run] = seed({ id: '9c21be77d4', workflow: 'feature-review', project: 'atlas', ago: 3, done: 3 })
+  attempt(run, Date.now() - MINUTE, Status.Running)
+  ask(run, currentStep(run)!, question)
+
+  ;[run] = seed({ id: '2d8e4a90b6', workflow: 'feature-review', project: 'beacon', ago: 45, done: 2 })
+  run.detail.status = Status.Paused
+  ;[run, at] = seed({ id: '6fa013bc58', workflow: 'feature-review', project: 'atlas', ago: 500, done: 1 })
+  attempt(run, at, Status.Interrupted, 'Vela closed while the step was running.')
+
+  // Log lines are 40 ms apart, so the attempt starts that long ago.
+  const logSpan = longLogLines * 40
+  ;[run] = seed({ id: '7bd20c4e11', workflow: 'feature-review', project: 'beacon', ago: logSpan / MINUTE + 3, done: 1 })
+  attempt(run, Date.now() - logSpan, Status.Running, undefined, longLogLines)
+}

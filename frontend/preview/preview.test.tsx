@@ -1,0 +1,155 @@
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { Info } from '../src/bindings/github.com/minhntothex/vela/internal/desktop/service'
+import { Vela } from '../src/Vela'
+import { cases, openCase, type CaseID } from './cases'
+import { onNotSimulated, reset, world } from './world'
+
+// The test runs with the desktop's Vite config, so the swaps are made here.
+vi.mock('@wailsio/runtime', () => import('./fixtures/runtime'))
+vi.mock('../src/bindings/github.com/minhntothex/vela/internal/app/executions', () => import('./fixtures/executions'))
+vi.mock('../src/bindings/github.com/minhntothex/vela/internal/app/management', () => import('./fixtures/management'))
+vi.mock('../src/bindings/github.com/minhntothex/vela/internal/app/runs', () => import('./fixtures/runs'))
+vi.mock('../src/bindings/github.com/minhntothex/vela/internal/app/local', () => import('./fixtures/local'))
+vi.mock('../src/bindings/github.com/minhntothex/vela/internal/desktop/service', () => import('./fixtures/service'))
+
+// The default second is too short when the whole suite runs on a busy machine.
+configure({ asyncUtilTimeout: 10_000 })
+
+let errors: ReturnType<typeof vi.spyOn>
+beforeEach(() => { errors = vi.spyOn(console, 'error') })
+afterEach(() => {
+  cleanup()
+  reset()
+  expect(errors).not.toHaveBeenCalled()
+  errors.mockRestore()
+})
+
+function open(id: CaseID, options: { stepTime?: number } = {}) {
+  const chosen = openCase(id, 'dark', { lines: 2000, delay: 100, tick: 20, stepTime: 20, ...options })
+  render(<Vela info={Info()} />)
+  if ('screen' in chosen) fireEvent.click(document.querySelector(`nav button[aria-label="${chosen.screen}"]`)!)
+  setTimeout(() => { world.started = true })
+}
+
+// What shows that each case is the one its link promises.
+const shows: Record<CaseID, () => Promise<unknown>> = {
+  approval: async () => {
+    await screen.findByLabelText('Workflow approval')
+    await screen.findByRole('button', { name: 'Inspect review.md' })
+  },
+  question: async () => {
+    const box = await screen.findByLabelText('claude request for step review')
+    expect(box.textContent).toHaveLength(4096)
+  },
+  failed: () => screen.findByRole('button', { name: 'Retry test' }),
+  'loop-limit': async () => {
+    await screen.findByText('Loop fix_rounds used all 2 rounds')
+    await screen.findByText('CHANGES')
+  },
+  'long-log': async () => {
+    const shown = /–[\d,]+ of [\d,]+$/
+    const count = () => Number(screen.getByText(shown).textContent!.split(' of ')[1].replace(',', ''))
+    await screen.findByText(shown)
+    // Only the last page is loaded, and lines keep arriving.
+    const first = count()
+    expect(first).toBeGreaterThanOrEqual(200)
+    expect(first).toBeLessThan(2000)
+    screen.getByRole('button', { name: 'Load older' })
+    await waitFor(() => expect(count()).toBeGreaterThan(first))
+  },
+  completed: () => screen.findByText('Condition not met'),
+  overview: () => screen.findByText(/exit status 1: TestCacheExpiry/),
+  library: () => screen.findByText('Release notes'),
+  history: () => screen.findByText('Page 1 · 25 runs'),
+  projects: () => screen.findByText('~/code/beacon'),
+  agents: () => screen.findByText('Reviewer'),
+  settings: () => screen.findByText('Run defaults'),
+  empty: () => screen.findByText('No pending decisions.'),
+  errors: () => screen.findByText(/Could not load local workflows/),
+  slow: async () => {
+    await screen.findByText('Loading pending decisions…')
+    await screen.findByText(/exit status 1: TestCacheExpiry/)
+  },
+}
+
+test.each(Object.keys(cases) as CaseID[])('the %s case shows its screen', async id => {
+  open(id)
+  await shows[id]()
+  expect(document.querySelector('main')!.dataset.theme).toBe('Dark')
+})
+
+const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
+const runState = () => document.querySelector('.em-header .state')!.textContent
+
+test('approving completes the run and says so', async () => {
+  open('approval')
+  await press('Approve and continue')
+  await waitFor(() => expect(runState()).toBe('Completed'))
+  within(screen.getByRole('region', { name: 'Notifications' })).getByText('Run completed')
+})
+
+test('a rejected run reruns to a new approval that keeps the earlier evidence', async () => {
+  open('approval')
+  await press('Reject')
+  await press('Rerun with feedback')
+  await press('Confirm')
+  await screen.findByRole('button', { name: /^Parent run/ })
+  // The test step is reused; only the review runs again.
+  await screen.findByRole('button', { name: 'Inspect tests.txt' })
+  screen.getByRole('button', { name: 'Inspect review.md' })
+})
+
+test('allowing a tool lets the run reach its approval', async () => {
+  open('question')
+  await press('Allow tool')
+  await screen.findByLabelText('Workflow approval')
+})
+
+test('continuing past the limit completes the run', async () => {
+  open('loop-limit')
+  await press('Continue with last result')
+  await press('Confirm')
+  await waitFor(() => expect(runState()).toBe('Completed'))
+})
+
+test('retrying adds an attempt and cancelling stops the run', async () => {
+  // Slow steps, so that the run can be cancelled while one runs.
+  open('failed', { stepTime: 60_000 })
+  await press('Retry test')
+  await press('Confirm')
+  await screen.findByText('Attempt 3')
+  await press('Cancel')
+  await press('Confirm')
+  await waitFor(() => expect(runState()).toBe('Cancelled'))
+  await press('Run again')
+  await press('Confirm')
+  await screen.findByRole('button', { name: /^Parent run/ })
+})
+
+test('a run starts from its dialog', async () => {
+  open('library')
+  fireEvent.click(await screen.findByRole('button', { name: 'Feature review' }))
+  await press('Run…')
+  fireEvent.change(await screen.findByRole('textbox', { name: 'task' }), { target: { value: 'Add a cache' } })
+  await press('Preview run')
+  await press('Start run')
+  // It runs to its own approval.
+  await screen.findByLabelText('Workflow approval')
+})
+
+test('a saved profile stays, and what is not simulated says so', async () => {
+  const notice = vi.fn()
+  open('agents')
+  onNotSimulated(notice)
+  await press('Add profile')
+  fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Planner' } })
+  await press('Save profile')
+  await screen.findByText('Planner')
+
+  fireEvent.click(document.querySelector('nav button[aria-label="Workflows"]')!)
+  await press('Import YAML')
+  fireEvent.change(screen.getByRole('textbox', { name: 'Workflow YAML' }), { target: { value: 'version: 1' } })
+  await press('Import copy')
+  await waitFor(() => expect(notice).toHaveBeenCalledWith('The preview does not simulate importing YAML.'))
+})
