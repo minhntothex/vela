@@ -7,6 +7,7 @@ import { Icon } from './components/Icon'
 import { moveSelection } from './components/navigation'
 import { PageHeader } from './components/PageHeader'
 import { Button } from './components/ui/button'
+import { stateMarks } from './components/ui/state-mark'
 import { Workflows } from './features/workflows/Workflows'
 import { LiveMonitor } from './features/monitor/LiveMonitor'
 import { Appearance, Screens, screens, type HistoryPreset, type Screen } from './features/Screens'
@@ -31,12 +32,7 @@ function unwrapEventData(event: unknown): unknown {
 }
 
 // The title already says the state in words; the sign and color go with it.
-const TOASTS: Record<string, { sign: string; tone: string }> = {
-  awaiting_approval: { sign: '◷', tone: 'text-warning' },
-  loop_limit: { sign: '‖', tone: 'text-warning' },
-  failed: { sign: '✕', tone: 'text-destructive' },
-  completed: { sign: '✓', tone: 'text-success' },
-}
+const TOASTS: Record<string, string> = { awaiting_approval: 'Awaiting', loop_limit: 'Paused', failed: 'Failed', completed: 'Completed' }
 
 function Connection({ info }: { info: PromiseLike<Info> }) {
   const [status, setStatus] = useState('Connecting to desktop…')
@@ -266,10 +262,10 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     {notifications.length > 0 && <div role="region" aria-label="Notifications" aria-live="polite"
       className="toast-stack col-start-2 row-start-2 max-h-[30vh] min-w-0 overflow-auto border-t border-border bg-muted px-5 text-[13px]">
       {notifications.map(note => {
-        const { sign, tone } = TOASTS[note.kind] ?? { sign: '•', tone: 'text-primary' }
+        const { icon, tone } = stateMarks[TOASTS[note.kind] ?? 'Pending']
         return <div key={note.id} className={cn('toast flex flex-wrap items-center justify-end gap-x-3 border-b border-border py-1 last:border-b-0', note.kind)}>
           <span className="flex min-w-0 flex-1 basis-64 items-center gap-2">
-            <span aria-hidden="true" className={tone}>{sign}</span>
+            <span className={cn('flex-none', tone)}><Icon name={icon} size={14} /></span>
             <strong className={cn('flex-none font-[550]', tone)}>{note.title}</strong>
             {note.body && <span className="truncate text-xs text-muted-foreground" title={note.body}>{note.body}</span>}
           </span>

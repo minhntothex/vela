@@ -160,8 +160,6 @@ ol small, .rows small { display: block; margin-top: 2px }
 .configuration { padding: 26px clamp(20px, 3vw, 48px) }
 .step-heading { gap: 14px; margin-bottom: 26px }
 .step-heading h3 { font-size: 21px; letter-spacing: -.55px }
-.step-heading .step-icon { width: 46px; height: 46px; border-radius: 12px }
-.step-heading svg { width: 26px; height: 26px }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr)); gap: 16px }
 .field, .prompt, summary, dl, .rows { font-size: 13px }
 .field > div, input, select, .filters label {

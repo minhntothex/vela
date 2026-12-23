@@ -250,7 +250,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
       <h2 id="run-title" className="truncate text-[15px] tracking-[-.2px]" title={workflow.definition.Name}>{workflow.definition.Name}</h2>
     </div>
     {/* A long preview may hold nothing that takes focus, so the keyboard scrolls the area itself. */}
-    <div className="scroll flex-1 px-6 py-4 max-[701px]:px-3" ref={scroll}
+    <div className="scroll flex-auto px-6 py-4 max-[701px]:px-3" ref={scroll}
       {...(preview && !result && !running && { role: 'region', 'aria-label': 'Run preview steps', tabIndex: 0 })}>
       {result ? <>
         <h3 className={heading}>{result.cleanupUncertain ? 'Cleanup unverified' : result.status === 'awaiting_approval' ? 'Awaiting approval' : 'Run ' + result.status}</h3>
