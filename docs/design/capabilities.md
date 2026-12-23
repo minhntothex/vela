@@ -53,6 +53,8 @@ A mismatch ends the attempt as a definite failure with a fixed reason, before th
 
 `--restricted` and `--strict-mcp-config` stay on at every level. `--safe-mode` ignores an MCP file, so Vela drops it only when **MCP servers** is on. Without it, `--restricted` still kept out the project's and the user's instructions, skills, plugins and servers.
 
+A denied request fails the attempt also when the model goes on and finishes, and the preview says so.
+
 A message that starts with `/` runs an MCP server's prompt without a question, even with slash commands disabled. With **MCP servers** on, Vela refuses such a prompt before the start. This also refuses a prompt that opens with an absolute path.
 
 Claude Code adds new `system` lines between versions; 2.1.357 prints one before the first frame. Vela reads only the type of a system line it does not need, so a new one does not end a run.
