@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react'
 import * as api from '../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as local from '../bindings/github.com/minhntothex/vela/internal/app/local'
 import { PickWorkspace } from '../bindings/github.com/minhntothex/vela/internal/desktop/service'
 import type { CleanupPreview, Detection } from '../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Profile, Project, Preferences as Settings } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
+import { AGENTS, LEVELS, SWITCHES, type Switch } from './capabilities'
 import type { Theme } from './Screens'
 import { PROFILES_CHANGED } from './workflows/Fields'
 import { safeBackendReason } from './workflows/safeBackendReason'
@@ -220,19 +221,60 @@ function ModelField({ agent, model }: { agent: string; model: string }) {
   </>
 }
 
+// The levels and switches each agent has, with what each one does for it.
+const LEVEL_TEXT: Record<string, Record<string, string>> = {
+  codex: {
+    'read-only': 'Codex reads files and runs commands that change nothing, inside its read-only sandbox, without asking.',
+    'workspace-write': 'Codex also edits files in the workspace, inside its sandbox without network access. It does not ask.',
+  },
+  claude: {
+    'read-only': 'No built-in tools: Claude cannot open, change or run anything on its own.',
+    'read-files': 'Claude reads and searches files in the workspace without asking. Its built-in tools cannot change files or run commands.',
+    'workspace-write': 'Claude also edits files in the workspace. It asks before each write unless Edit without asking is on. Its built-in tools run no commands.',
+    'run-commands': "Claude also edits files and runs commands. Commands have no sandbox and use your account's access. Vela asks before every command, even with Edit without asking on.",
+  },
+}
+const SWITCH_TEXT: Record<string, Partial<Record<Switch, string>>> = {
+  codex: {
+    projectInstructions: "Codex loads the project's AGENTS.md files. Your personal ~/.codex/AGENTS.md always applies, with this on or off.",
+    mcpServers: 'The servers, plugins and apps of your Codex configuration. Their calls do not ask and run outside the sandbox.',
+    skills: "Your own skills and the project's skills.",
+  },
+  claude: {
+    projectInstructions: 'Claude is given CLAUDE.md from the workspace, or AGENTS.md if there is none. Files that it imports are not included.',
+    mcpServers: "The servers in the project's .mcp.json. Vela asks before every call.",
+  },
+}
+
+function Choice({ label, text, ...input }: { label: string; text: string } & InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId()
+  return <div>
+    <label className="toggle"><input {...input} aria-describedby={id} />{label}</label>
+    <small id={id}>{text}</small>
+  </div>
+}
+
 function ProfileForm({ profile, close }: { profile: Profile; close: () => void }) {
   const { busy, run, notice } = useAction()
   const [agent, select] = useState(profile.agent)
   const [permission, allow] = useState(profile.permission || 'read-only')
   const [unasked, ask] = useState(!!profile.editWithoutAsking)
-  const editable = agent === 'claude' && permission === 'workspace-write'
+  const [on, turn] = useState<Partial<Record<Switch, boolean>>>(() => ({
+    projectInstructions: profile.projectInstructions, mcpServers: profile.mcpServers, skills: profile.skills,
+  }))
+  const levels = LEVEL_TEXT[agent] ?? {}
+  const switches = SWITCH_TEXT[agent] ?? {}
+  const editable = agent === 'claude' && (permission === 'workspace-write' || permission === 'run-commands')
+  // A switch that is off stays absent, as in profiles saved before it existed.
+  const kept = (name: Switch) => (name in switches && on[name]) || undefined
   return <form onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
       await api.SaveProfile({ ...profile, name: data.name.trim(), agent, executable: data.path,
         environmentRefs: refs(data.env), model: data.model, effort: data.effort, permission,
-        editWithoutAsking: editable && unasked })
+        editWithoutAsking: (editable && unasked) || undefined, projectInstructions: kept('projectInstructions'),
+        mcpServers: kept('mcpServers'), skills: kept('skills') })
       window.dispatchEvent(new Event(PROFILES_CHANGED))
       close()
     }, err => safeBackendReason(err) ?? 'Could not save the profile. Reopen Agents and try again.')
@@ -240,7 +282,13 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     <h3>{profile.id ? 'Edit profile' : 'Add profile'}</h3>
     <div className="fields">
       <label>Profile name<input name="name" required defaultValue={profile.name}/></label>
-      <label>Agent<select value={agent} onChange={e => { select(e.target.value); ask(false) }} disabled={!!profile.id}>
+      <label>Agent<select value={agent} onChange={e => {
+        select(e.target.value)
+        // A switch means something else for the other agent, so none carries over.
+        ask(false)
+        turn({})
+        if (!LEVEL_TEXT[e.target.value][permission]) allow('read-only')
+      }} disabled={!!profile.id}>
         <option value="codex">Codex</option><option value="claude">Claude Code</option>
       </select></label>
     </div>
@@ -254,16 +302,24 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
         {agent === 'claude' && <option>max</option>}
       </select></label>
     </div>
-    <label>Permission<select value={permission} onChange={e => { allow(e.target.value); ask(false) }}>
-      <option value="read-only">Read-only</option>
-      <option value="workspace-write">Workspace write</option>
-    </select></label>
-    <small>Workspace write allows local edits. Claude asks for each edit unless you turn that off. Codex writes inside its sandbox without network access.</small>
+    <fieldset className="choices">
+      <legend>Permission level</legend>
+      {!levels[permission] && <p role="alert">This profile has a level that {AGENTS[agent] ?? agent} does not support. Choose a level.</p>}
+      {Object.entries(levels).map(([value, text]) => <Choice key={value} label={LEVELS[value]} text={text}
+        type="radio" name="permission" required checked={permission === value}
+        onChange={() => { allow(value); ask(false) }} />)}
+    </fieldset>
     {editable && <>
       <label className="toggle"><input type="checkbox" checked={unasked} onChange={e => ask(e.target.checked)} />Edit without asking</label>
       <small>Claude edits files without asking. Later command steps run the edited code with your account's access.
         Vela still asks for dot files, AGENTS.md, CLAUDE.md, prompt files and context files.</small>
     </>}
+    <fieldset className="choices">
+      <legend>Also load</legend>
+      {on.skills && !switches.skills && <p>This profile has skills on, which {AGENTS[agent] ?? agent} does not support. Saving turns them off.</p>}
+      {(Object.entries(switches) as [Switch, string][]).map(([name, text]) => <Choice key={name} label={SWITCHES[name]} text={text}
+        type="checkbox" checked={!!on[name]} onChange={e => turn({ ...on, [name]: e.target.checked })} />)}
+    </fieldset>
     <Environment names={profile.environmentRefs} />
     <small>The installation check sends no prompt.</small>
     {notice}

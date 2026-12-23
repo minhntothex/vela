@@ -22,6 +22,8 @@
 .wf-run pre { background: var(--code); padding: 10px; margin-top: 6px; font-size: 12px; border-radius: 6px }
 .wf-run [role=alert] { padding: 8px 24px; color: var(--warning) }
 .wf-run .pending { display: block; margin-top: 12px }
+.wf-run h4 { font-size: 13px }
+.wf-run ul { margin: 6px 0 0; padding-left: 18px }
 @media (max-width: 700px) {
   .wf .wf-run-title, .wf .wf-run-actions, .wf .wf-run > .scroll { padding: 12px }
 }

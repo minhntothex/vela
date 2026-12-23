@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   DecideApproval,
   PermissionInteractions,
@@ -106,6 +106,31 @@ function PendingApproval({
       </button>
     </div>
   </section>
+}
+
+// The command or MCP call to allow, as received: nothing trimmed or joined. The
+// line count and overflow note come first, so blank lines cannot hide the rest.
+function Question({ text, label }: { text: string; label: string }) {
+  const box = useRef<HTMLPreElement>(null)
+  const note = useId()
+  const [cut, setCut] = useState(false)
+  useEffect(() => {
+    const el = box.current!
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [text])
+  const lines = text.split('\n').length
+  return <>
+    {(lines > 1 || cut) && <small id={note}>
+      {lines > 1 && `${lines} lines. `}{cut && 'Not all of it is visible: scroll to read the rest before you answer.'}
+    </small>}
+    <pre ref={box} className="em-question" role="region" tabIndex={0} aria-label={label}
+      aria-describedby={lines > 1 || cut ? note : undefined}>{text}</pre>
+  </>
 }
 
 export function DecisionPanel({
@@ -258,12 +283,13 @@ export function DecisionPanel({
       {permError && <div className="em-inline-error" role="alert">{permError}</div>}
 
       <ul className="em-tool-list">
-        {permissions.map(item => <li key={item.id}>
+        {permissions.map(item => <li key={item.id} className={item.interactive ? 'em-question-item' : undefined}>
           <div className="em-tool-meta">
             <strong>{item.provider}</strong>
-            {item.interactive && <strong>{item.reason}</strong>}
             <small>Step {stepNameById(detail.steps, item.stepId)} · Attempt {item.attemptId} · Request {item.requestId}</small>
           </div>
+          {item.interactive && <Question text={item.reason ?? ''}
+            label={`${item.provider} request for step ${stepNameById(detail.steps, item.stepId)}`} />}
           {item.interactive ? <div className="em-confirm-actions">
             <button
               type="button"

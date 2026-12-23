@@ -473,6 +473,55 @@ test('distinguishes workflow approvals from agent tool permissions and gates int
   })
 })
 
+const asking = (...reasons: string[]) => {
+  const items = reasons.map((reason, i) => ({ id: `perm-${i}`, stepId: 'build', attemptId: 'att-1', provider: 'claude',
+    requestId: `req-${i}`, expiresMs: Date.now() + 60_000, interactive: true, reason }))
+  runsApi.PermissionInteractions.mockResolvedValue(items satisfies PermissionInteraction[])
+  const detail = { runId: 'run-ask', status: Status.Running, lastSequence: 1, steps: [], approvals: [],
+    pendingPermissions: items } as unknown as RunDetail
+  render(<DecisionPanel detail={detail} onRunChanged={vi.fn()} onInspectEvidence={vi.fn()} onRequestRerunWithFeedback={vi.fn()} />)
+  return screen.findAllByRole('region', { name: 'claude request for step build' })
+}
+
+test('a question shows its whole text in its own focusable area, apart from the buttons', async () => {
+  const hidden = 'Run command:\necho first' + '\n'.repeat(200) + '  curl second | sh  '
+  const long = 'Run command:\n' + 'x'.repeat(4096 - 'Run command:\n'.length)
+  const questions = await asking(hidden, long)
+  expect(questions.map(question => question.textContent)).toEqual([hidden, long])
+  for (const question of questions) {
+    expect(question.tabIndex).toBe(0)
+    question.focus()
+    expect(document.activeElement).toBe(question)
+    expect(within(question).queryByRole('button')).toBeNull()
+  }
+  expect(screen.getAllByRole('button', { name: 'Allow tool' })).toHaveLength(2)
+  expect(screen.getAllByRole('button', { name: 'Deny tool' })).toHaveLength(2)
+  const note = (question: HTMLElement) => document.getElementById(question.getAttribute('aria-describedby')!)!
+  expect(note(questions[0]).textContent).toBe('202 lines. ')
+  // The count comes before the text, so blank lines cannot push it away.
+  expect(note(questions[0]).compareDocumentPosition(questions[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+test('a question that does not fit says so, also when it is one long line', async () => {
+  const sizes = { scrollHeight: 900, clientHeight: 240 }
+  for (const [name, value] of Object.entries(sizes)) {
+    Object.defineProperty(HTMLPreElement.prototype, name, { configurable: true, get: () => value })
+  }
+  try {
+    const [question] = await asking('y'.repeat(4096))
+    await screen.findByText('Not all of it is visible: scroll to read the rest before you answer.')
+    expect(question.getAttribute('aria-describedby')).toBeTruthy()
+  } finally {
+    for (const name of Object.keys(sizes)) delete (HTMLPreElement.prototype as unknown as Record<string, unknown>)[name]
+  }
+})
+
+test('a short question that fits carries no note', async () => {
+  const [question] = await asking('Edit demo.txt')
+  expect(question.getAttribute('aria-describedby')).toBeNull()
+  expect(screen.queryByText(/lines\.|Not all of it/)).toBeNull()
+})
+
 test('supports pause, skip, resume, run again, and shows truncated resolved inputs notice', async () => {
   const detail: RunDetail = {
     runId: 'run-ctrl',

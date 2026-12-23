@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
-import type { Review, RunPreview, RunResult, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import { AGENTS, LEVELS, SWITCHES, type Switch } from '../capabilities'
 import { BypassWarning, describeTests } from './ConditionNotes'
 import { longestTime, previewRows } from './loopPreview'
 import { safeBackendReason } from './safeBackendReason'
@@ -57,10 +58,33 @@ function LoopSummary({ preview }: { preview: RunPreview }) {
   </section>
 }
 
+const TOOLS: Record<string, string> = {
+  'read-only': 'No built-in tools',
+  'read-files': 'Reads and searches workspace files without asking',
+  'workspace-write': 'Read and edit tools',
+  'run-commands': 'Read, edit and command tools',
+}
+
+// What an agent step may do and load. Its notes are listed once for the run.
+function Capabilities({ value }: { value: StepCapabilities }) {
+  const writes = value.level === 'workspace-write' || value.level === 'run-commands'
+  const tools = value.agent === 'claude'
+    && [TOOLS[value.level], writes && !value.editWithoutAsking && 'asks before writing'].filter(Boolean).join(', ')
+  const loads = (Object.keys(SWITCHES) as Switch[]).filter(name => value[name]).map(name => SWITCHES[name])
+  return <>
+    {tools && <div>{tools}</div>}
+    {loads.length > 0 && <div>Also loads: {loads.join(', ')}</div>}
+    <div>Model: {value.model || 'CLI default'} · Effort: {value.effort || 'CLI default'}</div>
+    {value.editWithoutAsking && <div className="condition-line">
+      Edits files without asking. Later command steps run the edited code with your account's access.</div>}
+  </>
+}
+
 function Preview({ preview, acknowledged, onAcknowledge }:
   { preview: RunPreview; acknowledged: boolean; onAcknowledge: (checked: boolean) => void }) {
   // Approval gates have conditions but no preview row.
   const gates = (preview.conditions ?? []).filter(item => !preview.steps?.some(step => step.id === item.stepId))
+  const notes = [...new Set(preview.steps?.flatMap(step => step.capabilities?.notes ?? []))]
   return <>
     <h3>Run preview</h3>
     <p>{preview.workspace}</p>
@@ -69,12 +93,20 @@ function Preview({ preview, acknowledged, onAcknowledge }:
         {' '}I understand that these approvals can be bypassed</label>
     </BypassWarning>
     {preview.loops?.length ? <LoopSummary preview={preview} /> : null}
+    {notes.length > 0 && <section aria-label="Agent notes">
+      <h4>Notes for the agent steps</h4>
+      <ul>{notes.map(note => <li key={note}>{note}</li>)}</ul>
+    </section>}
     {gates.map(item => <section key={item.stepId}>
       <strong>{item.stepId}</strong> · Approval
       <ConditionLine item={item} />
     </section>)}
     {previewRows(preview).map(({ title, step, condition }) => <section key={step.id}>
-      <strong>{title}</strong> · {step.policy} {step.profile}
+      <strong>{title}</strong> · {step.capabilities ? <>
+        {AGENTS[step.capabilities.agent] ?? step.capabilities.agent} · {LEVELS[step.capabilities.level] ?? step.capabilities.level}
+        {step.profile && ` · Profile: ${step.profile}`}
+        <Capabilities value={step.capabilities} />
+      </> : <>{step.policy} {step.profile}</>}
       {condition && <ConditionLine item={condition} later={(step.round ?? 0) > 1} />}
       {step.advisory && <div className="condition-line">Note: {step.advisory}</div>}
       {/* A step that was not checked has no executable. */}
@@ -182,7 +214,9 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
   return <dialog ref={dialog} className="wf-run" aria-labelledby="run-title"
     onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); dismiss() }}>
     <div className="wf-run-title"><small>{review?.project.name || 'Selected project'}</small><h2 id="run-title">{workflow.definition.Name}</h2></div>
-    <div className="scroll" ref={scroll}>
+    {/* A long preview may hold nothing that takes focus, so the keyboard scrolls the area itself. */}
+    <div className="scroll" ref={scroll}
+      {...(preview && !result && !running && { role: 'region', 'aria-label': 'Run preview steps', tabIndex: 0 })}>
       {result ? <>
         <h3>{result.cleanupUncertain ? 'Cleanup unverified' : result.status === 'awaiting_approval' ? 'Awaiting approval' : 'Run ' + result.status}</h3>
         <p>Run {result.id} {result.step && ' · Step ' + result.step}</p>

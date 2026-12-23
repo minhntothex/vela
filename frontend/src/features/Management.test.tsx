@@ -128,10 +128,99 @@ test('switching agents resets model and effort and offers max only for Claude', 
   expect((screen.getByLabelText('Effort') as HTMLSelectElement).value).toBe('')
   change('Model', 'sonnet')
   change('Effort', 'max')
-  change('Permission', 'workspace-write')
+  level('Workspace write')
   await click('Save profile')
   await screen.findByText('Planner')
   expect(profiles[0]).toMatchObject({ agent: 'claude', model: 'sonnet', effort: 'max', permission: 'workspace-write' })
+})
+
+const level = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+const box = (name: string) => screen.queryByRole('checkbox', { name }) as HTMLInputElement | null
+const names = (role: 'radio' | 'checkbox') => screen.queryAllByRole(role).map(input => input.closest('label')!.textContent)
+const old = { id: 'c1', name: 'Old', executable: '', model: '', effort: '', environmentRefs: [] }
+
+test('each agent offers its own levels and switches, each with a description', async () => {
+  await start('Agents')
+  await click('Add profile')
+  const described = () => [...screen.queryAllByRole('radio'), ...screen.queryAllByRole('checkbox')]
+    .map(input => document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent)
+  expect(names('radio')).toEqual(['Read-only', 'Workspace write'])
+  expect(names('checkbox')).toEqual(['Project instructions', 'MCP servers', 'Skills'])
+  screen.getByRole('group', { name: 'Permission level' })
+  screen.getByRole('group', { name: 'Also load' })
+  expect(described()).toHaveLength(5)
+  expect(described().join()).toMatch(/~\/\.codex\/AGENTS\.md always applies.*plugins and apps.*do not ask and run outside the sandbox/)
+  change('Agent', 'claude')
+  expect(names('radio')).toEqual(['Read-only', 'Read files', 'Workspace write', 'Run commands'])
+  expect(names('checkbox')).toEqual(['Project instructions', 'MCP servers'])
+  expect(described()).toEqual([
+    expect.stringMatching(/No built-in tools/),
+    expect.stringMatching(/reads and searches files in the workspace without asking/),
+    expect.stringMatching(/asks before each write/),
+    expect.stringMatching(/no sandbox and use your account's access\. Vela asks before every command/),
+    expect.stringMatching(/CLAUDE\.md/),
+    expect.stringMatching(/\.mcp\.json\. Vela asks before every call/),
+  ])
+  level('Run commands')
+  fireEvent.click(box('Edit without asking')!)
+  level('Read files')
+  expect(box('Edit without asking')).toBeNull()
+  level('Run commands')
+  expect(box('Edit without asking')!.checked).toBe(false)
+})
+
+test('changing the agent clears the level and switches that no longer apply', async () => {
+  await start('Agents')
+  await click('Add profile')
+  change('Profile name', 'Mover')
+  fireEvent.click(box('Skills')!)
+  fireEvent.click(box('MCP servers')!)
+  change('Agent', 'claude')
+  expect(box('MCP servers')!.checked).toBe(false)
+  level('Run commands')
+  fireEvent.click(box('Project instructions')!)
+  change('Agent', 'codex')
+  expect((screen.getByRole('radio', { name: 'Read-only' }) as HTMLInputElement).checked).toBe(true)
+  expect(box('Project instructions')!.checked).toBe(false)
+  fireEvent.click(box('Skills')!)
+  await click('Save profile')
+  await screen.findByText('Mover')
+  expect(JSON.parse(JSON.stringify(profiles[0]))).toEqual({ id: 'c1', name: 'Mover', agent: 'codex', executable: '',
+    model: '', effort: '', permission: 'read-only', environmentRefs: [], skills: true })
+})
+
+test.each(['codex', 'claude'])('an old %s profile saved unchanged keeps the new fields absent', async agent => {
+  const stored = { ...old, agent, permission: 'workspace-write' }
+  profiles = [stored]
+  await start('Agents')
+  await click('Edit')
+  await click('Save profile')
+  await screen.findByRole('button', { name: 'Edit' })
+  const saved = invoke.mock.calls.find(([method]) => method.endsWith('.SaveProfile'))![1]
+  // The call sends JSON, which leaves out undefined fields.
+  expect(JSON.parse(JSON.stringify(saved))).toEqual(stored)
+})
+
+test('a stored level or switch the agent does not have can be seen and fixed', async () => {
+  profiles = [{ ...old, agent: 'codex', permission: 'run-commands' }]
+  await start('Agents')
+  await click('Edit')
+  screen.getByText('This profile has a level that Codex does not support. Choose a level.')
+  expect(screen.queryAllByRole('radio', { checked: true })).toHaveLength(0)
+  await click('Save profile')
+  expect(invoke.mock.calls.some(([method]) => method.endsWith('.SaveProfile'))).toBe(false)
+  level('Workspace write')
+  await click('Save profile')
+  await screen.findByRole('button', { name: 'Edit' })
+  expect(profiles[0]).toMatchObject({ permission: 'workspace-write' })
+  cleanup()
+  profiles = [{ ...old, agent: 'claude', permission: 'read-only', skills: true }]
+  await start('Agents')
+  await click('Edit')
+  screen.getByText('This profile has skills on, which Claude Code does not support. Saving turns them off.')
+  await click('Save profile')
+  await screen.findByRole('button', { name: 'Edit' })
+  expect(profiles[0].skills).toBeUndefined()
 })
 
 test('editing without asking is offered only for Claude with workspace write and cleared by a change', async () => {
@@ -139,15 +228,15 @@ test('editing without asking is offered only for Claude with workspace write and
   await click('Add profile')
   change('Profile name', 'Writer')
   const option = () => screen.queryByLabelText('Edit without asking') as HTMLInputElement | null
-  change('Permission', 'workspace-write')
+  level('Workspace write')
   expect(option()).toBeNull()
   change('Agent', 'claude')
   expect(option()!.checked).toBe(false)
   screen.getByText(/Later command steps run the edited code with your account's access\./)
   fireEvent.click(option()!)
-  change('Permission', 'read-only')
+  level('Read-only')
   expect(option()).toBeNull()
-  change('Permission', 'workspace-write')
+  level('Workspace write')
   expect(option()!.checked).toBe(false)
   fireEvent.click(option()!)
   change('Agent', 'codex')
