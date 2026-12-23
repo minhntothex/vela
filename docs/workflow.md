@@ -204,6 +204,8 @@ A write outside the workspace, into Git metadata or through a symbolic link is r
 
 For Claude Code at **Workspace write** or **Run commands**, **Edit without asking** is off by default. When it is on, ordinary edits and writes in the workspace go ahead without a question. Paths with a dot-prefixed part, `AGENTS.md`, `CLAUDE.md`, `AGENTS.override.md`, `CLAUDE.local.md`, workflow prompt files and project context files still ask. Writes outside the workspace or into `.git` are refused, including through links. Commands and MCP calls still ask.
 
+A run keeps the **Edit without asking** it was reviewed with, so changing it stops resume, retry, approve and continue as a level change does, and a run from v1.4.0, which did not record it, needs **Run again** if its profile has it on.
+
 Codex at **Workspace write** already edits without asking. **Later command steps run the edited code with your account's access and no sandbox.** Review the workflow and its commands before starting.
 
 ### After an upgrade from v1.3.0 or earlier

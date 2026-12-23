@@ -146,6 +146,7 @@ func TestProfileInEffect(t *testing.T) {
 		"wider": func(p *storage.Profile) { p.Permission = "run-commands" }, "narrower": func(p *storage.Profile) { p.Permission = "read-only" },
 		"instructions": func(p *storage.Profile) { p.ProjectInstructions = true }, "mcp": func(p *storage.Profile) { p.MCPServers = true },
 		"skills": func(p *storage.Profile) { p.Skills = true }, "agent": func(p *storage.Profile) { p.Agent = "codex" },
+		"edit without asking": func(p *storage.Profile) { p.EditWithoutAsking = true },
 	} {
 		changed := original
 		change(&changed)
@@ -156,6 +157,36 @@ func TestProfileInEffect(t *testing.T) {
 		if got, err := in(records, false, changed); name != "agent" && (err != nil || got.Permission != "workspace-write" || got.MCPServers) {
 			t.Fatalf("finished %s: %+v %v", name, got, err)
 		}
+	}
+	// Edit without asking is held in the other direction too.
+	auto := original
+	auto.EditWithoutAsking = true
+	unasked := map[string]workflow.AgentRecord{"a": recordFor("claude", auto)}
+	if _, err := in(unasked, true, original); !errors.Is(err, errProfileChanged) {
+		t.Fatalf("turned off: %v", err)
+	}
+	for _, tc := range []struct {
+		record  map[string]workflow.AgentRecord
+		profile storage.Profile
+		want    bool
+	}{{unasked, original, true}, {records, auto, false}} {
+		if got, err := in(tc.record, false, tc.profile); err != nil || got.EditWithoutAsking != tc.want {
+			t.Fatalf("finished: %+v %v", got, err)
+		}
+	}
+	// A record from v1.4.0 has no such field, whatever the run was reviewed
+	// with, so it refuses a profile that has the option on.
+	old := map[string]workflow.AgentRecord{"a": {Agent: "claude", Profile: "1", Level: "workspace-write", Model: "m1", Effort: "low"}}
+	if _, err := in(old, true, auto); !errors.Is(err, errProfileChanged) {
+		t.Fatalf("old record: %v", err)
+	}
+	// Stored where it does not apply, it is not recorded.
+	reading := original
+	reading.Permission = "read-only"
+	stored := reading
+	stored.EditWithoutAsking = true
+	if _, err := in(map[string]workflow.AgentRecord{"a": recordFor("claude", reading)}, true, stored); err != nil {
+		t.Fatalf("not applying: %v", err)
 	}
 	recreated := original
 	recreated.ID = "2"
@@ -418,6 +449,7 @@ func TestSameRunControlsKeepTheRecord(t *testing.T) {
 				func(p *storage.Profile) { p.Permission = "read-only" },
 				func(p *storage.Profile) { p.ProjectInstructions = true },
 				func(p *storage.Profile) { p.MCPServers = true },
+				func(p *storage.Profile) { p.EditWithoutAsking = true },
 			} {
 				p := c.profile
 				change(&p)
@@ -503,6 +535,72 @@ func TestRerunAndRunAgainRecordTheCurrentProfile(t *testing.T) {
 	if got := c.records(again.ID); got["first"] != want {
 		t.Fatalf("new run records %+v", got)
 	}
+}
+
+// A run reviewed with Edit without asking keeps it until it is run anew.
+func TestRunKeepsEditWithoutAsking(t *testing.T) {
+	c := newCapabilityRun(t, capabilitySteps, "workspace-write")
+	on := c.profile
+	on.EditWithoutAsking = true
+	off := c.profile
+	c.save(on)
+	c.flag("fail", true)
+	runID := c.start()
+	c.settled(runID, storage.Failed)
+	c.flag("fail", false)
+	retry := func() error {
+		_, err := c.r.RetryStep(c.ctx, StepControlRequest{RunID: runID, StepID: "first", Sequence: c.checkpoint(runID).LastSequence})
+		return err
+	}
+	// unasked lists the steps a new run would edit without asking.
+	unasked := func() []string {
+		t.Helper()
+		p, err := c.r.PreviewRun(c.ctx, c.req)
+		check(t, err)
+		return p.EditsWithoutAsking
+	}
+
+	c.save(off)
+	c.refused("retry", runID, retry, errProfileChanged)
+
+	// A new run takes the profile as it is now, and records it.
+	child, err := c.r.RerunFromStep(c.ctx, LinkedRerunRequest{ParentRunID: runID, StepID: "first", Sequence: c.checkpoint(runID).LastSequence})
+	check(t, err)
+	c.settled(child.ID, storage.Completed)
+	if got := c.records(child.ID); got["first"].EditWithoutAsking || got["second"].EditWithoutAsking || len(unasked()) != 0 {
+		t.Fatalf("child records %+v", got)
+	}
+	c.save(on)
+	again, err := c.r.RunAgain(c.ctx, child.ID)
+	check(t, err)
+	c.settled(again.ID, storage.Completed)
+	if got := c.records(again.ID); !got["first"].EditWithoutAsking || !got["second"].EditWithoutAsking || len(unasked()) != 2 {
+		t.Fatalf("new run records %+v", got)
+	}
+
+	// Unchanged, the run goes on.
+	if !c.records(runID)["first"].EditWithoutAsking {
+		t.Fatalf("parent records %+v", c.records(runID))
+	}
+	check(t, retry())
+	c.settled(runID, storage.Completed)
+}
+
+// An option that a row keeps at a level where it does not apply changes nothing.
+func TestOptionThatDoesNotApplyRefusesNothing(t *testing.T) {
+	c := newCapabilityRun(t, capabilitySteps, "read-only")
+	c.flag("fail", true)
+	runID := c.start()
+	c.settled(runID, storage.Failed)
+	c.flag("fail", false)
+	stored := c.profile
+	stored.EditWithoutAsking = true // SaveProfile would refuse it.
+	_, err := c.r.m.db.PutProfile(c.ctx, stored)
+	check(t, err)
+	c.review()
+	_, err = c.r.RetryStep(c.ctx, StepControlRequest{RunID: runID, StepID: "first", Sequence: c.checkpoint(runID).LastSequence})
+	check(t, err)
+	c.settled(runID, storage.Completed)
 }
 
 func TestDefaultProfileInEffectIsKept(t *testing.T) {

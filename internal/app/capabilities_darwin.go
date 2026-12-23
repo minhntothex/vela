@@ -79,7 +79,7 @@ func recordFor(agent string, p storage.Profile) workflow.AgentRecord {
 	return workflow.AgentRecord{
 		Agent: agent, Profile: p.ID, Level: p.Permission,
 		ProjectInstructions: p.ProjectInstructions, MCPServers: p.MCPServers, Skills: p.Skills,
-		Model: p.Model, Effort: p.Effort,
+		EditWithoutAsking: editsUnaskedBy(agent, p), Model: p.Model, Effort: p.Effort,
 	}
 }
 
@@ -87,7 +87,7 @@ func capabilitiesOf(agent string, p storage.Profile) *StepCapabilities {
 	r := recordFor(agent, p)
 	c := &StepCapabilities{
 		Agent: agent, Level: r.Level, ProjectInstructions: r.ProjectInstructions, MCPServers: r.MCPServers,
-		Skills: r.Skills, EditWithoutAsking: editsUnaskedBy(agent, p), Model: r.Model, Effort: r.Effort,
+		Skills: r.Skills, EditWithoutAsking: r.EditWithoutAsking, Model: r.Model, Effort: r.Effort,
 	}
 	switch agent {
 	case "claude":
@@ -150,8 +150,8 @@ func (c *StepCapabilities) words() string {
 
 // profileInEffect returns the profile an agent step runs with. A run with a
 // record keeps its level, switches, model and effort, and is refused when the
-// recorded profile now has another level or switch. runs is false for a step
-// that cannot run again, which refuses nothing.
+// recorded profile now has another level or switch, Edit without asking among
+// them. runs is false for a step that cannot run again, which refuses nothing.
 func profileInEffect(s workflow.Step, p storage.Project, profiles []storage.Profile, recorded map[string]workflow.AgentRecord, source string, runs bool) (storage.Profile, error) {
 	// A run from before records keeps using the current profile.
 	if recorded == nil {
@@ -186,6 +186,7 @@ func profileInEffect(s workflow.Step, p storage.Project, profiles []storage.Prof
 	}
 	profile.Permission = record.Level
 	profile.ProjectInstructions, profile.MCPServers, profile.Skills = record.ProjectInstructions, record.MCPServers, record.Skills
+	profile.EditWithoutAsking = record.EditWithoutAsking
 	profile.Model, profile.Effort = record.Model, record.Effort
 	return profile, nil
 }
