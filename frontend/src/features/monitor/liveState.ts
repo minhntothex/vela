@@ -1,7 +1,6 @@
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import type { RunEvent } from '../../bindings/github.com/minhntothex/vela/internal/events/models'
 import { ConditionOutcome, Status, type ArtifactSummary, type AttemptDetail, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
-import { duration } from './fixtures'
 
 export interface LogChunk {
   runId: string
@@ -132,6 +131,10 @@ export function skipReason(step: StepDetail): { label: string; explanation: stri
     default:
       return null
   }
+}
+
+function duration(seconds: number) {
+  return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + String(seconds % 60).padStart(2, '0') + 's'
 }
 
 export function formatElapsed(startedAt?: string, finishedAt?: string, nowMs = Date.now()): string {

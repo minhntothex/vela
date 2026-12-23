@@ -14,6 +14,7 @@ import { Icon } from '../../components/Icon'
 import { moveSelection } from '../../components/navigation'
 import { PageHeader } from '../../components/PageHeader'
 import { Button } from '../../components/ui/button'
+import { Select } from '../../components/ui/select'
 import { stateMarks } from '../../components/ui/state-mark'
 import { ArtifactPreviewPanel } from './ArtifactPreviewPanel'
 import { DecisionPanel } from './DecisionPanel'
@@ -48,12 +49,11 @@ import './monitor.css'
 const batchEventName = 'vela:execution:batch'
 
 const detailClass = 'em-detail @container flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-[22px] py-[18px] [scrollbar-width:thin] max-[700px]:p-3.5'
-// A loop line has no sign column, so the connector of the old list would cross its text.
-const roundClass = 'em-round mt-0 flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 pt-2.5 pb-1 text-xs text-muted-foreground after:hidden'
+const roundClass = 'em-round flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 pt-2.5 pb-1 text-xs text-muted-foreground'
 
 function State({ value, children }: { value: string; children: ReactNode }) {
   const mark = stateMarks[value]
-  return <span className={'state ' + value + ' gap-1.5 text-xs font-[550] ' + mark.tone}>
+  return <span className={'state ' + value + ' inline-flex items-center gap-1.5 text-xs font-[550] ' + mark.tone}>
     <Icon name={mark.icon} size={14} />{children}
   </span>
 }
@@ -733,7 +733,7 @@ export function LiveMonitor({
             const i = steps.indexOf(item)
             const state = statusClass(item.status)
             const mark = stateMarks[state]
-            return <li key={item.stepId} className="mt-px after:hidden">
+            return <li key={item.stepId} className="mt-px">
               <button type="button" className="group min-h-[49px] items-center gap-[9px] rounded border-0 px-2 py-1.5"
                 aria-current={item.stepId === activeStep?.stepId ? 'step' : undefined}
                 tabIndex={item.stepId === activeStep?.stepId ? 0 : -1}
@@ -759,7 +759,7 @@ export function LiveMonitor({
             </li>
           })}
         </ol>
-        <select className="w-full" aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
+        <Select className="w-full" aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
           const found = steps.find(item => item.stepId === e.target.value)
           if (found) selectStep(found)
         }}>
@@ -774,14 +774,14 @@ export function LiveMonitor({
               {numbered.indexOf(row.step) + 1}. {stepName(row.step)} ({statusLabel(row.step.status)})
             </option>
           })}
-        </select>
+        </Select>
       </div>
 
       <Divider panel="em-live-steps" label="Resize execution steps" vertical value={width} min={16} max={46} onChange={setWidth} />
 
       {activeStep && <div className={detailClass}>
         <div className="flex flex-none flex-col gap-2">
-          <div className="step-heading mb-0 gap-3">
+          <div className="step-heading flex items-center gap-3">
             <div className="mr-auto min-w-0">
               <small>Step {activeNumber} of {numbered.length} · {activeStep.agent || activeStep.kind}</small>
               <h3 className="text-xl tracking-[-.3px]">{stepName(activeStep)}</h3>
