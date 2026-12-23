@@ -237,4 +237,4 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U6 | C4 | U2 | Executions, Overview and notifications follow Harbor. | Accepted in `f3ea675`, notifications move to U5 |
 | U7 | C3 | U4 | Projects, Agents and Settings follow Harbor. | Accepted in `82f7a38` |
 | U8 | C4, C3 | U6, U7 | The old stylesheet and tokens are gone, and no screen changes. | Accepted in `d5e6f00` and `f0b1ba5` |
-| U9 | C4 | U8 | All tests, the window smokes, keyboard use and the performance budgets pass on the combined result. | Go tests, interface tests and smokes pass. Keyboard and contrast review assigned. The performance profile needs an unlocked screen. |
+| U9 | C4 | U8 | All tests, the window smokes, keyboard use and the performance budgets pass on the combined result. | Go tests, 217 interface tests and the four window smokes pass. Keyboard and contrast review merged at `ca9626a`. Open: the performance profile, which needs an unlocked screen, and VoiceOver, which needs a person. |
