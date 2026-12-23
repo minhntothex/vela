@@ -72,7 +72,7 @@ Files: `frontend/src/features/Management.tsx`, the run dialog's preview, monitor
 
 1. Levels and switches with one plain sentence each. Show only what the chosen agent supports. Changing the agent or level clears choices that no longer apply.
 2. The preview shows the level, switches and notes for each agent step.
-3. The question panel shows a command or MCP call in full, monospaced and wrapped, with long text scrollable and the buttons in reach.
+3. The question panel shows a command or MCP call in full, monospaced and wrapped, with line breaks kept (`pre-wrap`), long text scrollable and the buttons in reach. Many blank lines must not hide the rest of a command without a sign that there is more.
 4. Guide section on levels and switches, replacing the paragraphs that no longer hold.
 
 Cases: each agent and level; keyboard and screen reader names; a 4 KiB command; light and dark; narrow window.

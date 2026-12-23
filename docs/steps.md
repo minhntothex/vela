@@ -196,8 +196,8 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
 | K1.1 | C1 | Design | Codex loads project instructions, MCP servers and skills only when asked, checked before the turn. | Accepted in `4bd98b9` |
-| K1.2 | C2 | Design | Claude has four levels, project instructions and MCP servers, checked at start. | Active |
-| K1.3 | C1 | K1.1, K1.2 | Profiles, preview, confirmation, snapshot and same-run controls use the choices. | Not started |
+| K1.2 | C2 | Design | Claude has four levels, project instructions and MCP servers, checked at start. | Accepted in `a85681a` |
+| K1.3 | C1 | K1.1, K1.2 | Profiles, preview, confirmation, snapshot and same-run controls use the choices. | Active |
 | K2.1 | C2 | K1.3 | Profile form, preview, question panel and guide. | Not started |
 | K1.4 | C1 | K1.3 | Model and effort for one run in the backend. | Not started |
 | K2.2 | C2 | K2.1, K1.4 | Model and effort in the run dialog, with a WebView smoke. | Not started |
