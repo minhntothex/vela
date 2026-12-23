@@ -328,6 +328,11 @@ export function ExecutionControls({
         {names(pendingAction.preview.invalidatedSteps).length > 0 && (
           <div><dt>Invalidated results</dt><dd>{names(pendingAction.preview.invalidatedSteps).join(', ')}</dd></div>
         )}
+        {/* Keyed by source ID: the choice covers every round of a loop step. */}
+        {Object.keys(pendingAction.preview.modelChoices ?? {}).length > 0 && (
+          <div><dt>Model and effort kept from this run</dt><dd>{Object.entries(pendingAction.preview.modelChoices!).map(([id, choice]) =>
+            <div key={id}>{id} · Model: {choice!.model || 'CLI default'} · Effort: {choice!.effort || 'CLI default'}</div>)}</dd></div>
+        )}
       </dl>}
 
       {pendingAction.preview.allowed && <BypassWarning bypasses={pendingAction.preview.bypasses} />}

@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { AGENTS, LEVELS, SWITCHES, type Switch } from '../capabilities'
 import { BypassWarning, describeTests } from './ConditionNotes'
+import { StepType } from './definition'
 import { longestTime, previewRows } from './loopPreview'
 import { safeBackendReason } from './safeBackendReason'
+import { StepModels, type ModelChoices } from './StepModels'
 import './run.css'
 
 function Scope({ review }: { review: Review }) {
@@ -74,7 +77,8 @@ function Capabilities({ value }: { value: StepCapabilities }) {
   return <>
     {tools && <div>{tools}</div>}
     {loads.length > 0 && <div>Also loads: {loads.join(', ')}</div>}
-    <div>Model: {value.model || 'CLI default'} · Effort: {value.effort || 'CLI default'}</div>
+    <div>Model: {value.model || 'CLI default'} · Effort: {value.effort || 'CLI default'}
+      {value.changedForRun && ' · Chosen for this run'}</div>
     {value.editWithoutAsking && <div className="condition-line">
       Edits files without asking. Later command steps run the edited code with your account's access.</div>}
   </>
@@ -124,6 +128,9 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
   const scroll = useRef<HTMLDivElement>(null)
   const mounted = useRef(true)
   const [review, setReview] = useState<Review>()
+  // null when they could not be loaded.
+  const [profiles, setProfiles] = useState<Profile[] | null>()
+  const [choices, setChoices] = useState<ModelChoices>({})
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.keys(workflow.definition.Inputs ?? {}).map(name => [name, ''])))
   const [preview, setPreview] = useState<RunPreview>()
@@ -136,6 +143,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
   // Tied to the preview object, so any new preview needs a new acknowledgement.
   const [acknowledged, setAcknowledged] = useState<RunPreview>()
   const blocked = Boolean(preview?.bypasses?.length) && acknowledged !== preview
+  const agentSteps = (review?.workflow.definition.Steps ?? []).filter(step => step.Type === StepType.Agent && !step.Disabled)
 
   useEffect(() => {
     mounted.current = true
@@ -152,6 +160,8 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
       if (current) setReview(value)
     }
     load().catch(err => { if (current) setError(safeBackendReason(err) ?? 'Select a project, check its files and reopen the saved workflow.') })
+    // Only the model and effort controls need the profiles.
+    api.ListProfiles().then(list => { if (current) setProfiles(list ?? []) }, () => { if (current) setProfiles(null) })
     return () => { current = false; mounted.current = false; el.close?.() }
   }, [workflow])
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0 }, [preview, result, running])
@@ -163,6 +173,15 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
   }
   async function prepare() {
     if (!review || missing || busy) return
+    // An empty custom model ID would otherwise mean the CLI default.
+    const unfinished = [...scroll.current?.querySelectorAll<HTMLInputElement>('input[name="model"]') ?? []]
+      .find(input => !input.checkValidity())
+    if (unfinished) {
+      unfinished.closest('details')!.open = true
+      unfinished.focus()
+      setError('Enter a model ID or alias without spaces or leading flags.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -173,7 +192,8 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
         setReview({ ...review, trusted: true })
       }
       const next = await runs.PreviewRun({ projectId: project, workflowId: workflow.id,
-        versionId: workflow.versionId, digest: review.digest, inputs })
+        versionId: workflow.versionId, digest: review.digest, inputs,
+        modelChoices: Object.keys(choices).length ? choices : undefined })
       if (!next.token || next.workspace !== review.workspace) throw new Error()
       setPreview(next)
     } catch (err) {
@@ -230,6 +250,8 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
           {Object.keys(inputs).map(name => <label key={name}>{name}{workflow.definition.Inputs?.[name]?.Required && ' · Required'}
             <textarea aria-label={name} required={workflow.definition.Inputs?.[name]?.Required} disabled={busy} rows={2}
               value={inputs[name]} onChange={e => setInputs({ ...inputs, [name]: e.target.value })} /></label>)}
+          {agentSteps.length > 0 && profiles !== undefined && <StepModels steps={agentSteps} project={review.project}
+            profiles={profiles} choices={choices} disabled={busy} onChange={setChoices} />}
           <Scope review={review} />
         </> : !error && <p>Checking project and workflow…</p>}
     </div>
@@ -240,7 +262,7 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
         {!result && preview && <button onClick={() => {
           void runs.CancelRun(preview.token).catch(() => {})
           setPreview(undefined)
-        }}>Edit inputs</button>}
+        }}>{agentSteps.length ? 'Edit inputs and models' : 'Edit inputs'}</button>}
         {!result && review && (preview
           ? <>
             {blocked && <small id="run-blocked">Acknowledge the approval warning to start.</small>}

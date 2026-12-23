@@ -224,6 +224,26 @@ test('a rerun after a passed loop does not blame unneeded rounds on a condition'
   expect(row('Later-round steps that will not run')).toBe('fix · round 3, lint · round 3, review · round 3')
 })
 
+test('rerun and run again say which models and efforts they keep, by source step', async () => {
+  runs.PreviewControl.mockResolvedValue({ allowed: true, summary: 'Plan', sequence: 9, stepsToRun: ['after'],
+    modelChoices: { fix: { model: 'opus', effort: '' }, review: { model: '', effort: 'max' } } })
+  const list = await open(passedRun())
+  fireEvent.click(within(list).getByRole('button', { name: /after/ }))
+  for (const action of ['Rerun from after', 'Run again']) {
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    const confirm = await screen.findByRole('region', { name: 'Confirm execution action' })
+    const kept = within(confirm).getByText('Model and effort kept from this run').nextElementSibling!
+    // A loop step is named once, not by its first round.
+    expect([...kept.children].map(item => item.textContent))
+      .toEqual(['fix · Model: opus · Effort: CLI default', 'review · Model: CLI default · Effort: max'])
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Dismiss' }))
+  }
+  runs.PreviewControl.mockResolvedValue({ allowed: true, summary: 'Plan', sequence: 9 })
+  fireEvent.click(screen.getByRole('button', { name: 'Run again' }))
+  await screen.findByRole('region', { name: 'Confirm execution action' })
+  expect(screen.queryByText('Model and effort kept from this run')).toBeNull()
+})
+
 test('a run that was continued says so', async () => {
   const detail = limitRun({ status: Status.Completed, nextStep: 6, limitReached: false })
   detail.steps![4] = record({ status: Status.Completed })

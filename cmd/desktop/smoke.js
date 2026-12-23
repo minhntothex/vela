@@ -47,6 +47,15 @@ async function fill(name, value) {
   await set(el, value)
 }
 
+// A heading squeezed to one letter a line is taller than it is wide.
+async function headings(selector) {
+  const found = await wait(selector, () => all(selector).length && all(selector))
+  for (const legend of found) {
+    const r = legend.getBoundingClientRect()
+    if (r.height > r.width) throw new Error('heading written down the page: ' + legend.textContent)
+  }
+}
+
 async function exercise(sample) {
   await click('+ New workflow')
   await click('Workflow settings')
@@ -143,6 +152,7 @@ async function exerciseLoops(yaml) {
 
   await click('Workflow settings')
   const editor = await wait('loop editor', () => one('.wf-repeat fieldset'))
+  await headings('.wf-repeat legend')
   for (const field of editor.querySelectorAll('input, select, button')) {
     field.scrollIntoView({ block: 'nearest' })
     await wait('hidden loop field', () => visible(field))
@@ -205,6 +215,7 @@ async function exerciseConditions(yaml, literal) {
   await fill('Workflow YAML', yaml)
   await click('Import copy')
   await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
+  await headings('.wf legend')
   await click('Run…')
   await click('Trust this version and preview')
   await expect('skipped step', '.wf-run', 'Will be skipped · Depends on inputs.ticket (test: present)')
@@ -243,4 +254,145 @@ async function exerciseConditions(yaml, literal) {
   await wait('hidden control confirmation', () => visible(confirm))
   if (one('.em').innerHTML.includes(literal)) throw new Error('compared value in monitor')
   await fetch('/__rendered?' + new URLSearchParams({ id, text: 'conditions | ' + window.innerWidth }))
+}
+
+// A profile above read-only with a switch: change its model for one run, check
+// the preview, then measure the question about a long command before allowing it.
+async function exerciseQuestion(yaml) {
+  const picture = async name => {
+    await pause()
+    await fetch('/__picture?name=' + name)
+  }
+  await click('Agents', 'main nav')
+  await click('Edit', '.management')
+  await headings('.management .choices legend')
+  await picture('profile')
+  one('.management fieldset.choices').scrollIntoView({ block: 'start' })
+  await picture('profile-levels')
+
+  await click('Workflows', 'main nav')
+  await click('Import YAML')
+  await fill('Workflow YAML', yaml)
+  await click('Import copy')
+  await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
+  await click('Run…')
+  const summary = await wait('model control', () => one('.wf-run details summary'))
+  if (summary.parentElement.open || !summary.textContent.includes('Model: sonnet · Effort: low'))
+    throw new Error('closed model control shows ' + summary.textContent)
+  await press(summary, 'model control')
+  const [model, effort] = summary.parentElement.querySelectorAll('select')
+  await set(model, 'opus')
+  await set(effort, 'max')
+  if (!summary.textContent.includes('Model: opus · Effort: max · Changed for this run'))
+    throw new Error('changed model control shows ' + summary.textContent)
+  summary.scrollIntoView({ block: 'start' })
+  await picture('models')
+
+  const previewed = () => wait('preview row', () => all('.wf-run section')
+    .find(section => section.querySelector(':scope > strong')?.textContent === 'build'))
+  await click('Trust this version and preview')
+  await previewed()
+  // Going back discards the preview; the choice stays for the next one.
+  await click('Edit inputs and models')
+  await wait('discarded preview', () => !button('Start run') && one('.wf-run details summary'))
+  await click('Preview run')
+  const row = await previewed()
+  for (const text of ['Run commands', 'Also loads: Project instructions', 'Model: opus · Effort: max · Chosen for this run']) {
+    if (!row.innerText.includes(text)) throw new Error('preview row lacks ' + text + ': ' + row.innerText)
+  }
+  await picture('preview')
+  await click('Start run')
+  await wait('question', () => one('.em-question'))
+
+  const rect = el => el.getBoundingClientRect()
+  const inside = el => {
+    const r = rect(el)
+    return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+  }
+  // The centre and points near the corners, so a clipped element does not pass.
+  const hit = el => {
+    const r = rect(el)
+    return [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]].every(([x, y]) =>
+      el.contains(document.elementFromPoint(r.left + 6 + (r.width - 12) * x, r.top + 6 + (r.height - 12) * y)))
+  }
+  const round = el => [rect(el).left, rect(el).top, rect(el).width, rect(el).height].map(Math.round)
+  const resize = async (width, height) => {
+    await fetch('/__size?' + new URLSearchParams({ width, height }))
+    let last = '', same = 0
+    await wait('resize', () => {
+      const now = innerWidth + 'x' + innerHeight
+      same = now === last ? same + 1 : 0
+      last = now
+      return same > 10
+    })
+  }
+  const measure = async () => {
+    // Nothing is scrolled into view first: this is the panel as it opens.
+    one('.em-decisions').scrollTop = 0
+    await pause()
+    const box = one('.em-question'), panel = one('.em-decisions')
+    const note = all('.em-decisions small').find(el => el.innerText.includes('Not all of it is visible'))
+    const allow = button('Allow tool', '.em'), deny = button('Deny tool', '.em')
+    box.scrollTop = box.scrollHeight
+    const scrolled = Math.round(box.scrollTop)
+    box.scrollTop = 0
+    return {
+      window: [innerWidth, innerHeight], allow: round(allow), deny: round(deny), question: round(box),
+      questionContent: [box.clientHeight, box.scrollHeight, scrolled], panelContent: [panel.clientHeight, panel.scrollHeight],
+      failed: Object.entries({
+        allow: inside(allow) && hit(allow),
+        deny: inside(deny) && hit(deny),
+        ownScroll: box.scrollHeight > box.clientHeight && scrolled > 0,
+        note: Boolean(note) && inside(note) && hit(note),
+        question: inside(box) && box.clientHeight >= 40,
+      }).filter(([, ok]) => !ok).map(([name]) => name),
+    }
+  }
+  const report = value => fetch('/__measured?' + new URLSearchParams({ data: JSON.stringify(value) }))
+  const failures = []
+  const check = async (width, height, name) => {
+    await resize(width, height)
+    const result = await measure()
+    await report({ size: width + 'x' + height, ...result })
+    if (result.failed.length) failures.push(width + 'x' + height + ' ' + result.failed.join())
+    if (name) await picture(name)
+  }
+  await check(1200, 800, 'question')
+  // The smallest window the app allows. The host checks that it is the minimum.
+  await check(640, 520, 'question-small')
+  await fetch('/__minimum')
+
+  // Contrast of the command on its own background, in both themes.
+  await resize(1200, 800)
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  const channels = color => {
+    canvas.clearRect(0, 0, 1, 1)
+    canvas.fillStyle = color
+    canvas.fillRect(0, 0, 1, 1)
+    return [...canvas.getImageData(0, 0, 1, 1).data]
+  }
+  const luminance = color => color.slice(0, 3).map(v => v / 255)
+    .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+  for (const theme of ['Light', 'Dark']) {
+    await press(one('main [aria-label="' + theme + ' theme"]'), theme + ' theme')
+    await wait(theme + ' theme', () => one('main').dataset.theme === theme)
+    await pause()
+    const style = getComputedStyle(one('.em-question'))
+    const text = channels(style.color), back = channels(style.backgroundColor)
+    const [low, high] = [luminance(text), luminance(back)].sort((a, b) => a - b)
+    const ratio = Math.round((high + 0.05) / (low + 0.05) * 100) / 100
+    await report({ theme, text, back, ratio })
+    if (back[3] !== 255 || ratio < 4.5) failures.push(theme + ' contrast ' + ratio)
+    await picture('question-' + theme.toLowerCase())
+  }
+
+  if (failures.length) throw new Error('question layout: ' + failures.join('; '))
+
+  await resize(1200, 800)
+  await click('Allow tool', '.em')
+  await wait('completed', () => one('.em-header .state')?.innerText === 'Completed')
+  await picture('completed')
+  const id = one('.em .run-id').innerText.trim()
+  await fetch('/__rendered?' + new URLSearchParams({ id, text: 'question | ' + one('.em-header .state').innerText }))
 }

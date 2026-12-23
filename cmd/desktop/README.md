@@ -64,6 +64,19 @@ and **Cancel run**, and is continued. The parent requires five fixture starts,
 one for each agent turn. The window checks layout in the DOM and takes no
 screenshot.
 
+A fourth window runs `TestRenderedQuestion` with
+[`testdata/asker`](testdata/asker/main.go) as the Claude fixture. It opens a **Run commands** profile with project instructions, changes
+its model and effort for one run, previews twice and starts. The fixture asks about a 4 KiB command with many blank lines. While the
+question waits, the window checks that **Allow tool** and **Deny tool** are
+inside the window and can be hit, that the command has its own scroll and the
+overflow note shows, at 1200x800 and at 640x520, the minimum window size, and
+the text contrast in both themes. It also reads from AppKit that the window
+cannot be dragged smaller than 640x520, then allows the command. No drag is
+simulated: resizes made by code are not held to the minimum. Pictures of the
+profile form, the dialog, the preview and the question are written to
+`vela-smoke-pictures` in the temporary folder, replacing those of the previous
+run.
+
 On macOS 14.8.1 x86_64 with Go 1.27.2 and Node 22.21.1, three consecutive
 launches reported `DOM: Vela | Desktop connected · darwin/amd64`. As a negative
 control, changing only the Go architecture field to `smoke-control` produced

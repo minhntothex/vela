@@ -171,6 +171,8 @@ In **Agents**, each profile has a permission level and a few switches. The run p
 | **Workspace write** | Also edits and writes files in the workspace, and asks before each one. | Also edits files in the workspace, inside its sandbox, without network access and without asking. |
 | **Run commands** | Also runs commands. **They have no sandbox and use your account's access.** Vela asks before every command. | Not offered. Codex already runs commands inside its sandbox. |
 
+A command that you allow Claude to run starts in a shell that first loads your own shell setup. An alias or function defined there can change what the command does.
+
 ### Switches
 
 All are off until you turn them on, at any level.
@@ -216,6 +218,14 @@ trust_level = "trusted"
 ```
 
 The path is the top folder of the project's Git repository. For a Git worktree it is the main checkout, not the worktree's folder. Outside Git it is the project folder. Codex writes the same entry when you trust a project yourself, and the two look alike. Remove the entry if you do not want that project trusted.
+
+## Model and effort for one run
+
+The run dialog can use another model or effort for one run, without changing a profile. It has one closed line for each enabled agent step, with a loop step listed once. The line shows the values of the profile in effect: the step's profile, or the project's default. Open it to choose from the same models and efforts as in the profile form. **Use the profile's values** takes the choice back.
+
+The run preview marks each step that has a choice with **Chosen for this run**, and the confirmation says the same. A change needs a new preview before you can start. A loop step uses its choice in every round.
+
+**Run again** and rerun keep the choices of the earlier run and list them before you confirm. Steps without a choice use their profile as it is then. You cannot change a choice there: to choose again, start the workflow from the run dialog.
 
 ## Running the example
 

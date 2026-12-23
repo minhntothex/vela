@@ -38,7 +38,10 @@ func windowOptions() application.WebviewWindowOptions {
 		Title:  "Vela",
 		Width:  1200,
 		Height: 800,
-		URL:    "/",
+		// A shorter window can cut Allow and Deny off a question about a command.
+		MinWidth:  640,
+		MinHeight: 520,
+		URL:       "/",
 	}
 }
 

@@ -6,6 +6,7 @@ import type { CleanupPreview, Detection } from '../bindings/github.com/minhntoth
 import type { Profile, Project, Preferences as Settings } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
 import { AGENTS, LEVELS, SWITCHES, type Switch } from './capabilities'
+import { ModelFields } from './ModelFields'
 import type { Theme } from './Screens'
 import { PROFILES_CHANGED } from './workflows/Fields'
 import { safeBackendReason } from './workflows/safeBackendReason'
@@ -199,28 +200,6 @@ export function Projects() {
 
 const blankProfile: Profile = { id: '', name: '', agent: 'codex', executable: '', model: '', effort: '', permission: 'read-only', environmentRefs: [] }
 
-// Refresh from `codex debug models --bundled` (codex 0.179.0) and `claude --help` model aliases.
-const knownModels: Record<string, string[]> = {
-  codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra',
-    'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5'],
-  claude: ['fable', 'opus', 'sonnet', 'haiku'],
-}
-
-function ModelField({ agent, model }: { agent: string; model: string }) {
-  const known = knownModels[agent] ?? []
-  const [choice, choose] = useState(!model || known.includes(model) ? model : 'custom')
-  return <>
-    <label>Model<select name={choice === 'custom' ? undefined : 'model'} value={choice} onChange={e => choose(e.target.value)}>
-      <option value="">CLI default</option>
-      {known.map(id => <option key={id}>{id}</option>)}
-      <option value="custom">Custom…</option>
-    </select></label>
-    {agent === 'codex' && <small>Your account may not have access to every listed Codex model.</small>}
-    {choice === 'custom' && <label>Model ID<input name="model" required defaultValue={known.includes(model) ? '' : model}
-      pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._:\/\-]*(\[1m\])?`} title="Enter a model ID or alias without spaces or leading flags." /></label>}
-  </>
-}
-
 // The levels and switches each agent has, with what each one does for it.
 const LEVEL_TEXT: Record<string, Record<string, string>> = {
   codex: {
@@ -295,12 +274,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
     <label>Executable path<input name="path" defaultValue={profile.executable} placeholder={'Search PATH for ' + agent} />
       <small>Use an absolute path if Finder cannot locate the CLI.</small></label>
     <div className="fields" key={agent}>
-      <ModelField agent={agent} model={profile.model} />
-      <label>Effort<select name="effort" defaultValue={profile.effort}>
-        <option value="">CLI default</option>
-        {['low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
-        {agent === 'claude' && <option>max</option>}
-      </select></label>
+      <ModelFields agent={agent} model={profile.model} effort={profile.effort} />
     </div>
     <fieldset className="choices">
       <legend>Permission level</legend>
