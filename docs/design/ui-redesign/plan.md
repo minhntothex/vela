@@ -60,8 +60,8 @@ It listens on `127.0.0.1` only, replaces the generated function modules with fix
 | U2 Browser preview | `frontend/preview/**` |
 | U3 Shell | `Vela.tsx`, `Screens.tsx`, `src/components/**`, the theme and workspace parts of `Management.tsx`, headers of all screens |
 | U4 Monitor | `features/monitor/**` |
-| U5 Workflows | `features/workflows/**`, `Editor.tsx`, `ModelFields.tsx` |
-| U6 Executions and overview | `features/executions/**`, `features/overview/**`; toasts once the shell is merged |
+| U5 Workflows | `features/workflows/**`, `Editor.tsx`, `ModelFields.tsx`; notifications in `Vela.tsx` and `executions.css`; `.page` in `style.css` |
+| U6 Executions and overview | `features/executions/**`, `features/overview/**` |
 | U7 Management | `Management.tsx`, `management.css`, Settings part of `Screens.tsx` |
 | U8 Cleanup | what is left of `style.css`, old tokens, unused classes without a test or smoke |
 
