@@ -183,6 +183,18 @@ export function seedWorld(longLogLines: number) {
   ;[run, at] = seed({ id: '6fa013bc58', workflow: 'feature-review', project: 'atlas', ago: 500, done: 1 })
   attempt(run, at, Status.Interrupted, 'Vela closed while the step was running.')
 
+  // The longest names and failure a history row has to hold.
+  ;[run, at] = seed({ id: 'f14b6d20c8', workflow: 'dependency-update',
+    project: 'atlas-infrastructure-and-deployment-tooling', ago: 200, done: 2 })
+  attempt(run, at, Status.Failed,
+    'exit status 2: the staged rollout check for the billing, search and notification services did not report healthy within 10 minutes')
+
+  // Two requests wait in the second round of a loop.
+  ;[run] = seed({ id: '8c5a2f9e17', workflow: 'bug-fix', project: 'beacon', ago: 8, done: 5 })
+  attempt(run, Date.now() - MINUTE, Status.Running)
+  ask(run, currentStep(run)!, 'go mod download')
+  ask(run, currentStep(run)!, 'go build ./...')
+
   // Log lines are 40 ms apart, so the attempt starts that long ago.
   const logSpan = longLogLines * 40
   ;[run] = seed({ id: '7bd20c4e11', workflow: 'feature-review', project: 'beacon', ago: logSpan / MINUTE + 3, done: 1 })

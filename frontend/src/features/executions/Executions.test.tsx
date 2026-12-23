@@ -359,6 +359,17 @@ test('a history row names a loop step and keeps any other step ID', () => {
   expect(plain.textContent).toContain('2/4 steps · Step fix-r2 · timeout')
 })
 
+test('a history row shows the state as a sign and a word and titles the text it may cut', () => {
+  const run = { ...fixtureRuns[1], status: Status.Failed, workflowName: 'Feature delivery', failureReason: 'exit status 1' }
+  render(<RunList items={[run]} empty="None" onOpenRun={vi.fn()} />)
+
+  const state = screen.getByText('Failed')
+  expect(state.textContent).toBe('✕Failed')
+  expect(state.querySelector('[aria-hidden]')?.textContent).toBe('✕')
+  screen.getByTitle('Feature delivery')
+  screen.getByTitle(/· exit status 1$/)
+})
+
 test('shows live elapsed duration instead of 0s for running runs in history rows', () => {
   vi.useFakeTimers()
   try {

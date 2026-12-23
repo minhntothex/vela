@@ -210,5 +210,6 @@ export const RespondPermission = serve((req: PermissionResponseRequest): void =>
   const run = findRun(req.runId)
   run.detail.pendingPermissions = run.detail.pendingPermissions!.filter(item => item.id !== req.permissionId)
   changed(run)
-  finishLater(run)
+  // The step keeps waiting until every request is answered.
+  if (!run.detail.pendingPermissions.length) finishLater(run)
 })
