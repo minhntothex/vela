@@ -67,9 +67,9 @@ The run dialog can change the model and effort of each agent step. The profile d
 
 ## Recorded with the run
 
-The run snapshot stores the level, switches, model and effort of each agent step. Snapshots and digests of earlier runs do not change.
+The run snapshot stores the level, switches, whether **Edit without asking** applies, model and effort of each agent step. Snapshots and digests of earlier runs do not change.
 
-- **Resume, retry, approve and continue** stay in the same run. They use the recorded model and effort. If the profile's level or a switch differs from the record, Vela refuses and says that the profile changed. Restore it or run again.
+- **Resume, retry, approve and continue** stay in the same run. They use the recorded model and effort. If the profile's level, a switch or **Edit without asking** differs from the record, Vela refuses and says that the profile changed. Restore it or run again.
 - **Run again and rerun** make a new run with the profile as it is now, shown in the preview.
 - A run from before v1.4.0 has no record and behaves as today, with the switches of the current profile.
 

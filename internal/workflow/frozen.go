@@ -19,11 +19,14 @@ type AgentRecord struct {
 	// Profile is the ID of the profile, or empty for the CLI default.
 	Profile             string `json:",omitempty"`
 	Level               string
-	ProjectInstructions bool   `json:",omitempty"`
-	MCPServers          bool   `json:",omitempty"`
-	Skills              bool   `json:",omitempty"`
-	Model               string `json:",omitempty"`
-	Effort              string `json:",omitempty"`
+	ProjectInstructions bool `json:",omitempty"`
+	MCPServers          bool `json:",omitempty"`
+	Skills              bool `json:",omitempty"`
+	// EditWithoutAsking is absent from records of v1.4.0, so such a run is
+	// refused for a profile that has the option on.
+	EditWithoutAsking bool   `json:",omitempty"`
+	Model             string `json:",omitempty"`
+	Effort            string `json:",omitempty"`
 	// Chosen marks a model and effort chosen for the run in place of the
 	// profile's.
 	Chosen bool `json:",omitempty"`

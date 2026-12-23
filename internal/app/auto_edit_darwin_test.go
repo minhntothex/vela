@@ -220,7 +220,8 @@ echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"re
 		t.Errorf("unexpected log: %q", export.Content)
 	}
 
-	// Every continuation shows the current option, after a new review.
+	// Rerun and run again show the current option, after a new review. Resume
+	// shows what the finished step ran with.
 	checkpoint, err := r.m.db.LoadCheckpoint(ctx, run.ID)
 	check(t, err)
 	continuations := []func() error{
@@ -246,7 +247,11 @@ echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"re
 		review()
 		for i, next := range continuations {
 			confirmed = nil
-			if err := next(); err == nil || len(confirmed) != 1 || confirmed[0] != want {
+			shown := want
+			if i == 0 {
+				shown = on
+			}
+			if err := next(); err == nil || len(confirmed) != 1 || confirmed[0] != shown {
 				t.Fatalf("continuation %d showed %q: %v", i, confirmed, err)
 			}
 		}
