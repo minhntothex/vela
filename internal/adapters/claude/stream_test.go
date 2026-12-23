@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	initLine = `{"type":"system","subtype":"init","session_id":"s"}`
+	initLine = `{"type":"system","subtype":"init","session_id":"s","tools":[],"mcp_servers":[],"skills":[]}`
 	delta    = `{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"part"}}}`
 	partial  = `{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"intermediate"}]}}`
 	final    = `{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":" Δ\r\n "}`
@@ -86,6 +86,36 @@ func TestSystemPermissionDenied(t *testing.T) {
 	}
 }
 
+// Claude Code adds system lines with fields of any shape, also in mid-run.
+func TestSystemLinesAreSkipped(t *testing.T) {
+	const (
+		// As 2.1.357 prints it with --safe-mode.
+		invalidate = `{"type":"system","subtype":"ui_invalidate","event":"ui.render","uuid":"u","session_id":"s","written_at":"2026-01-01T00:00:00.000Z"}`
+		unknown    = `{"type":"system","subtype":"new","session_id":7,"message":"text","request":[],"result":{},"is_error":"no"}`
+	)
+	events, err := record(t, t.Context(), play(new(int), nil, initLine, invalidate, unknown, final))
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal(t, events, 0, executor.Completed)
+	events, err = record(t, t.Context(), play(new(int), nil, initLine, invalidate, denied, unknown, final))
+	if err != nil || terminal(t, events, 0, executor.Failed).Reason != permissionDenied {
+		t.Fatal(events, err)
+	}
+	// More lines are wanted until a result or a block, and not after.
+	for name, end := range map[string]string{"result": final, "block": request} {
+		stream := turn{ctx: t.Context(), send: func(executor.Event) {}}
+		for i, step := range []struct {
+			line string
+			more bool
+		}{{invalidate, true}, {initLine, true}, {unknown, true}, {end, false}, {invalidate, false}, {unknown, false}} {
+			if stream.consume([]byte(step.line)) != step.more || stream.invalid {
+				t.Fatal(name, i)
+			}
+		}
+	}
+}
+
 func TestPermissionAfterResult(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -133,12 +163,11 @@ func TestUnresolvedStreams(t *testing.T) {
 		"partial only":          play(new(int), nil, initLine, partial),
 		"denial without result": play(new(int), nil, initLine, denied),
 		"malformed denial":      play(new(int), nil, initLine, `{"type":"system","subtype":"permission_denied","message":{}}`, final),
-		"other string message":  play(new(int), nil, initLine, strings.Replace(denied, "permission_denied", "other", 1), final),
 		"assistant string":      play(new(int), nil, initLine, strings.Replace(denied, "system", "assistant", 1), final),
-		"missing init":          play(new(int), nil, final),
 		"wrong session":         play(new(int), nil, initLine, strings.ReplaceAll(final, `"s"`, `"old"`)),
 		"bad JSON":              play(new(int), nil, initLine, secret, final),
 		"oversize":              play(new(int), nil, initLine, strings.Repeat(" ", MaxLineBytes)+partial, final),
+		"oversize first":        play(new(int), nil, strings.Repeat(" ", MaxLineBytes)+`{"type":"system","subtype":"x"}`, initLine, final),
 		"no error flag":         play(new(int), nil, initLine, strings.Replace(final, `"is_error":false,`, "", 1)),
 		"missing session":       play(new(int), nil, initLine, strings.Replace(final, `"session_id":"s",`, "", 1)),
 		"duplicate":             play(new(int), nil, initLine, final, final),

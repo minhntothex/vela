@@ -78,8 +78,15 @@ func main() {
 			step, answer = "review", "Review OK\n"
 		}
 		record(step, req.Message.Content)
-		fmt.Println(`{"type":"system","subtype":"init","session_id":"s"}`)
-		data, err := json.Marshal(answer)
+		// The first frame lists the tools of --tools, the last argument.
+		tools := []string{}
+		if list := os.Args[len(os.Args)-1]; list != "" {
+			tools = strings.Split(list, ",")
+		}
+		data, err := json.Marshal(tools)
+		must(err)
+		fmt.Printf(`{"type":"system","subtype":"init","session_id":"s","tools":%s,"mcp_servers":[],"skills":[]}`+"\n", data)
+		data, err = json.Marshal(answer)
 		must(err)
 		fmt.Printf(`{"type":"result","session_id":"s","subtype":"success","is_error":false,"stop_reason":"end_turn","result":%s}`+"\n", data)
 	case os.Args[1] == "app-server":

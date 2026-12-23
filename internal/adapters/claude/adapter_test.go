@@ -84,7 +84,8 @@ func TestProfileArgs(t *testing.T) {
 	if !slices.Contains(args, "--safe-mode") || slices.Contains(args, "--model") || slices.Contains(args, "--effort") {
 		t.Fatal(args)
 	}
-	want := append(slices.Clone(args), "--model", "sonnet", "--effort", "max")
+	// --tools and its value stay last.
+	want := slices.Insert(slices.Clone(args), len(args)-2, "--model", "sonnet", "--effort", "max")
 	a.Model, a.Effort = "sonnet", "max"
 	_ = a.Run(t.Context(), attempt, func(executor.Event) {})
 	if !slices.Equal(args, want) {
@@ -239,6 +240,9 @@ func TestReplay(t *testing.T) {
 							t.Fatal("unexpected interrupt")
 						}
 					}
+					// The capture predates the lists that the adapter checks.
+					raw = []byte(strings.Replace(string(raw), `"subtype":"init",`,
+						`"subtype":"init","tools":[],"mcp_servers":[],"skills":[],`, 1))
 					for range max(1, meta.Repeat) {
 						open := line(raw)
 						if open && (meta.Type == "control_request" || meta.Type == "result") {

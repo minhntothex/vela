@@ -73,8 +73,7 @@ printf '%s\n' "$line" >"$trace/$step.prompt"
 [ "$step" = checklist ] && [ -f "$trace/edit" ] && echo edited >notes.txt
 n=0
 while [ -f "$trace/hold" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n+1)); done
-echo '{"type":"system","subtype":"init","session_id":"s"}'
-echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"'"$answer"'"}'
+`+fakeInit+`echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"'"$answer"'"}'
 `)
 	writeScript(t, filepath.Join(bin, "sh"), `echo scan >>'`+a.trace+`/starts'
 exec /bin/sh "$@"

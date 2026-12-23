@@ -61,8 +61,14 @@ IFS= read -r line
 step=review
 ` + fakeCount + `printf '%s\n' "$line" >"$trace/$step.$n.prompt"
 verdict=$(/usr/bin/sed -n ${n}p "$trace/verdicts")
-echo '{"type":"system","subtype":"init","session_id":"s"}'
-printf '%s\n' '{"type":"result","session_id":"s","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"REPORT-'$n'\n'"$verdict"'"}'
+` + fakeInit + `printf '%s\n' '{"type":"result","session_id":"s","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"REPORT-'$n'\n'"$verdict"'"}'
+`
+
+// fakeInit prints Claude's first frame with the tools of this start. The value
+// of --tools is the last argument.
+const fakeInit = `for last; do :; done
+[ -z "$last" ] || last="\"$(printf %s "$last" | /usr/bin/sed 's/,/","/g')\""
+printf '{"type":"system","subtype":"init","session_id":"s","tools":[%s],"mcp_servers":[],"skills":[]}\n' "$last"
 `
 
 const fakeGo = `step=go

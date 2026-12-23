@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -21,7 +22,8 @@ import (
 // write Interrupt once before bounded shutdown. Serialize stdout callbacks,
 // one JSON line (at most MaxLineBytes) per call. A false return closes
 // stdin without answering outstanding permissions, but keep delivering
-// stdout through EOF to detect duplicate results. Return only after cleanup.
+// stdout through EOF to detect duplicate results. Once Stop reports true after
+// a line, stop the process without waiting. Return only after cleanup.
 // Report ordinary nonzero exits as codes, reserving errors for transport failures.
 type Transport interface {
 	Probe(ctx context.Context, args ...string) (path string, stdout []byte, err error)
@@ -30,6 +32,7 @@ type Transport interface {
 
 type Request struct {
 	Reply     func() []byte
+	Stop      func() bool
 	Workspace string
 	Args      []string
 	Input     []byte
@@ -41,7 +44,12 @@ type AskPermission func(context.Context, executor.AttemptKey, string, string) bo
 type Adapter struct {
 	Ask AskPermission
 	// AutoEdit lets edits run without Ask. Nil asks for every edit.
-	AutoEdit  *AutoEdit
+	AutoEdit *AutoEdit
+	Level    Level
+	// Instructions adds the workspace's CLAUDE.md, or else its AGENTS.md.
+	Instructions bool
+	// MCP starts the servers of the workspace's .mcp.json.
+	MCP       bool
 	Transport Transport
 	Model     string
 	Effort    string
@@ -102,36 +110,119 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if err := adapters.ValidateOptions("claude", a.Model, a.Effort); err != nil {
 		return err
 	}
-	prompt, _ := json.Marshal(attempt.Prompt)
-	req := Request{
-		Workspace: attempt.Workspace,
-		Args: []string{
-			"-p", "--safe-mode", "--restricted", "--strict-mcp-config", "--disable-slash-commands",
-			"--no-session-persistence", "--verbose", "--input-format", "stream-json",
-			"--output-format", "stream-json", "--include-partial-messages",
-			"--permission-mode", "manual", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
-		},
-		Input:     []byte(`{"type":"user","message":{"role":"user","content":` + string(prompt) + "}}\n"),
-		Interrupt: []byte(`{"type":"control_request","request_id":"stop-1","request":{"subtype":"interrupt"}}` + "\n"),
-	}
-	if a.Model != "" {
-		req.Args = append(req.Args, "--model", a.Model)
-	}
-	if a.Effort != "" {
-		req.Args = append(req.Args, "--effort", a.Effort)
-	}
 	send := func(e executor.Event) {
 		e.Key = key
 		emit(e)
 	}
-	stream := turn{ctx: ctx, send: send}
-	if a.Ask != nil {
+	note := func(text string) { send(executor.Event{Kind: executor.Activity, Text: text}) }
+	// A refusal is a definite failure, so the step can be retried.
+	refuse := func(reason string) error {
+		send(executor.Event{Kind: executor.Terminal, Result: executor.Result{Status: executor.Failed, Reason: reason}})
+		return nil
+	}
+
+	tools, known := levelTools[a.Level]
+	if !known {
+		return refuse("Unknown Claude Code level")
+	}
+	// extra holds the arguments that depend on the workspace and the level.
+	var extra, servers []string
+	if a.Instructions {
+		used := ""
+		for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
+			data, found, err := projectFile(attempt.Workspace, name)
+			if err != nil {
+				return refuse(name + " must be a regular UTF-8 file of at most 64 KiB in the workspace")
+			}
+			if !found {
+				continue
+			}
+			path, remove, err := privateCopy(data)
+			if err != nil {
+				return refuse(err.Error())
+			}
+			defer remove()
+			used, extra = name, append(extra, "--append-system-prompt-file", path)
+			break
+		}
+		if used == "" {
+			note("Project instructions: the workspace has no CLAUDE.md or AGENTS.md")
+		} else {
+			note("Project instructions: " + used)
+		}
+	}
+	if a.MCP {
+		data, found, err := projectFile(attempt.Workspace, ".mcp.json")
+		if err == nil && found {
+			servers, err = mcpServers(data)
+		}
+		if err != nil {
+			return refuse(".mcp.json must be a readable server list of at most 64 KiB in the workspace")
+		}
+		if len(servers) > 0 {
+			path, remove, err := privateCopy(data)
+			if err != nil {
+				return refuse(err.Error())
+			}
+			defer remove()
+			extra = append(extra, "--mcp-config", path)
+		}
+	}
+	// Such a message runs an MCP prompt without a question, in spite of
+	// --disable-slash-commands.
+	if len(servers) > 0 && strings.HasPrefix(strings.TrimSpace(attempt.Prompt), "/") {
+		return refuse(`A prompt that starts with "/" would run an MCP server command without a question`)
+	}
+	asks := a.Level == WorkspaceWrite || a.Level == RunCommands || len(servers) > 0
+	if asks && a.Ask == nil {
+		return refuse("Claude Code approvals are unavailable")
+	}
+
+	args := []string{"-p"}
+	// Safe mode ignores an MCP file. Restricted mode still keeps the user's and
+	// the project's instructions, settings, skills, plugins and servers out.
+	if len(servers) == 0 {
+		args = append(args, "--safe-mode")
+	}
+	args = append(args,
+		"--restricted", "--strict-mcp-config", "--disable-slash-commands",
+		"--no-session-persistence", "--verbose", "--input-format", "stream-json",
+		"--output-format", "stream-json", "--include-partial-messages",
+		"--permission-mode", "manual", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
+	)
+	if a.Model != "" {
+		args = append(args, "--model", a.Model)
+	}
+	if a.Effort != "" {
+		args = append(args, "--effort", a.Effort)
+	}
+	args = append(args, extra...)
+	if slices.Contains(tools, "Bash") {
+		args = append(args, "--settings", askBash)
+	}
+	args = append(args, "--tools", strings.Join(tools, ","))
+
+	prompt, _ := json.Marshal(attempt.Prompt)
+	req := Request{
+		Workspace: attempt.Workspace,
+		Args:      args,
+		Input:     []byte(`{"type":"user","message":{"role":"user","content":` + string(prompt) + "}}\n"),
+		Interrupt: []byte(`{"type":"control_request","request_id":"stop-1","request":{"subtype":"interrupt"}}` + "\n"),
+	}
+	stream := turn{ctx: ctx, send: send, tools: tools, servers: servers}
+	req.Stop = func() bool { return stream.refused != "" }
+	if a.Ask != nil || len(tools) > 0 {
 		stream.permission = func(f frame) []byte {
-			return permissionReply(ctx, attempt, f, a.Ask,
-				func(rel string) bool { return a.AutoEdit.mustAsk(attempt.Workspace, rel) },
-				func(edit string) {
-					send(executor.Event{Kind: executor.Activity, Text: "Allowed without asking: " + edit})
-				})
+			tool := f.Request.Tool
+			switch builtIn := slices.Contains(tools, tool); {
+			case tool == "Bash" && builtIn, strings.HasPrefix(tool, "mcp__") && len(servers) > 0:
+				return question(ctx, attempt, f, a.Ask, servers, func(why string) { note("Denied without asking: " + why) })
+			case builtIn:
+				return permissionReply(ctx, attempt, f, a.Ask,
+					func(rel string) bool { return a.AutoEdit.mustAsk(attempt.Workspace, rel) },
+					func(edit string) { note("Allowed without asking: " + edit) })
+			}
+			return response(f.RequestID, denial())
 		}
 		req.Reply = func() []byte {
 			reply := stream.reply
@@ -150,6 +241,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if errors.Is(err, executor.ErrCleanup) {
 		return executor.ErrCleanup
 	}
+	if stream.refused != "" {
+		return refuse(stream.refused)
+	}
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return ctx.Err()
@@ -164,6 +258,11 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	if code == nil {
 		return errors.New("Claude Code exit unconfirmed")
+	}
+	// No first frame means no model request was made.
+	if stream.session == "" {
+		stderr.ReportError(attempt.ProviderError)
+		return refuse(missingStart)
 	}
 	if stream.result == nil {
 		stderr.ReportError(attempt.ProviderError)

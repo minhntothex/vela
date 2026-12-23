@@ -14,7 +14,7 @@ import (
 // workspace-relative path needs the user; edited records each one that did not.
 func permissionReply(ctx context.Context, a executor.Attempt, f frame, ask AskPermission, mustAsk func(rel string) bool, edited func(string)) []byte {
 	r := f.Request
-	result := map[string]any{"behavior": "deny", "message": "Denied by Vela"}
+	result := denial()
 	field := "file_path"
 	if r.Tool == "Glob" || r.Tool == "Grep" {
 		field = "path"
@@ -42,8 +42,15 @@ func permissionReply(ctx context.Context, a executor.Attempt, f frame, ask AskPe
 			}
 		}
 	}
+	return response(f.RequestID, result)
+}
+
+func denial() map[string]any { return map[string]any{"behavior": "deny", "message": "Denied by Vela"} }
+
+// response is the control line that answers one tool request.
+func response(requestID string, result map[string]any) []byte {
 	reply, _ := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{
-		"subtype": "success", "request_id": f.RequestID, "response": result,
+		"subtype": "success", "request_id": requestID, "response": result,
 	}})
 	return append(reply, '\n')
 }

@@ -21,6 +21,7 @@ type frame struct {
 		Subtype string
 		Tool    string `json:"tool_name"`
 		Input   json.RawMessage
+		Server  struct{ Name string } `json:"mcp_server"`
 	}
 	Response struct {
 		Subtype   string
@@ -38,7 +39,18 @@ type frame struct {
 	Denials []json.RawMessage `json:"permission_denials"`
 }
 
+// Fixed reasons for a run that cannot be checked before the agent starts.
+const (
+	unexpectedStart = "Claude Code offered tools, MCP servers, skills or commands that this step does not allow"
+	missingStart    = "Claude Code did not report its tools before it started"
+)
+
 type turn struct {
+	// tools and servers are what the first frame may list.
+	tools, servers []string
+	// refused ends the attempt with this reason and stops the process.
+	refused string
+
 	permission       func(frame) []byte
 	reply            []byte
 	ctx              context.Context
@@ -60,12 +72,28 @@ func (t *turn) reject() bool {
 	return false
 }
 
+func (t *turn) refuse(reason string) bool {
+	t.refused = reason
+	t.invalid = true
+	return false
+}
+
 func (t *turn) consume(line []byte) bool {
 	if t.invalid {
 		return false
 	}
+	if len(line) > MaxLineBytes || !utf8.Valid(line) {
+		return t.reject()
+	}
+	// Claude Code adds system lines with fields of any shape, so only the type is
+	// read, except for the first frame and, after it, a denied permission.
+	var head struct{ Type, Subtype string }
+	if json.Unmarshal(line, &head) == nil && head.Type == "system" && head.Subtype != "init" &&
+		(t.session == "" || head.Subtype != "permission_denied") {
+		return t.result == nil && !t.blocked
+	}
 	var f frame
-	if len(line) > MaxLineBytes || !utf8.Valid(line) || json.Unmarshal(line, &f) != nil || f.Type == "" {
+	if json.Unmarshal(line, &f) != nil || f.Type == "" {
 		return t.reject()
 	}
 	denial := f.Type == "system" && f.Subtype == "permission_denied"
@@ -82,6 +110,9 @@ func (t *turn) consume(line []byte) bool {
 		if t.session != "" || strings.TrimSpace(f.SessionID) == "" {
 			return t.reject()
 		}
+		if !t.expected(line) {
+			return t.refuse(unexpectedStart)
+		}
 		t.session = f.SessionID
 		t.send(executor.Event{Kind: executor.Activity})
 		return true
@@ -89,7 +120,7 @@ func (t *turn) consume(line []byte) bool {
 	// Control frames in the capture lack session IDs. They belong to the
 	// dedicated pipes for this attempt. Other sessions cannot supply a result.
 	if t.session == "" {
-		return t.reject()
+		return t.refuse(missingStart)
 	}
 	if f.SessionID != "" && f.SessionID != t.session {
 		return t.result == nil && !t.blocked
