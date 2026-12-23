@@ -14,7 +14,7 @@ import type { ControlPreview } from '../../bindings/github.com/minhntothex/vela/
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { BypassWarning } from '../workflows/ConditionNotes'
 import { safeBackendReason } from '../workflows/safeBackendReason'
-import { atLoopLimit, stepName, stepNameById } from './loopSteps'
+import { atLoopLimit, stepNameById } from './loopSteps'
 
 export type ControlAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'skip' | 'run_again' | 'continue_limit'
 

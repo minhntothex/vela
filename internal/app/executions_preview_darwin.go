@@ -502,47 +502,43 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 	resolved, err := workflow.ResolveStep(snap.Version.Definition, snap.Frozen, stepID, workflow.ResolveOptions{
 		Ran: ran,
 		ReadOutput: func(ref workflow.OutputReference) (string, error) {
+			name := outputName(snap.Version.Definition, detail.Steps, ref, unsettled)
 			if unsettled {
-				label := ref.StepID + "." + ref.Name
-				pending = append(pending, label)
-				return "[Pending output " + label + "]", nil
+				pending = append(pending, name)
+				return "[Pending output " + name + "]", nil
 			}
 			if skipped[ref.StepID] == storage.ConditionOwnFalse {
 				if ref.Path {
-					return "[Unavailable output " + ref.StepID + "." + ref.Name + "]", nil
+					return "[Unavailable output " + name + "]", nil
 				}
 				return "", nil
 			}
 			stepArts := accepted[ref.StepID]
 			summary, ok := stepArts[ref.Name]
 			if !ok {
-				label := ref.StepID + "." + ref.Name
-				pending = append(pending, label)
-				return "[Pending output " + label + "]", nil
+				pending = append(pending, name)
+				return "[Pending output " + name + "]", nil
 			}
 			meta, mErr := artifactMetaFromSummary(summary)
 			if mErr != nil {
-				label := ref.StepID + "." + ref.Name
-				pending = append(pending, label)
-				return "[Unavailable output " + label + "]", nil
+				pending = append(pending, name)
+				return "[Unavailable output " + name + "]", nil
 			}
 			if ref.Path {
 				p, pErr := e.store.Path(meta)
 				if pErr != nil {
-					label := ref.StepID + "." + ref.Name
-					pending = append(pending, label)
-					return "[Unavailable output " + label + "]", nil
+					pending = append(pending, name)
+					return "[Unavailable output " + name + "]", nil
 				}
 				return e.redact(p), nil
 			}
 			data, rErr := e.store.Read(meta)
 			if rErr != nil {
-				label := ref.StepID + "." + ref.Name
-				pending = append(pending, label)
-				return "[Unavailable output " + label + "]", nil
+				pending = append(pending, name)
+				return "[Unavailable output " + name + "]", nil
 			}
 			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-				return "[Binary output " + ref.StepID + "." + ref.Name + "]", nil
+				return "[Binary output " + name + "]", nil
 			}
 			redacted := e.redact(string(data))
 			capped, wasTruncated := truncateUTF8(redacted, defaultArtifactPreviewMaxBytes)

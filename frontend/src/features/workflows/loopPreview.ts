@@ -1,4 +1,5 @@
 import type { RunPreview, StepCondition, StepPreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import { stepName } from '../monitor/loopSteps'
 
 export interface PreviewRow {
   title: string
@@ -24,14 +25,17 @@ function roundsLabel(rounds: number[]): string {
 export function previewRows(preview: RunPreview): PreviewRow[] {
   const steps = preview.steps ?? []
   const conditions = new Map((preview.conditions ?? []).map(item => [item.stepId, item]))
-  // A later round names its own copies of the loop steps in pending outputs.
-  // Rows are compared and shown with the names the user wrote.
-  const renames = steps.filter(step => step.sourceId && step.sourceId !== step.id)
-  const plain = (text: string) => renames.reduce((out, step) =>
-    out.split(`[Pending output ${step.id}.`).join(`[Pending output ${step.sourceId}.`), text)
+  // A pending output of a loop step names its round. Rows are compared and
+  // shown with the step the user wrote.
+  const renames = steps.filter(step => step.sourceId).map(step => [
+    stepName({ stepId: step.id, sourceId: step.sourceId, loop: step.loop, round: step.round }) + '.',
+    step.sourceId + '.',
+  ])
+  const plain = (text: string) => renames.reduce((out, [from, to]) =>
+    out.split('[Pending output ' + from).join('[Pending output ' + to), text)
   const plainName = (name: string) => {
-    const step = renames.find(item => name.startsWith(item.id + '.'))
-    return step ? step.sourceId + name.slice(step.id.length) : name
+    const [from, to] = renames.find(([prefix]) => name.startsWith(prefix)) ?? ['', '']
+    return to + name.slice(from.length)
   }
 
   // Source step, then variant, both in the order they first appear.

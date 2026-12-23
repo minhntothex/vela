@@ -220,18 +220,29 @@ func protectedPaths(d workflow.Definition, frozen workflow.Frozen, prior *workfl
 // yet. Content of a producer that empty reports is blank, as it is at run time.
 func resolveRow(d workflow.Definition, frozen workflow.Frozen, stepID string, empty func(producer string) bool, ran func(string) bool, unsettled bool) (workflow.ResolvedStep, []string, error) {
 	var pending []string
+	steps := storage.OriginSteps(d)
 	resolved, err := workflow.ResolveStep(d, frozen, stepID, workflow.ResolveOptions{
 		Ran: ran,
 		ReadOutput: func(ref workflow.OutputReference) (string, error) {
 			if !unsettled && !ref.Path && empty(ref.StepID) {
 				return "", nil
 			}
-			name := ref.StepID + "." + ref.Name
+			name := outputName(d, steps, ref, unsettled)
 			pending = append(pending, name)
 			return "[Pending output " + name + "]", nil
 		},
 	})
 	return resolved, pending, err
+}
+
+// outputName names a referenced output. A step after an unfinished loop has no
+// chosen round yet, so only the source step is named.
+func outputName(d workflow.Definition, steps []storage.StepDetail, ref workflow.OutputReference, unsettled bool) string {
+	step := storage.StepName(steps, ref.StepID)
+	if unsettled {
+		step = d.SourceID(ref.StepID)
+	}
+	return step + "." + ref.Name
 }
 
 func blankPrompt(err error) bool {

@@ -122,6 +122,7 @@ func (e *Executions) ListRuns(ctx context.Context, filter storage.HistoryFilter)
 		page.Items[i].WorkflowName = e.redact(page.Items[i].WorkflowName)
 		page.Items[i].FailureReason = e.redact(page.Items[i].FailureReason)
 		page.Items[i].CurrentStepID = e.redact(page.Items[i].CurrentStepID)
+		page.Items[i].CurrentStepName = e.redact(page.Items[i].CurrentStepName)
 	}
 	return page, nil
 }

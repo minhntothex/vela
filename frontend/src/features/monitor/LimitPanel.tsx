@@ -11,7 +11,10 @@ export function LimitPanel({ loop, rounds, verdict, onShowReport }:
   useEffect(() => {
     let cancelled = false
     setValue('')
-    if (!verdict) return
+    if (!verdict) {
+      setValue('unavailable')
+      return
+    }
     PreviewArtifact({ runId: verdict.runId, stepId: verdict.stepId, attemptId: verdict.attemptId, name: verdict.name, maxBytes: 4096 }).then(
       data => { if (!cancelled) setValue(data.content.trim()) },
       () => { if (!cancelled) setValue('unavailable') },

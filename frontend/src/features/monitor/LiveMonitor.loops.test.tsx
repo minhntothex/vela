@@ -193,6 +193,14 @@ test('a pause at the record with rounds left to use is an ordinary pause', async
   expect(screen.queryByText(/used all/)).toBeNull()
 })
 
+test('a limit with no verdict file says the verdict is unavailable', async () => {
+  const detail = limitRun()
+  detail.steps![3].attempts![0].artifacts = []
+  await open(detail)
+  await screen.findByText('unavailable')
+  expect(screen.queryByText('Loading…')).toBeNull()
+})
+
 test('a run cancelled at its limit reports no failed step', async () => {
   const detail = limitRun({ status: Status.Cancelled, limitReached: false })
   detail.steps![4] = record({ status: Status.Cancelled })

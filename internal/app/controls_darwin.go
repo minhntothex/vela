@@ -334,6 +334,16 @@ func enabledStepIDs(steps []workflow.Step) []string {
 	return out
 }
 
+// loopOf names the loop that a limit record ends.
+func loopOf(steps []storage.StepDetail, recordID string) string {
+	for _, step := range steps {
+		if step.StepID == recordID {
+			return step.Loop
+		}
+	}
+	return ""
+}
+
 func (r *Runs) canContinueApproved(ctx context.Context, runID string, c storage.Checkpoint) bool {
 	return c.Status == storage.Running && r.activeByRunID(runID) == nil &&
 		r.m.db.CheckApprovedCursor(ctx, runID, c.LastSequence) == nil
@@ -361,6 +371,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 	}
 	def := snap.Version.Definition
 	steps := def.Steps
+	name := func(id string) string { return storage.StepName(detail.Steps, id) }
 	out := ControlPreview{Action: action, Sequence: c.LastSequence}
 	requested := stepID
 	if requested == "" && c.NextStep >= 0 && c.NextStep < len(steps) {
@@ -466,7 +477,11 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Allowed = true
 			out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 			out.StepsToRun = enabledStepIDs(steps[c.NextStep:])
-			out.Summary = fmt.Sprintf("Resume from step %s without repeating completed earlier steps.", steps[c.NextStep].ID)
+			if steps[c.NextStep].Type.LoopLimit() {
+				out.Summary = fmt.Sprintf("Resume to finish loop %s without repeating completed earlier steps.", loopOf(detail.Steps, steps[c.NextStep].ID))
+			} else {
+				out.Summary = fmt.Sprintf("Resume from step %s without repeating completed earlier steps.", name(steps[c.NextStep].ID))
+			}
 			break
 		}
 		if r.canContinueApproved(ctx, runID, c) {
@@ -489,7 +504,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Allowed = true
 			out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 			out.StepsToRun = enabledStepIDs(steps[c.NextStep:])
-			out.Summary = fmt.Sprintf("Continue approved execution from step %s after revalidating evidence.", steps[c.NextStep].ID)
+			out.Summary = fmt.Sprintf("Continue approved execution from step %s after revalidating evidence.", name(steps[c.NextStep].ID))
 			break
 		}
 		out.Reason = "Only a paused or approved-boundary execution can be resumed."
@@ -504,7 +519,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		target := steps[c.NextStep].ID
 		if stepID != "" && stepID != target {
-			out.Reason = fmt.Sprintf("Only the failed step (%s) can be retried in place; use Rerun from step for earlier steps.", target)
+			out.Reason = fmt.Sprintf("Only the failed step (%s) can be retried in place; use Rerun from step for earlier steps.", name(target))
 			return out, nil
 		}
 		if exemptedTarget(def, c, target) {
@@ -534,7 +549,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		out.Allowed = true
 		out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 		out.StepsToRun = enabledStepIDs(steps[c.NextStep:])
-		out.Summary = fmt.Sprintf("Retry failed step %s in place, keeping previous attempt history and logs.", target)
+		out.Summary = fmt.Sprintf("Retry failed step %s in place, keeping previous attempt history and logs.", name(target))
 	case "skip":
 		if c.Uncertain {
 			out.Reason = "Attempt outcome is uncertain; skipping is blocked."
@@ -546,7 +561,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		target := steps[c.NextStep].ID
 		if stepID != "" && stepID != target {
-			out.Reason = fmt.Sprintf("Only the current stopped step (%s) can be skipped.", target)
+			out.Reason = fmt.Sprintf("Only the current stopped step (%s) can be skipped.", name(target))
 			return out, nil
 		}
 		if !canSkipDefinitionStep(def, snap.Frozen, target) {
@@ -564,9 +579,9 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		out.ReusedSteps = enabledStepIDs(steps[:c.NextStep])
 		if c.NextStep+1 < len(steps) {
 			out.StepsToRun = enabledStepIDs(steps[c.NextStep+1:])
-			out.Summary = fmt.Sprintf("Mark step %s as skipped and leave the run paused at %s.", target, steps[c.NextStep+1].ID)
+			out.Summary = fmt.Sprintf("Mark step %s as skipped and leave the run paused at %s.", name(target), name(steps[c.NextStep+1].ID))
 		} else {
-			out.Summary = fmt.Sprintf("Mark final step %s as skipped and complete the run.", target)
+			out.Summary = fmt.Sprintf("Mark final step %s as skipped and complete the run.", name(target))
 		}
 	case "rerun":
 		if c.Uncertain {
@@ -621,7 +636,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 				break
 			}
 		}
-		out.Summary = fmt.Sprintf("Create a linked rerun starting from %s. Completed upstream steps are reused; downstream steps and approvals run fresh.", steps[start].ID)
+		out.Summary = fmt.Sprintf("Create a linked rerun starting from %s. Completed upstream steps are reused; downstream steps and approvals run fresh.", name(steps[start].ID))
 	case "run_again":
 		if c.Status == storage.Running || c.Status == storage.Paused || c.Status == storage.AwaitingApproval {
 			out.Reason = "Wait for or cancel this run before starting a fresh run."
@@ -851,7 +866,11 @@ func (r *Runs) runReviewed(
 	if len(survivors) > 0 {
 		addWarning(&shown, survivorWarning)
 	}
-	confirmCtx, tooLong := confirmationContext(WithConfirmAction(ctx, action))
+	confirmAction := action
+	if name := storage.StepName(detail.Steps, action.StepID); name != action.StepID {
+		confirmAction.DisplayStep = name
+	}
+	confirmCtx, tooLong := confirmationContext(WithConfirmAction(ctx, confirmAction))
 	if r.confirm == nil || !r.confirm(confirmCtx, initialPlan.review, shown, true) {
 		if *tooLong {
 			return RunResult{}, errConfirmationTooLong
