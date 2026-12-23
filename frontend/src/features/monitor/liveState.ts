@@ -107,6 +107,9 @@ export function statusClass(status: string): string {
 // and tests are named; compared values are never shown.
 export function skipReason(step: StepDetail): { label: string; explanation: string } | null {
   const decision = step.conditionDecision
+  if (step.status === Status.Skipped && step.skipReason === 'loop_passed') {
+    return { label: 'Round not needed', explanation: 'A round passed, so this step was not needed.' }
+  }
   if (step.status !== Status.Skipped || !decision) return null
   switch (decision.outcome) {
     case ConditionOutcome.ConditionOwnFalse: {
@@ -118,7 +121,10 @@ export function skipReason(step: StepDetail): { label: string; explanation: stri
     case ConditionOutcome.ConditionTargetFalse:
       return { label: 'Target will not run', explanation: `Its target step ${step.target} will not run.` }
     case ConditionOutcome.ConditionRun:
-      return { label: 'Skipped manually', explanation: 'Its condition was met, and the step was then skipped manually.' }
+      // A step of a later round can have a record without a condition of the user's own.
+      return { label: 'Skipped manually', explanation: decision.results?.length
+        ? 'Its condition was met, and the step was then skipped manually.'
+        : 'The step was skipped manually.' }
     default:
       return null
   }
@@ -179,14 +185,19 @@ export function resolveSelection(
 
 export function liveRunProgress(detail: RunDetail) {
   const steps = detail.steps ?? []
-  const completed = steps.filter(s => s.status === Status.Completed || s.status === Status.Skipped).length
-  const total = steps.length
-  const failedIndex = steps.findIndex(s =>
-    s.status === Status.Failed || s.status === Status.Interrupted || s.status === Status.Cancelled)
+  // A limit record is the result of a loop, not a step of the workflow.
+  const counted = steps.filter(s => !s.limit)
+  const completed = counted.filter(s => s.status === Status.Completed || s.status === Status.Skipped).length
+  const total = counted.length
+  // Cancelling a run at its loop limit marks the record, which is not a failed step.
+  const failedIndex = steps.findIndex(s => !s.limit &&
+    (s.status === Status.Failed || s.status === Status.Interrupted || s.status === Status.Cancelled))
   const running = steps.find(s => s.status === Status.Running)
   const waiting = steps.find(s => s.status === Status.AwaitingApproval)
   const failed = failedIndex >= 0 ? steps[failedIndex] : undefined
-  const current = running ?? failed ?? waiting ?? steps[steps.length - 1]
+  const next = steps[detail.nextStep]
+  const stopped = next?.loop ? next : undefined
+  const current = running ?? failed ?? waiting ?? stopped ?? counted[counted.length - 1]
   return { completed, total, failedIndex, current, status: detail.status }
 }
 

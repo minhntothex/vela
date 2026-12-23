@@ -53,6 +53,17 @@ The run must complete with no approval requested, the monitor must show the
 recorded reasons and no compared value, and the parent requires that only the
 final command started. It stops after previewing **Run again**.
 
+A third window runs `TestRenderedLoops`. It imports a workflow with a loop of up
+to three rounds and checks that the loop's editor fields are visible and do not
+overflow. The preview must show the loop, its upper bounds, the step that edits
+without asking and a separate row for the first round. The workflow runs twice
+with a `verdict` script written by the test and the offline Claude fixture. One
+run passes in round 2 and shows round 3 as not needed. The other pauses at its
+limit with the last verdict and report, offers only **Continue with last result**
+and **Cancel run**, and is continued. The parent requires five fixture starts,
+one for each agent turn. The window checks layout in the DOM and takes no
+screenshot.
+
 On macOS 14.8.1 x86_64 with Go 1.27.2 and Node 22.21.1, three consecutive
 launches reported `DOM: Vela | Desktop connected · darwin/amd64`. As a negative
 control, changing only the Go architecture field to `smoke-control` produced

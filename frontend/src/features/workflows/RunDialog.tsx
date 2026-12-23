@@ -3,6 +3,7 @@ import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/ma
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { Review, RunPreview, RunResult, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { BypassWarning, describeTests } from './ConditionNotes'
+import { longestTime, previewRows } from './loopPreview'
 import { safeBackendReason } from './safeBackendReason'
 import './run.css'
 
@@ -30,13 +31,34 @@ function Scope({ review }: { review: Review }) {
 const OUTLOOKS: Record<string, string> = { run: 'Condition met', may_skip: 'May be skipped', skip: 'Will be skipped' }
 
 // The outcome can depend on any of the tests, so none is reported as failed.
-function ConditionLine({ item }: { item: StepCondition }) {
-  return <div className="condition-line">{OUTLOOKS[item.outcome] ?? item.outcome} · Depends on {describeTests(item.tests)}</div>
+// later marks a round that its loop can also leave out.
+function ConditionLine({ item, later }: { item: StepCondition; later?: boolean }) {
+  return <div className="condition-line">{OUTLOOKS[item.outcome] ?? item.outcome} · Depends on {describeTests(item.tests)}
+    {later && item.outcome === 'may_skip' && ', or not needed if a round passes'}</div>
+}
+
+// What the loops of this run can cost at most.
+function LoopSummary({ preview }: { preview: RunPreview }) {
+  const untimed = preview.untimedSteps ?? []
+  const longest = longestTime(preview.longestSeconds ?? 0)
+  return <section aria-label="Loops">
+    {preview.loops!.map(loop => <div key={loop.id}>
+      <strong>Loop {loop.id}</strong> · {loop.first} to {loop.last} · up to {loop.rounds} rounds
+    </div>)}
+    <p>A loop stops at the first round that passes. If its rounds are used up, the run pauses for you to continue with the last result or cancel.</p>
+    <p>Upper bounds. Pauses and manual retries are not counted.</p>
+    <dl>
+      <dt>Agent turns</dt><dd>At most {preview.maxAgentTurns ?? 0}</dd>
+      <dt>Longest time</dt><dd>{untimed.length
+        ? `No fixed maximum. No timeout on ${untimed.join(', ')}; the rest takes at most ${longest}.`
+        : `At most ${longest}`}</dd>
+      <dt>Edits files without asking</dt><dd>{preview.editsWithoutAsking?.join(', ') || 'No step'}</dd>
+    </dl>
+  </section>
 }
 
 function Preview({ preview, acknowledged, onAcknowledge }:
   { preview: RunPreview; acknowledged: boolean; onAcknowledge: (checked: boolean) => void }) {
-  const conditions = new Map((preview.conditions ?? []).map(item => [item.stepId, item]))
   // Approval gates have conditions but no preview row.
   const gates = (preview.conditions ?? []).filter(item => !preview.steps?.some(step => step.id === item.stepId))
   return <>
@@ -46,24 +68,22 @@ function Preview({ preview, acknowledged, onAcknowledge }:
       <label><input type="checkbox" checked={acknowledged} onChange={e => onAcknowledge(e.target.checked)} />
         {' '}I understand that these approvals can be bypassed</label>
     </BypassWarning>
+    {preview.loops?.length ? <LoopSummary preview={preview} /> : null}
     {gates.map(item => <section key={item.stepId}>
       <strong>{item.stepId}</strong> · Approval
       <ConditionLine item={item} />
     </section>)}
-    {preview.steps?.map(step => {
-      const condition = conditions.get(step.id)
-      return <section key={step.id}>
-        <strong>{step.id}</strong> · {step.policy} {step.profile}
-        {condition && <ConditionLine item={condition} />}
-        {step.advisory && <div className="condition-line">Note: {step.advisory}</div>}
-        {/* A step that was not checked has no executable. */}
-        {!step.executable ? <p>Command not checked.</p> : <>
-          <pre>{step.executable}</pre>
-          {step.pending?.length ? <small className="pending">Pending outputs · {step.pending.join(', ')}</small> : null}
-          {(step.prompt || step.args) && <pre>{step.prompt || JSON.stringify(step.args)}</pre>}
-        </>}
-      </section>
-    })}
+    {previewRows(preview).map(({ title, step, condition }) => <section key={step.id}>
+      <strong>{title}</strong> · {step.policy} {step.profile}
+      {condition && <ConditionLine item={condition} later={(step.round ?? 0) > 1} />}
+      {step.advisory && <div className="condition-line">Note: {step.advisory}</div>}
+      {/* A step that was not checked has no executable. */}
+      {!step.executable ? <p>Command not checked.</p> : <>
+        <pre>{step.executable}</pre>
+        {step.pending?.length ? <small className="pending">Pending outputs · {step.pending.join(', ')}</small> : null}
+        {(step.prompt || step.args) && <pre>{step.prompt || JSON.stringify(step.args)}</pre>}
+      </>}
+    </section>)}
   </>
 }
 

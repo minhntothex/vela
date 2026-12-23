@@ -126,7 +126,7 @@
   gap: 6px;
 }
 
-.toast.awaiting_approval { border-left-color: var(--warning) }
+.toast.awaiting_approval, .toast.loop_limit { border-left-color: var(--warning) }
 .toast.failed { border-left-color: light-dark(#b72f48, #ff8a9e) }
 .toast.completed { border-left-color: var(--positive) }
 

@@ -266,6 +266,7 @@ export interface RunPreview {
     "maxAgentTurns"?: number;
     "longestSeconds"?: number;
     "editsWithoutAsking"?: string[] | null;
+    "untimedSteps"?: string[] | null;
     "token": string;
     "workspace": string;
     "steps": StepPreview[] | null;

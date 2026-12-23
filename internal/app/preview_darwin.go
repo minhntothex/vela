@@ -57,6 +57,7 @@ type RunPreview struct {
 	MaxAgentTurns      int              `json:"maxAgentTurns,omitempty"`
 	LongestSeconds     int64            `json:"longestSeconds,omitempty"`
 	EditsWithoutAsking []string         `json:"editsWithoutAsking,omitempty"`
+	UntimedSteps       []string         `json:"untimedSteps,omitempty"`
 	Token              string           `json:"token"`
 	Workspace          string           `json:"workspace"`
 	Steps              []StepPreview    `json:"steps"`
@@ -386,6 +387,10 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 				timeout = v.frozen.DefaultTimeout
 			}
 			l.preview.LongestSeconds += int64(timeout/time.Second) * int64(attempts)
+			// Without a timeout the total above is not a maximum.
+			if timeout == 0 && !slices.Contains(l.preview.UntimedSteps, d.SourceID(s.ID)) {
+				l.preview.UntimedSteps = append(l.preview.UntimedSteps, d.SourceID(s.ID))
+			}
 			if strings.Contains(row.Policy, editsUnasked) && !slices.Contains(l.preview.EditsWithoutAsking, d.SourceID(s.ID)) {
 				l.preview.EditsWithoutAsking = append(l.preview.EditsWithoutAsking, d.SourceID(s.ID))
 			}

@@ -9,6 +9,7 @@ import type { PermissionInteraction } from '../../bindings/github.com/minhntothe
 import { Status, type ApprovalSummary, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { artifactKey } from './liveState'
 import { safeBackendReason } from './ExecutionControls'
+import { stepNameById } from './loopSteps'
 
 export interface DecisionPanelProps {
   detail: RunDetail
@@ -21,7 +22,7 @@ function defaultRerunTargetForGate(detail: RunDetail, gateStepId: string): strin
   const steps = detail.steps ?? []
   const gateIdx = steps.findIndex(s => s.stepId === gateStepId)
   const search = gateIdx > 0 ? steps.slice(0, gateIdx) : steps
-  const lastAgent = [...search].reverse().find(s => s.kind === 'agent' && !s.disabled)
+  const lastAgent = [...search].reverse().find(s => s.kind === 'agent' && !s.disabled && s.skipReason !== 'loop_passed')
   return lastAgent?.stepId ?? search[0]?.stepId ?? ''
 }
 
@@ -261,7 +262,7 @@ export function DecisionPanel({
           <div className="em-tool-meta">
             <strong>{item.provider}</strong>
             {item.interactive && <strong>{item.reason}</strong>}
-            <small>Step {item.stepId} · Attempt {item.attemptId} · Request {item.requestId}</small>
+            <small>Step {stepNameById(detail.steps, item.stepId)} · Attempt {item.attemptId} · Request {item.requestId}</small>
           </div>
           {item.interactive ? <div className="em-confirm-actions">
             <button
