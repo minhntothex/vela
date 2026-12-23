@@ -99,6 +99,12 @@ export interface ControlPreview {
     "skippedByCondition"?: string[] | null;
     "mayBeSkipped"?: string[] | null;
     "bypasses"?: ApprovalBypass[] | null;
+
+    /**
+     * ModelChoices holds, by source step ID, the models and efforts that a
+     * rerun or a run again keeps from this run. They cannot be edited here.
+     */
+    "modelChoices"?: { [_ in string]?: ModelChoice } | null;
 }
 
 /**
@@ -194,6 +200,15 @@ export interface LoopPreview {
 }
 
 /**
+ * ModelChoice replaces both the model and the effort of a profile for one run.
+ * An empty value is the CLI default.
+ */
+export interface ModelChoice {
+    "model": string;
+    "effort": string;
+}
+
+/**
  * PermissionInteraction describes a pending runtime tool permission and whether the active adapter accepts replies.
  */
 export interface PermissionInteraction {
@@ -284,6 +299,12 @@ export interface RunRequest {
     "versionId": string;
     "digest": string;
     "inputs": { [_ in string]?: string } | null;
+
+    /**
+     * ModelChoices replaces a profile's model and effort for this run, by
+     * source step ID.
+     */
+    "modelChoices"?: { [_ in string]?: ModelChoice } | null;
 }
 
 export interface RunResult {
@@ -306,6 +327,11 @@ export interface StepCapabilities {
     "editWithoutAsking"?: boolean;
     "model"?: string;
     "effort"?: string;
+
+    /**
+     * ChangedForRun marks a model and effort chosen for this run.
+     */
+    "changedForRun"?: boolean;
     "notes"?: string[] | null;
 }
 

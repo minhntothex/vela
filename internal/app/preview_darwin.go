@@ -28,6 +28,9 @@ type RunRequest struct {
 	VersionID  string            `json:"versionId"`
 	Digest     string            `json:"digest"`
 	Inputs     map[string]string `json:"inputs"`
+	// ModelChoices replaces a profile's model and effort for this run, by
+	// source step ID.
+	ModelChoices map[string]ModelChoice `json:"modelChoices,omitempty"`
 }
 
 type StepPreview struct {
@@ -120,8 +123,9 @@ func profileFor(s workflow.Step, p storage.Project, profiles []storage.Profile) 
 }
 
 // configure builds the row and the adapter of a step. profile is the zero value
-// for a step that is not an agent.
-func (l *launchPlan) configure(s workflow.Step, profile storage.Profile) (StepPreview, error) {
+// for a step that is not an agent. chosen marks a model and effort chosen for
+// this run.
+func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen bool) (StepPreview, error) {
 	row := StepPreview{ID: s.ID}
 	name := s.Executable
 	if s.Type == workflow.Agent {
@@ -187,7 +191,11 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile) (StepPr
 		return row, nil
 	}
 	row.Capabilities = capabilitiesOf(s.Agent, profile)
+	row.Capabilities.ChangedForRun = chosen
 	row.Policy = row.Capabilities.words() + " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
+	if chosen {
+		row.Policy += " · chosen for this run"
+	}
 	if unasked {
 		row.Policy += ". " + editsUnasked
 	}
@@ -344,6 +352,10 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	l.ask, l.secrets = r.askClaude, m.secrets
 	l.preview.Workspace = v.frozen.Workspace
 	d := v.definition
+	// Checked before the steps: a certainly skipped step tolerates a problem.
+	if err := m.checkChoices(d, req.ModelChoices); err != nil {
+		return nil, err
+	}
 	l.protected = protectedPaths(d, v.frozen, prior.frozen)
 	f := forecast(d, v.frozen, prior)
 	l.preview.Conditions, l.preview.Bypasses = f.conditions, f.bypasses
@@ -386,12 +398,16 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		source := d.SourceID(s.ID)
 		row := StepPreview{ID: s.ID}
 		var profile storage.Profile
+		var chosen bool
 		var problem error
 		if s.Type == workflow.Agent {
 			profile, problem = profileInEffect(s, v.review.Project, profiles, prior.records, source, i >= prior.from && !skipped)
+			if problem == nil {
+				chosen, problem = chooseModel(&profile, s, source, req.ModelChoices, prior)
+			}
 		}
 		if problem == nil {
-			row, problem = l.configure(s, profile)
+			row, problem = l.configure(s, profile, chosen)
 		}
 		if problem == nil && i >= prior.from && slashPrompt(profile, s.Agent, v.frozen.Prompts[source]) {
 			problem = errSlashPrompt
@@ -460,7 +476,9 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			if l.frozen.Agents == nil {
 				l.frozen.Agents = make(map[string]workflow.AgentRecord)
 			}
-			l.frozen.Agents[source] = recordFor(s.Agent, profile)
+			record := recordFor(s.Agent, profile)
+			record.Chosen = chosen
+			l.frozen.Agents[source] = record
 		}
 		l.preview.Steps = append(l.preview.Steps, row)
 	}

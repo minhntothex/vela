@@ -59,6 +59,9 @@ type ControlPreview struct {
 	SkippedByCondition []string         `json:"skippedByCondition,omitempty"`
 	MayBeSkipped       []string         `json:"mayBeSkipped,omitempty"`
 	Bypasses           []ApprovalBypass `json:"bypasses,omitempty"`
+	// ModelChoices holds, by source step ID, the models and efforts that a
+	// rerun or a run again keeps from this run. They cannot be edited here.
+	ModelChoices map[string]ModelChoice `json:"modelChoices,omitempty"`
 }
 
 // StepControlRequest binds a retry or skip request to a specific checkpoint sequence.
@@ -670,6 +673,12 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		applyForecast(&out, def, forecast(def, frozen, prior), prior.from)
 		// Say the refusal here, not after the user has chosen the action.
 		switch action {
+		case "rerun", "run_again":
+			choices, err := keptChoices(def, frozen, prior)
+			if err != nil {
+				return ControlPreview{Action: action, Sequence: c.LastSequence, Reason: err.Error()}, nil
+			}
+			out.ModelChoices = choices
 		case "resume", "retry", "continue_limit":
 			refusal, err := r.recordRefusal(ctx, def, frozen, prior)
 			if err != nil {

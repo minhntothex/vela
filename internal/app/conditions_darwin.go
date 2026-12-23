@@ -52,6 +52,9 @@ type earlier struct {
 	// records holds a continued run's steps to the level, switches, model and
 	// effort it was reviewed with. A new run has none.
 	records map[string]workflow.AgentRecord
+	// chosen is the record of the run that a rerun or a run again starts from.
+	// Only the models and efforts chosen for that run carry over.
+	chosen map[string]workflow.AgentRecord
 }
 
 // continuation returns what the action keeps of its source run. The step named
@@ -61,8 +64,9 @@ func continuation(snap storage.RunSnapshot, c storage.Checkpoint, action Confirm
 	steps := snap.Version.Definition.Steps
 	switch action.Kind {
 	case "run_again":
-		return earlier{}
+		return earlier{chosen: snap.Frozen.Agents}
 	case "rerun":
+		prior.chosen = snap.Frozen.Agents
 		prior.from = slices.IndexFunc(steps, func(s workflow.Step) bool { return s.ID == action.StepID })
 		prior.recorded = make(map[string]storage.ConditionDecision)
 		for _, s := range steps[:max(prior.from, 0)] {
