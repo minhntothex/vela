@@ -2,6 +2,33 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.4.0 (2026-12-23)
+
+Agent permissions. Each profile says what its agent may do and load, and Vela checks it when the agent starts.
+
+- Claude Code has two new levels. **Read files** lets it read and search the workspace. **Run commands** also lets it run commands, and Vela asks before each one. See [permission levels](docs/workflow.md#permission-levels-and-switches).
+- New switches, all off by default: **Project instructions**, **MCP servers** and, for Codex, **Skills**.
+- The preview and the native confirmation show the level, the switches and what they mean for each agent step. A step does not run if the agent offers more than its profile allows.
+- Change the model and effort of a step for one run in the run dialog. The profile stays as it is. See [model and effort for one run](docs/workflow.md#model-and-effort-for-one-run).
+- Each run records the permissions it was reviewed with. If a profile's permissions change, an earlier run cannot be resumed, retried, approved or continued until you restore them. **Run again** uses the profile as it is now.
+- A question from Claude Code shows the whole command with its line breaks and says when part of it is out of view.
+- Fixed: Claude Code 2.1.357 made every Claude step fail.
+- Fixed: a rerun failed after any change to a profile or a setting.
+- Fixed: a Codex step with **Workspace write** made Codex mark the project as trusted.
+
+**Your Codex profiles change.** Codex steps no longer load your MCP servers, plugins, apps, skills or the project's `AGENTS.md` until you turn those switches on. Projects that an earlier version marked as trusted stay marked. See [after an upgrade](docs/workflow.md#after-an-upgrade-from-v130-or-earlier).
+
+Upgrading updates the local database, and v1.3.0 cannot open it afterwards. Back up `~/Library/Application Support/Vela` first if you may want to return to v1.3.0.
+
+Known limits:
+
+- Commands that Claude Code runs have no sandbox. They use your account's access and your shell setup.
+- One denied request fails the step, even if Claude Code finishes its answer.
+- Your personal `~/.codex/AGENTS.md` always applies to Codex.
+- An earlier step can change `.mcp.json`, and a later Claude step with **MCP servers** on starts what it then says.
+- With **MCP servers** on, Vela refuses a Claude prompt that starts with `/`, including a path.
+- Codex's MCP servers and skills were checked with stand-in CLIs, not in a real turn. See the [live run](docs/evidence/v1.4.0-capabilities.md).
+
 ## v1.3.0 (2026-12-23)
 
 Bounded loops. A group of steps can repeat until a review passes, up to a limit you set.

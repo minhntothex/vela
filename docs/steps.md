@@ -200,5 +200,5 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | K1.3 | C1 | K1.1, K1.2 | Profiles, preview, confirmation, snapshot and same-run controls use the choices. | Accepted in `0ecd266` |
 | K2.1 | C2 | K1.3 | Profile form, preview, question panel and guide. | Accepted in `c9508dd` |
 | K1.4 | C1 | K1.3 | Model and effort for one run in the backend. | Accepted in `24d8ded` |
-| K2.2 | C2 | K2.1, K1.4 | Model and effort in the run dialog, with a WebView smoke. | Active |
+| K2.2 | C2 | K2.1, K1.4 | Model and effort in the run dialog, with a WebView smoke. | Accepted in `c7d6f34` |
 | K3.1 | C1 | K1.4 | Offline acceptance, then a capped live run. | Accepted in `834d9df`, [7 live turns](evidence/v1.4.0-capabilities.md) |

@@ -7,11 +7,12 @@
 
 Want Claude Code to write a plan, Codex to implement it, your test suite to check the result, and Claude Code to review it? Define those steps once. Vela passes each result to the next step, stops when a command fails, and asks you before it continues.
 
-> **Status:** v1.3.x runs on macOS 14 or later. It is not signed with a Developer ID, and Windows is deferred. See the [changelog](CHANGELOG.md) for known limits, the [roadmap](backlogs/roadmap.md) for what comes next, and the [step list](docs/steps.md) for the evidence.
+> **Status:** v1.4.x runs on macOS 14 or later. It is not signed with a Developer ID, and Windows is deferred. See the [changelog](CHANGELOG.md) for known limits, the [roadmap](backlogs/roadmap.md) for what comes next, and the [step list](docs/steps.md) for the evidence.
 
 ## Features
 
-- **Agent steps.** Profiles default to read-only. For implementation, choose **Workspace write** in Agents and select that profile on the step. Claude Code asks before each write or edit unless you turn on **Edit without asking**. Codex can edit inside its workspace sandbox with network access disabled and all escalation requests declined.
+- **Agent steps.** Profiles default to read-only. In Agents, choose how much more a step may do. Claude Code can read files, edit them, or run commands, and asks before each edit and command unless you turn on **Edit without asking** for edits. Codex can edit inside its workspace sandbox with network access disabled.
+- **Nothing extra loaded.** Project instructions, MCP servers and Codex skills stay off until you turn them on in the profile. You can also change the model and effort of a step for one run.
 - **Command steps.** Run any executable, such as your tests. A nonzero exit stops the workflow.
 - **Conditions.** Run or skip a step based on an input or an earlier result. The preview shows what may be skipped and which approvals may not be asked.
 - **Loops.** Repeat implementation, tests and review until the review passes, up to a limit you set. At the limit the run pauses for your decision.
