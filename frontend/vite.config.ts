@@ -5,5 +5,7 @@ export default defineConfig({
   plugins: [react()],
   // The app and its tests import ../build/version.txt?raw, which is outside the package root.
   server: { fs: { allow: ['..'] } },
-  test: { environment: 'jsdom' },
+  // The default 5 s is too short on a busy machine: in the full run the slowest
+  // tests take 2-3 s when it is free and about 7 s at a load of twice its cores.
+  test: { environment: 'jsdom', testTimeout: 20_000 },
 })
