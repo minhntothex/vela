@@ -103,6 +103,27 @@ fi
 `
 )
 
+// The question case starts from a profile with sonnet and low, which the run
+// dialog changes.
+const questionYAML = `version: 1
+name: Question smoke
+steps:
+  - id: build
+    type: agent
+    agent: claude
+    profile: Runner
+    prompt: "Build it."
+    timeout: 60s
+`
+
+// questionCommand makes a question of 4096 bytes, the most Vela asks about, that
+// writes one file before many blank lines and another after them.
+func questionCommand() string {
+	head := "echo before > before.txt\n" + strings.Repeat("\n", 80) + "# "
+	tail := "\necho after > after.txt"
+	return head + strings.Repeat("x", 4096-len("Run command:\n")-len(head)-len(tail)) + tail
+}
+
 // AppKit can terminate the process before Run returns. Require a DOM
 // observation from a separate GUI process, even when it exits successfully.
 func launchSmoke(t *testing.T, mode string) (out []byte, trace, root string) {
@@ -117,8 +138,23 @@ func launchSmoke(t *testing.T, mode string) (out []byte, trace, root string) {
 		t.Fatalf("fixture: %v %s", err, out)
 	}
 	for _, name := range []string{"claude", "codex", "go", "git"} {
+		if mode == "question" && name == "claude" {
+			continue
+		}
 		if err := os.Symlink(fixture, filepath.Join(bin, name)); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if mode == "question" {
+		build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-buildvcs=false", "-o", filepath.Join(bin, "claude"), "./testdata/asker")
+		build.Env = append(os.Environ(), "GOPROXY=off", "GOTOOLCHAIN=local")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("fixture: %v %s", err, out)
+		}
+		for name, data := range map[string]string{"CLAUDE.md": "Synthetic instructions.\n", "command.txt": questionCommand()} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if mode == "loops" {
@@ -202,6 +238,56 @@ func TestRenderedConditions(t *testing.T) {
 	t.Log(rendered)
 }
 
+func TestRenderedQuestion(t *testing.T) {
+	// Outside the test's own folders, so that the pictures can be looked at.
+	pictures := filepath.Join(os.TempDir(), "vela-smoke-pictures")
+	if err := os.RemoveAll(pictures); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(pictures, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VELA_SMOKE_PICTURES", pictures)
+	out, _, root := launchSmoke(t, "question")
+	var rendered string
+	for line := range strings.Lines(string(out)) {
+		if strings.HasPrefix(line, "DOM: question | ") {
+			rendered = strings.TrimSpace(line)
+		}
+		if strings.HasPrefix(line, "MEASURE: ") {
+			t.Log(strings.TrimSpace(line))
+		}
+	}
+	if rendered == "" {
+		t.Fatalf("missing question observation in WebView output:\n%s", out)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "arguments.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\n--model\nopus\n", "\n--effort\nmax\n", "\n--append-system-prompt-file\n",
+		"\n--settings\n", "\n--tools\nRead,Edit,Write,Glob,Grep,Bash\n"} {
+		if !strings.Contains("\n"+string(data), want) {
+			t.Fatalf("claude was not started with %q:\n%s", want, data)
+		}
+	}
+	// Both sides of the blank lines ran once the user allowed the command.
+	for _, name := range []string{"before", "after"} {
+		if got, err := os.ReadFile(filepath.Join(root, name+".txt")); err != nil || string(got) != name+"\n" {
+			t.Fatalf("the allowed command did not run: %s %v", name, err)
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(pictures, "*.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		t.Log("picture " + file)
+	}
+	t.Log("a model chosen in the dialog was previewed and started, the command was allowed and the run completed")
+	t.Log(rendered)
+}
+
 func TestRenderedDesktopInfo(t *testing.T) {
 	out, trace, root := launchSmoke(t, "1")
 	want := fmt.Sprintf("DOM: Vela | Desktop connected · %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -241,11 +327,11 @@ func TestMain(m *testing.M) {
 	switch mode {
 	case "":
 		os.Exit(m.Run())
-	case "1", "conditions", "loops":
+	case "1", "conditions", "loops", "question":
 	default:
 		log.Fatal("unknown smoke case")
 	}
-	conditions, loops := mode == "conditions", mode == "loops"
+	conditions, loops, question := mode == "conditions", mode == "loops", mode == "question"
 	// Set by the test-only confirmation when the limit is continued.
 	var continued atomic.Bool
 	runtime.LockOSThread()
@@ -284,7 +370,22 @@ func TestMain(m *testing.M) {
 			log.Fatal(err)
 		}
 	}
+	if question {
+		if _, err := service.SaveProfile(ctx, storage.Profile{Name: "Runner", Agent: "claude", Permission: "run-commands",
+			ProjectInstructions: true, Model: "sonnet", Effort: "low"}); err != nil {
+			log.Fatal(err)
+		}
+	}
 	runs := management.NewRuns(service, store, func(confirmCtx context.Context, review management.Review, preview management.RunPreview, start bool) bool {
+		if question {
+			if !start || review.Project.ID != project.ID || len(preview.Steps) != 1 {
+				return false
+			}
+			c := preview.Steps[0].Capabilities
+			return c != nil && c.Level == "run-commands" && c.ProjectInstructions && c.Model == "opus" && c.Effort == "max" &&
+				c.ChangedForRun && filepath.Dir(preview.Steps[0].Executable) == os.Getenv("PATH") &&
+				strings.Contains(confirmMessage(review, preview, start), "chosen for this run")
+		}
 		if loops {
 			// Three rounds of two steps, the limit record and the step after it.
 			if !start || review.Project.ID != project.ID || len(preview.Loops) != 1 || len(preview.Steps) != 8 {
@@ -330,6 +431,23 @@ func TestMain(m *testing.M) {
 		}
 	}()
 	mux.HandleFunc("GET /__rendered", func(w http.ResponseWriter, r *http.Request) {
+		if question {
+			id := r.URL.Query().Get("id")
+			c, err := db.LoadCheckpoint(ctx, id)
+			if err != nil || c.Status != storage.Completed || len(c.Steps) != 1 || c.Steps[0].Status != storage.Completed {
+				log.Fatal("unexpected checkpoint of the question run")
+			}
+			snap, err := db.LoadRunSnapshot(ctx, id)
+			record := snap.Frozen.Agents["build"]
+			if err != nil || record.Level != "run-commands" || !record.ProjectInstructions ||
+				record.Model != "opus" || record.Effort != "max" || !record.Chosen {
+				log.Fatal("unexpected record of the question run")
+			}
+			fmt.Println("DOM:", r.URL.Query().Get("text"))
+			w.WriteHeader(http.StatusNoContent)
+			go app.Quit()
+			return
+		}
 		if loops {
 			passed, err := db.LoadCheckpoint(ctx, r.URL.Query().Get("passed"))
 			if err != nil || passed.Status != storage.Completed || len(passed.Steps) != 8 ||
@@ -414,8 +532,40 @@ func TestMain(m *testing.M) {
 		}
 		call = "exerciseLoops(" + string(yaml) + ")"
 	}
+	if question {
+		yaml, err := json.Marshal(questionYAML)
+		if err != nil {
+			log.Fatal(err)
+		}
+		call = "exerciseQuestion(" + string(yaml) + ")"
+	}
 	options.JS = smokeJS + "\n" + call + ".catch(error => fetch('/__failed?phase=' + encodeURIComponent(error.message)))"
-	app.Window.NewWithOptions(options)
+	window := app.Window.NewWithOptions(options)
+	mux.HandleFunc("GET /__size", func(w http.ResponseWriter, r *http.Request) {
+		width, _ := strconv.Atoi(r.URL.Query().Get("width"))
+		height, _ := strconv.Atoi(r.URL.Query().Get("height"))
+		window.SetSize(width, height)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /__minimum", func(w http.ResponseWriter, r *http.Request) {
+		width, height := minimumSize(window.NativeWindow())
+		fmt.Printf("MEASURE: the window cannot be dragged below %dx%d\n", width, height)
+		if width != 640 || height != 520 {
+			log.Fatal("unexpected minimum window size")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /__picture", func(w http.ResponseWriter, r *http.Request) {
+		path := filepath.Join(os.Getenv("VELA_SMOKE_PICTURES"), filepath.Base(r.URL.Query().Get("name"))+".png")
+		if !takePicture(window.NativeWindow(), path) {
+			log.Fatal("no picture of the page")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /__measured", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Println("MEASURE:", r.URL.Query().Get("data"))
+		w.WriteHeader(http.StatusNoContent)
+	})
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

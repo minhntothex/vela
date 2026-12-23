@@ -6,7 +6,7 @@ import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
   ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
-  PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(),
+  PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(), ListProfiles: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => api)
@@ -35,6 +35,7 @@ const preview = { workspace: '/demo', token: 'token', loops: [{ id: 'rounds', fi
 beforeEach(() => {
   vi.resetAllMocks()
   api.ActiveProject.mockResolvedValue('p')
+  api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)
   api.PreviewRun.mockResolvedValue(preview)
 })

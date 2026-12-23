@@ -5,7 +5,7 @@ import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
   ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
-  PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(),
+  PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(), ListProfiles: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => api)
@@ -44,6 +44,7 @@ const conditional = {
 beforeEach(() => {
   vi.resetAllMocks()
   api.ActiveProject.mockResolvedValue('p')
+  api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)
   // The service returns a new object for every preview.
   api.PreviewRun.mockImplementation(async () => structuredClone(conditional))
