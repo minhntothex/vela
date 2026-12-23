@@ -1,231 +1,75 @@
+/* What utilities cannot say well: where the decision goes, blocks that several
+   components repeat, log rows, and text generated from Markdown. */
 @layer legacy {
 .em {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--v1-paper);
-  color: var(--v1-ink);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.em-header {
-  flex: none;
-  border-bottom: 1px solid var(--v1-border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+/* Every state has a sign, so the dot of `.state` would be a second one. */
+.em .state { min-width: 0 }
+.em .state::before { display: none }
 
-/* The page header is the first child; the rows under it keep their own margins. */
-.em-header > div {
-  padding-inline: 20px;
-}
-
-.em-header > div:last-child {
-  padding-bottom: 10px;
-}
-
-.em-header-top,
-.em-header-title,
-.em-progress,
-.em-banner,
-.em-step-meta,
-.em-toolbar,
-.em-attempts {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.em-header-top {
-  justify-content: space-between;
-}
-
-.em-header-title {
-  min-width: 0;
-}
-
-.em-header-title h2 {
-  margin-right: 2px;
-}
-
-.em-progress {
-  font-size: 12.5px;
-  color: var(--v1-muted);
-}
-
-.em-progress progress {
-  width: 140px;
-  height: 6px;
-  accent-color: var(--v1-accent);
-}
-
-.em-elapsed {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.em-banner {
-  flex: none;
-  justify-content: space-between;
-  padding: 8px 24px;
-  font-size: 13px;
-  color: var(--destructive);
-  background: color-mix(in srgb, var(--destructive) 9%, var(--v1-paper));
-  border-bottom: 1px solid var(--v1-border);
-}
-
+/* The decision comes first in the DOM, so keyboard and VoiceOver reach it first.
+   Only the grid moves it. Every child has its own area, because an empty decision
+   is not displayed and must not shift the others. */
 .em-body {
   flex: 1;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(190px, var(--em-steps)) 1px minmax(0, 1fr);
+  grid-template-rows: fit-content(60%) minmax(0, 1fr);
   overflow: hidden;
 }
 
-.em-steps {
-  min-width: 228px;
-  overflow: hidden;
+/* A question needs more room than the other decisions. */
+.em-body:has(.em-question) { grid-template-rows: fit-content(75%) minmax(0, 1fr) }
+
+.em-side { grid-area: 1 / 1 / 2 / -1; border-bottom: 1px solid var(--border) }
+.em-body > .em-steps { grid-area: 2 / 1 }
+.em-body > .divider { grid-area: 2 / 2 }
+.em-body > .em-detail { grid-area: 2 / 3 }
+
+/* A column of its own, only while something waits for the user. */
+@media (min-width: 1001px) {
+  .em-body:has(.em-decision-card:not(.em-decision-rejected), .em-tool-card, .em-limit) {
+    grid-template-columns: minmax(190px, var(--em-steps)) 1px minmax(0, 1fr) 300px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .em-body:has(.em-decision-card:not(.em-decision-rejected), .em-tool-card, .em-limit) > .em-side {
+    grid-area: 1 / 4;
+    border-bottom: 0;
+    border-left: 1px solid var(--border);
+  }
+
+  .em-body:has(.em-decision-card:not(.em-decision-rejected), .em-tool-card, .em-limit) > :is(.em-steps, .divider, .em-detail) {
+    grid-row: 1;
+  }
 }
 
-.em-steps ol {
-  flex: 1;
-}
+/* The step list is a select here. */
+@media (max-width: 700px) {
+  .em-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: fit-content(60%) auto minmax(0, 1fr);
+  }
 
-.em-steps ol button {
-  min-height: 76px;
-}
-
-.em-round {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  padding: 10px 14px 6px;
-  font-size: 12px;
-  color: var(--v1-muted);
-}
-
-/* These rows have no step icon, so the connector would cross their text. */
-.em-round:not(:last-child)::after {
-  display: none;
-}
-
-.em-round .state {
-  min-width: 0;
-}
-
-.em-limit p {
-  margin: 0;
-}
-
-.em-step-copy {
-  min-width: 0;
-  flex: 1;
-}
-
-.em-step-meta {
-  margin-top: 4px;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.em-step-meta .state {
-  min-width: 0;
-}
-
-.em-detail {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  padding: 16px 24px;
-  gap: 12px;
-}
-
-.em-detail-head {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.em-detail-head .step-heading {
-  margin-bottom: 0;
-}
-
-.em-detail-head .step-heading > div {
-  margin-right: auto;
-  min-width: 0;
-}
-
-.em-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  padding: 10px 14px;
-  background: var(--v1-surface);
-  border: 1px solid var(--v1-border);
-  border-radius: 8px;
-  font-size: 12.5px;
-}
-
-.em-meta > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 84px;
-}
-
-.em-meta dt {
-  font-size: 11px;
-  color: var(--v1-muted);
-}
-
-.em-meta dd {
-  font-weight: 500;
-  color: var(--v1-ink);
-}
-
-.em-attempts {
-  flex: none;
-  gap: 8px;
-}
-
-.em-attempts button {
-  padding: 8px 12px;
-  border: 1px solid var(--v1-border);
-  background: var(--v1-surface);
-  color: var(--v1-ink);
-  font-size: 12.5px;
-  gap: 8px;
-}
-
-.em-attempts button .state {
-  min-width: 0;
-}
-
-.em-attempts button[aria-pressed=true] {
-  background: var(--v1-selection);
-  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
-  color: var(--v1-accent);
+  .em-body:has(.em-question) { grid-template-rows: fit-content(75%) auto minmax(0, 1fr) }
+  .em-body > .em-steps { grid-area: 2 / 1 }
+  .em-body > .em-detail { grid-area: 3 / 1 }
 }
 
 .em-error {
   flex: none;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--destructive) 42%, var(--v1-border));
-  background: color-mix(in srgb, var(--destructive) 8%, var(--v1-paper));
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 42%, var(--border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--destructive) 8%, var(--background));
   color: var(--destructive);
   font-size: 13px;
 }
@@ -239,65 +83,72 @@
   flex: 1;
   min-height: 160px;
   padding: 24px;
-  border: 1px dashed var(--v1-border);
-  border-radius: 8px;
-  background: var(--v1-surface);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 4px;
   font-size: 13px;
-  color: var(--v1-muted);
+  color: var(--muted-foreground);
 }
 
 .em-empty strong {
-  color: var(--v1-ink);
-}
-
-.em-log {
-  flex: 1 0 180px;
-  min-height: 180px;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--v1-border);
-  border-radius: 8px;
-  background: var(--v1-code);
-  overflow: hidden;
+  color: var(--foreground);
 }
 
 .em-toolbar {
   flex: none;
-  padding: 8px 12px;
-  background: var(--v1-surface);
-  border-bottom: 1px solid var(--v1-border);
-  font-size: 12.5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
 }
 
 .em-toolbar small {
   margin-right: auto;
-  font-family: var(--v1-mono);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
-.em-toolbar button {
-  padding: 4px 9px;
-  font-size: 12px;
-  border: 1px solid var(--v1-border);
-  background: var(--v1-paper);
+.em-inline-note,
+.em-inline-error,
+.em-export-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--border);
 }
 
-.em-toolbar button[aria-pressed=true] {
-  background: var(--v1-selection);
-  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
-  color: var(--v1-accent);
+.em-inline-note {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--background));
 }
 
+.em-inline-error {
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 9%, var(--background));
+}
+
+.em-export-bar span {
+  margin-right: auto;
+}
+
+/* The row height is also in LiveLog.tsx: change both or neither. Rows are made
+   while scrolling, so they are styled here and carry one class. */
 .em-viewport {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  font: 12px/24px var(--v1-mono);
+  font: 12px/24px ui-monospace, "SF Mono", Menlo, monospace;
   scrollbar-width: thin;
 }
 
@@ -318,20 +169,20 @@
   flex: none;
   min-width: 54px;
   text-align: right;
-  color: var(--v1-muted);
+  color: var(--muted-foreground);
   user-select: none;
 }
 
 .em-line time {
   flex: none;
-  color: var(--v1-muted);
+  color: var(--muted-foreground);
 }
 
 .em-line b {
   flex: none;
   min-width: 48px;
   font-weight: 600;
-  color: var(--v1-positive);
+  color: var(--success);
 }
 
 .em-line[data-stream=stderr] {
@@ -344,230 +195,88 @@
 }
 
 .em-line[data-stream=system] b {
-  color: var(--v1-warning);
+  color: var(--warning);
 }
 
 .em-log-empty {
   margin: 0;
   padding: 16px 12px;
-  color: var(--v1-muted);
+  color: var(--muted-foreground);
 }
 
-.em-tabs {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid var(--v1-border);
-  padding-bottom: 8px;
-}
-
-.em-tabs button {
-  padding: 6px 12px;
-  font-size: 13px;
-  border: 1px solid transparent;
-}
-
-.em-tabs button[aria-selected=true] {
-  background: var(--v1-selection);
-  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
-  color: var(--v1-accent);
-  font-weight: 600;
-}
-
-.em-log-controls {
-  gap: 8px;
-}
-
-.em-search {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--v1-border);
-  border-radius: 6px;
-  background: var(--v1-paper);
-  color: var(--v1-muted);
-  flex: 1 1 180px;
-  min-width: 140px;
-}
-
-.em-search input {
-  border: 0;
-  padding: 4px 0;
-  flex: 1;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--v1-ink);
-  background: transparent;
-}
-
-.em-search input:focus-visible {
-  outline: none;
-}
-
-.em-search:focus-within {
-  outline: 2px solid var(--v1-accent);
-}
-
-.em-log-controls select {
-  padding: 4px 8px;
-  font-size: 12px;
-  border: 1px solid var(--v1-border);
-  border-radius: 6px;
-  background: var(--v1-paper);
-}
-
-.em-inline-note,
-.em-inline-error,
-.em-export-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  font-size: 12.5px;
-  border-bottom: 1px solid var(--v1-border);
-}
-
-.em-inline-note {
-  color: var(--v1-warning);
-  background: color-mix(in srgb, var(--v1-warning) 9%, var(--v1-paper));
-}
-
-.em-inline-error {
-  color: var(--destructive);
-  background: color-mix(in srgb, var(--destructive) 9%, var(--v1-paper));
-}
-
-.em-export-bar {
-  background: var(--v1-surface);
-  color: var(--v1-ink);
-}
-
-.em-export-bar span {
-  margin-right: auto;
-}
-
-.em-export-bar button {
-  padding: 3px 8px;
-  font-size: 12px;
-  border: 1px solid var(--v1-border);
-  background: var(--v1-paper);
-}
-
-.em-inputs {
-  flex: 1 0 160px;
-  min-height: 160px;
+.em-feedback-field {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  overflow: auto;
-  overscroll-behavior: contain;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
 }
 
-.em-inputs > * {
+.em-feedback-field textarea {
   flex: none;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
+  resize: vertical;
 }
 
 .em-inputs-section {
   flex: none;
-  border: 1px solid var(--v1-border);
-  border-radius: 8px;
-  background: var(--v1-paper);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   overflow: hidden;
 }
 
-.em-inputs-list {
+.em-inputs-list,
+.em-confirm-plan {
   display: grid;
   grid-template-columns: minmax(110px, 28%) 1fr;
-  gap: 8px 14px;
-  padding: 12px;
+  gap: 6px 12px;
   font-size: 12.5px;
 }
 
-.em-inputs-list > div {
+.em-inputs-list {
+  padding: 12px;
+}
+
+.em-confirm-plan {
+  padding: 0;
+}
+
+.em-inputs-list > div,
+.em-confirm-plan > div {
   display: contents;
 }
 
 .em-inputs-list dt {
-  font-family: var(--v1-mono);
-  color: var(--v1-muted);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .em-inputs-list dd {
-  color: var(--v1-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.em-confirm-plan dd {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .em-inputs-code {
   margin: 0;
   padding: 12px;
-  background: var(--v1-code);
-  font: 12.5px/1.6 var(--v1-mono);
-}
-
-.em-artifacts {
-  flex: 1 0 180px;
-  min-height: 180px;
-  display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-  gap: 12px;
-  overflow: hidden;
-}
-
-.em-artifact-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  overflow: auto;
-}
-
-.em-artifact-list button {
-  width: 100%;
-  justify-content: flex-start;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 2px;
-  padding: 9px 10px;
-  text-align: left;
-  border: 1px solid var(--v1-border);
-  background: var(--v1-surface);
-  color: var(--v1-ink);
-  font-size: 12.5px;
-}
-
-.em-artifact-list button[aria-pressed=true] {
-  background: var(--v1-selection);
-  border-color: color-mix(in srgb, var(--v1-accent) 52%, var(--v1-selection));
-  color: var(--v1-accent);
-}
-
-.em-artifact-preview {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--v1-border);
-  border-radius: 8px;
-  background: var(--v1-code);
-  overflow: hidden;
-}
-
-.em-artifact-body {
-  flex: 1;
-  min-height: 0;
-  padding: 12px 14px;
+  background: var(--muted);
+  font: 12px/1.75 ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .em-artifact-body pre {
-  font: 12.5px/1.6 var(--v1-mono);
+  font: 12px/1.75 ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .em-markdown {
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
   display: flex;
   flex-direction: column;
@@ -581,23 +290,23 @@
   margin: 0;
 }
 
-.em-md-h1 { font-size: 16px }
-.em-md-h2 { font-size: 14.5px }
-.em-md-h3 { font-size: 13.5px }
+.em-md-h1 { font-size: 20px }
+.em-md-h2 { font-size: 16px }
+.em-md-h3 { font-size: 14px }
 
 .em-markdown code {
-  font-family: var(--v1-mono);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
   padding: 1px 4px;
   border-radius: 4px;
-  background: var(--v1-surface);
+  background: var(--muted);
 }
 
 .em-markdown pre {
   padding: 10px;
   border-radius: 6px;
-  background: var(--v1-surface);
-  border: 1px solid var(--v1-border);
+  background: var(--muted);
+  border: 1px solid var(--border);
 }
 
 .em-markdown pre code {
@@ -608,227 +317,5 @@
 .em-md-list {
   padding-left: 20px;
   list-style: disc;
-}
-
-.em-controls-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.em-controls,
-.em-confirm-head,
-.em-confirm-actions,
-.em-decision-head,
-.em-evidence-row,
-.em-tool-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.em-controls button:not(.action),
-.em-confirm button:not(.action),
-.em-decisions button:not(.action):not(.link) {
-  padding: 6px 11px;
-  font-size: 12.5px;
-  border: 1px solid var(--v1-border);
-  background: var(--v1-surface);
-  color: var(--v1-ink);
-}
-
-.em-danger-btn,
-.em-controls button.em-danger-btn,
-.em-confirm button.em-danger-btn,
-.em-decisions button.em-danger-btn {
-  color: var(--destructive);
-  border-color: color-mix(in srgb, var(--destructive) 42%, var(--v1-border));
-  background: color-mix(in srgb, var(--destructive) 8%, var(--v1-paper));
-}
-
-.em-confirm {
-  padding: 12px 14px;
-  border: 1px solid var(--v1-border);
-  border-radius: 8px;
-  background: var(--v1-surface);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.em-confirm-head {
-  justify-content: space-between;
-}
-
-.em-confirm p {
-  margin: 0;
-  color: var(--v1-muted);
-}
-
-.em-confirm-plan {
-  display: grid;
-  grid-template-columns: minmax(130px, 24%) 1fr;
-  gap: 6px 12px;
-  padding: 0;
-  font-size: 12.5px;
-}
-
-.em-confirm-plan > div {
-  display: contents;
-}
-
-.em-confirm-plan dt {
-  color: var(--v1-muted);
-}
-
-.em-confirm-plan dd {
-  font-family: var(--v1-mono);
-  color: var(--v1-ink);
-}
-
-.em-feedback-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--v1-muted);
-}
-
-.em-feedback-field textarea {
-  border: 1px solid var(--v1-border);
-  border-radius: 6px;
-  padding: 8px 10px;
-  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: var(--v1-paper);
-  color: var(--v1-ink);
-  resize: vertical;
-}
-
-.em-decisions {
-  flex: none;
-  max-height: 32%;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--v1-border);
-  background: var(--v1-surface);
-}
-
-.em-decision-card,
-.em-tool-card {
-  flex: none;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--v1-warning) 44%, var(--v1-border));
-  background: color-mix(in srgb, var(--v1-warning) 7%, var(--v1-paper));
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.em-decision-rejected {
-  border-color: color-mix(in srgb, var(--destructive) 42%, var(--v1-border));
-  background: color-mix(in srgb, var(--destructive) 7%, var(--v1-paper));
-}
-
-.em-tool-card {
-  border-color: color-mix(in srgb, var(--primary) 42%, var(--v1-border));
-  background: color-mix(in srgb, var(--primary) 7%, var(--v1-paper));
-}
-
-.em-kind-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--v1-warning) 18%, var(--v1-paper));
-  color: var(--v1-warning);
-}
-
-.em-tool-badge {
-  background: color-mix(in srgb, var(--primary) 14%, var(--v1-paper));
-  color: var(--primary);
-}
-
-.em-rejected-feedback {
-  margin: 0;
-  color: var(--v1-ink);
-}
-
-.em-tool-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.em-tool-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  border: 1px solid var(--v1-border);
-  border-radius: 6px;
-  background: var(--v1-paper);
-}
-
-.em-tool-unsupported {
-  color: var(--v1-muted);
-}
-
-/* A question needs more room than the other decisions, and scrolls on its own so
-   that Allow and Deny below it stay in reach. */
-.em-decisions:has(.em-question) {
-  max-height: 70%;
-}
-
-.em-tool-list li.em-question-item {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.em-question {
-  max-height: clamp(64px, 100vh - 420px, 240px);
-  overflow: auto;
-  margin: 0;
-  padding: 10px;
-  border: 1px solid var(--v1-border);
-  border-radius: 6px;
-  background: var(--v1-code);
-  font-family: var(--v1-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 700px) {
-  .em-detail,
-  .em-decisions {
-    padding: 14px;
-  }
-
-  .em-header > div {
-    padding-inline: 14px;
-  }
-
-  .em-body {
-    flex-direction: column;
-  }
-
-  .em-steps {
-    min-width: 0;
-  }
-
-  .em-artifacts {
-    grid-template-columns: 1fr;
-  }
 }
 }

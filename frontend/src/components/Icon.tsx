@@ -24,6 +24,12 @@ const paths = {
   clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
   search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6',
   plus: 'M5 12h14M12 5v14',
+  pause: 'M8 5v14 M16 5v14',
+  minus: 'M5 12h14',
+  cross: 'M6 6l12 12 M18 6L6 18',
+  alert: 'M12 4v11 M12 19v1',
+  ban: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.6 5.6l12.8 12.8',
+  circle: 'M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0',
 }
 
 export type IconName = keyof typeof paths

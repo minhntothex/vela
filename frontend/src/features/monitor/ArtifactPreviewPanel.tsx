@@ -3,6 +3,7 @@ import { PreviewArtifact, SaveArtifact } from '../../bindings/github.com/minhnto
 import type { ArtifactPreview, FileSaveResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { ArtifactSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
+import { Button } from '../../components/ui/button'
 import { artifactKey, formatBytes } from './liveState'
 
 export interface ArtifactPreviewPanelProps {
@@ -177,12 +178,14 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
     }
   }
 
-  return <div className="em-artifacts">
-    <ul className="em-artifact-list" aria-label="Attempt artifacts">
+  // The columns follow the width of the inspector, not of the window: the decision column narrows it.
+  return <div className="em-artifacts grid min-h-[180px] flex-[1_0_180px] grid-cols-[minmax(160px,220px)_minmax(0,1fr)] gap-3 overflow-hidden @max-[560px]:min-h-[352px] @max-[560px]:grid-cols-1 @max-[560px]:grid-rows-[auto_minmax(180px,1fr)]">
+    <ul className="flex flex-col gap-px overflow-auto @max-[560px]:max-h-40" aria-label="Attempt artifacts">
       {artifacts.map(item => {
         const key = artifactKey(item)
         return <li key={key}>
-          <button type="button" aria-pressed={key === activeKey} onClick={() => onSelect(key)}>
+          <button type="button" aria-pressed={key === activeKey} onClick={() => onSelect(key)}
+            className="w-full flex-col items-start gap-0.5 rounded px-2.5 py-2 text-left text-xs text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">
             <Icon name="file" size={14} />
             <strong>{item.filename}</strong>
             <small>{item.name} · {formatBytes(item.size)}</small>
@@ -191,7 +194,7 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
       })}
     </ul>
 
-    <div className="em-artifact-preview" role="region" aria-label="Artifact preview">
+    <div className="em-artifact-preview flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-border" role="region" aria-label="Artifact preview">
       {active && <div className="em-toolbar">
         <strong>{active.filename}</strong>
         <small>
@@ -199,16 +202,16 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
           {preview?.truncated ? ' · Truncated' : ''}
         </small>
         {preview && !preview.binary && <>
-          <button type="button" onClick={() => copy('content', preview.content)}>
+          <Button type="button" variant="outline" onClick={() => copy('content', preview.content)}>
             {copiedWhat === 'content' ? 'Copied' : 'Copy content'}
-          </button>
-          <button type="button" disabled={saving} onClick={handleSave}>
+          </Button>
+          <Button type="button" variant="outline" disabled={saving} onClick={handleSave}>
             {saving ? 'Exporting…' : 'Export'}
-          </button>
+          </Button>
         </>}
-        {preview?.path && <button type="button" onClick={() => copy('path', preview.path!)}>
+        {preview?.path && <Button type="button" variant="outline" onClick={() => copy('path', preview.path!)}>
           {copiedWhat === 'path' ? 'Path copied' : 'Copy path'}
-        </button>}
+        </Button>}
       </div>}
 
       {saveError && <div className="em-inline-error" role="alert">{saveError}</div>}
@@ -218,10 +221,10 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
             ? 'Artifact export cancelled.'
             : `Saved ${saveResult.filename} (${formatBytes(saveResult.bytes)})`}
         </span>
-        <button type="button" onClick={() => setSaveResult(null)}>Dismiss</button>
+        <Button type="button" variant="outline" onClick={() => setSaveResult(null)}>Dismiss</Button>
       </div>}
 
-      <div className="em-artifact-body scroll">
+      <div className="em-artifact-body scroll flex-1 px-3.5 py-3">
         {loading && <p className="em-log-empty">Loading verified artifact preview…</p>}
         {!loading && error && <div className="em-error" role="alert">{error}</div>}
         {!loading && !error && preview?.binary && <div className="em-inline-note" role="status">

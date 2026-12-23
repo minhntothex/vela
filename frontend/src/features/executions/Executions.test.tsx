@@ -364,8 +364,8 @@ test('a history row shows the state as a sign and a word and titles the text it 
   render(<RunList items={[run]} empty="None" onOpenRun={vi.fn()} />)
 
   const state = screen.getByText('Failed')
-  expect(state.textContent).toBe('✕Failed')
-  expect(state.querySelector('[aria-hidden]')?.textContent).toBe('✕')
+  expect(state.textContent).toBe('Failed')
+  expect(state.querySelector('svg[aria-hidden]')).toBeTruthy()
   screen.getByTitle('Feature delivery')
   screen.getByTitle(/· exit status 1$/)
 })

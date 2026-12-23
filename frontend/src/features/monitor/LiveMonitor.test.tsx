@@ -1069,3 +1069,33 @@ test('refreshes when the post-gate notification repeats an already applied seque
 
   await waitFor(() => expect(api.GetRunSnapshot.mock.calls.length).toBeGreaterThan(before))
 })
+
+test('a decision that appears keeps focus and the log in place, and comes before the steps', async () => {
+  api.GetRunSnapshot.mockResolvedValueOnce(makeRunDetail({ lastSequence: 8 }))
+  api.ReplayRunEvents.mockResolvedValue({ runId: 'run-live', events: [], lastSequence: 8, hasMore: false } satisfies ReplayPage)
+  api.ReadAttemptLogs.mockResolvedValue({
+    entries: [logEntry(1, 0, 'working')], startOffset: 0, endOffset: 100, nextCursor: 0, totalBytes: 100, hasOlder: false, hasMore: false,
+  } satisfies LogPage)
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByText('working')
+  const log = screen.getByRole('region', { name: 'Attempt logs' })
+  log.focus()
+
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail({
+    status: Status.AwaitingApproval,
+    lastSequence: 9,
+    pendingApproval: { id: 'gate-1', stepId: 'test', target: 'test', evidenceVersion: 'v1' } as RunDetail['pendingApproval'],
+  }))
+  await act(async () => {
+    emitBatch({ runId: 'run-live', lastSequence: 9, events: [
+      { runId: 'run-live', sequence: 9, status: Status.AwaitingApproval, recordedAt: '2026-01-01T10:01:30Z' },
+    ] })
+  })
+
+  const decision = await screen.findByRole('region', { name: 'Workflow approval' })
+  expect(screen.getByRole('region', { name: 'Attempt logs' })).toBe(log)
+  expect(document.activeElement).toBe(log)
+  const steps = screen.getByRole('list', { name: 'Execution steps' })
+  expect(decision.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
