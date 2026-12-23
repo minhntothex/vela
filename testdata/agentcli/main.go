@@ -76,7 +76,7 @@ func claude(in *bufio.Scanner, mode string) {
 	if !in.Scan() || !json.Valid(in.Bytes()) {
 		os.Exit(2)
 	}
-	fmt.Println(`{"type":"system","subtype":"init","session_id":"s"}`)
+	fmt.Println(`{"type":"system","subtype":"init","session_id":"s","tools":[],"mcp_servers":[],"skills":[]}`)
 	fmt.Println(`{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"partial"}]}}`)
 	ready()
 	switch mode {

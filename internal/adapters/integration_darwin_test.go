@@ -26,7 +26,6 @@ func provider(t *testing.T, name, path string) executor.Adapter {
 		if err != nil {
 			t.Fatal(err)
 		}
-		transport.NoTools = true
 		return claude.Adapter{Transport: transport}
 	}
 	transport, err := codex.NewProcessTransport(path)

@@ -43,8 +43,7 @@ case "$*" in
   *"--safe-mode --restricted --strict-mcp-config --disable-slash-commands --no-session-persistence"*"--permission-mode manual --permission-prompts host --permission-prompt-tool stdio"*) ;;
   *) exit 5;;
 esac
-echo '{"type":"system","subtype":"init","session_id":"s"}'
-case "$*" in
+`+fakeInit+`case "$*" in
   *"--tools Read,Edit,Write,Glob,Grep") ;;
   *"--tools ")
     echo '{"type":"control_request","request_id":"blocked","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"demo"}}}'

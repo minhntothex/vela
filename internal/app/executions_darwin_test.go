@@ -657,7 +657,7 @@ func TestClaudeDeltasFollowedByFullBlockPersistWholeLinesOnceAndRedactSplitSecre
 	// Feed streaming text deltas (including a secret split across two deltas)
 	// followed by the full assistant text block and final result.
 	transport := fakeClaudeTransport{lines: []string{
-		`{"type":"system","subtype":"init","session_id":"s1"}`,
+		`{"type":"system","subtype":"init","session_id":"s1","tools":[],"mcp_servers":[],"skills":[]}`,
 		`{"type":"stream_event","session_id":"s1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Line 1 token=VELA_CLAUDE_"}}}`,
 		`{"type":"stream_event","session_id":"s1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"SPLIT_SECRET_77 ok\nLine "}}}`,
 		`{"type":"stream_event","session_id":"s1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"2 final"}}}`,

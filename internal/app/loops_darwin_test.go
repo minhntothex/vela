@@ -502,8 +502,7 @@ echo $n >"$t/n"
 printf '%s\n' "$0" "$@" >"$t/argv.$n"
 `
 	writeScript(t, filepath.Join(bin, "claude"), number+`read -r input
-echo '{"type":"system","subtype":"init","session_id":"s"}'
-echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"'$n'"}'
+`+fakeInit+`echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"'$n'"}'
 `)
 	writeScript(t, filepath.Join(bin, "verify"), number+`echo $n
 if [ $n -lt 4 ]; then echo CHANGES; else echo PASS; fi

@@ -117,8 +117,7 @@ case "$*" in
   *"--permission-mode manual --permission-prompts host --permission-prompt-tool stdio"*) ;;
   *) exit 5;;
 esac
-echo '{"type":"system","subtype":"init","session_id":"s"}'
-write() {
+`+fakeInit+`write() {
   echo '{"type":"control_request","request_id":"'"$1"'","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"'"$2"'","content":"PRIVATE_CONTENT"}}}'
   read -r reply
   case "$reply" in *'"behavior":"'"$3"'"'*) ;; *) exit 3;; esac

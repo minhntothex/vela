@@ -165,11 +165,10 @@ func (l *launchPlan) configure(s workflow.Step, profiles []storage.Profile) (Ste
 		if err != nil {
 			return row, errPolicy
 		}
-		t.NoTools = !write
 		a := claude.Adapter{Transport: t, Model: profile.Model, Effort: profile.Effort}
 		row.Policy = "Claude Code · read-only · tools disabled"
 		if write {
-			a.Ask = l.ask
+			a.Ask, a.Level = l.ask, claude.WorkspaceWrite
 			row.Policy = "Claude Code · workspace-write · read and edit tools, asks before writing"
 		}
 		if unasked {
