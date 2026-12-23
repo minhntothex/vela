@@ -39,7 +39,7 @@ Easier authoring. No engine change.
 
 ## v1.4.0
 
-- [Agent capability profiles](agent-capability-profiles.md)
+- [Agent capability profiles](agent-capability-profiles.md). [Design](../docs/design/capabilities.md).
 
 ## v2.0.0
 

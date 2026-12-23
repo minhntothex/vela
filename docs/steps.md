@@ -188,3 +188,17 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | L3.1p | X1 | L3.1 | Preview and start of a 100-step looped run stay fast, with the same forecast. | Accepted in `d912db1` |
 | L2.2r | X2 | L2.2 | Run list, pending outputs and control summaries use step names and rounds, not generated IDs. | Accepted in `719529a` |
 | L3.2 | X1 | L3.1p, L2.2r | Integrated checks, then a live run authorized by the user. | Accepted · Integrated checks at `1c32b3b`, [8 live turns](evidence/v1.3.0-loops.md) at `85b7668` and a look at the screens. |
+
+## Agent capability profiles
+
+[Design](design/capabilities.md) · [Delivery plan and cases](design/capabilities-plan.md)
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| K1.1 | C1 | Design | Codex loads project instructions, MCP servers and skills only when asked, checked before the turn. | Active |
+| K1.2 | C2 | Design | Claude has four levels, project instructions and MCP servers, checked at start. | Active |
+| K1.3 | C1 | K1.1, K1.2 | Profiles, preview, confirmation, snapshot and same-run controls use the choices. | Not started |
+| K2.1 | C2 | K1.3 | Profile form, preview, question panel and guide. | Not started |
+| K1.4 | C1 | K1.3 | Model and effort for one run in the backend. | Not started |
+| K2.2 | C2 | K2.1, K1.4 | Model and effort in the run dialog, with a WebView smoke. | Not started |
+| K3.1 | C1 | K2.2 | Offline acceptance, then a capped live run. | Not started |
