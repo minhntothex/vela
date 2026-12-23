@@ -3,6 +3,19 @@
 @import "tailwindcss" source(".");
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Below 1000 px the sidebar is a rail by itself; `rail` is that or a collapsed sidebar. */
+@custom-variant narrow (@media (max-width: 1000px));
+@custom-variant rail {
+  &:where(.compact, .compact *) { @slot; }
+  @media (max-width: 1000px) { @slot; }
+}
+/* The name beside a rail item that is hovered or focused. */
+@custom-variant tip {
+  &:where(.compact *):is(:hover, :focus-visible)::after { @slot; }
+  @media (max-width: 1000px) {
+    &:is(:hover, :focus-visible)::after { @slot; }
+  }
+}
 
 :root {
   color-scheme: light;

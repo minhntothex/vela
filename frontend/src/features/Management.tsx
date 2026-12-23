@@ -89,10 +89,14 @@ async function selection() {
   if (current) return { current, branch: await local.ProjectBranch(active) }
 }
 
-export function ActiveWorkspace() {
-  const { data, failed } = useQuery(selection)
-  return <span className="active-workspace"><strong>{data?.current.name ?? 'Select project'}</strong>
-    <small><Icon name="branch" size={13} />{failed ? 'Unavailable' : data?.branch || (data ? 'Local folder' : 'Projects')}</small></span>
+// The shell reads this once: page headers remount with each screen and would flash "Select project".
+export function useActiveWorkspace() {
+  return useQuery(selection)
+}
+
+export function ActiveWorkspace({ data, failed }: { data: Awaited<ReturnType<typeof selection>>; failed: boolean }) {
+  return <span className="active-workspace flex items-center gap-2"><strong className="max-w-52 text-foreground">{data?.current.name ?? 'Select project'}</strong>
+    <span className="flex min-w-0 items-center gap-1 text-xs wrap-anywhere"><Icon name="branch" size={13} />{failed ? 'Unavailable' : data?.branch || (data ? 'Local folder' : 'Projects')}</span></span>
 }
 
 export function RecentProjects({ open }: { open: () => void }) {
