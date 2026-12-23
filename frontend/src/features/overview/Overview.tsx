@@ -111,10 +111,7 @@ export function Overview({
     />
 
     <Section title="Recent projects" />
-    {/* RecentProjects draws its own rows; this only keeps a long name or folder inside the window. */}
-    <div className="[&>.row>small]:min-w-0 [&>.row>small]:wrap-anywhere [&>.row>strong]:min-w-[180px] [&>.row>strong]:wrap-anywhere">
-      <RecentProjects open={openProjects} />
-    </div>
+    <RecentProjects open={openProjects} />
   </div>
 }
 

@@ -10,6 +10,7 @@ import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { Select } from '../components/ui/select'
 import { Textarea } from '../components/ui/textarea'
+import { cn } from '../lib/utils'
 import { AGENTS, LEVELS, SWITCHES, type Switch } from './capabilities'
 import { ModelFields } from './ModelFields'
 import type { Theme } from './Screens'
@@ -218,7 +219,7 @@ export function Projects() {
     <Section title="Local workspaces">
       {!draft && <Button type="button" onClick={() => edit({ ...blankProject, root: data.defaultRoot })}>Add project</Button>}
     </Section>
-    <p className={note + ' mt-2'}>Removing a project leaves its files on disk.</p>
+    <p className={note + ' border-b border-border px-1 py-2'}>Removing a project leaves its files on disk.</p>
     {draft && <ProjectForm project={draft} profiles={data.profiles} close={() => edit(undefined)}
       save={async saved => {
         await run(async () => { await api.SelectProject(saved.id) }, 'Project saved. Select it from the list.')
@@ -364,8 +365,8 @@ function AgentCard({ profile, edit, refresh, caps, check, checking }: {
   const { busy: removing, run, notice } = useAction()
   const busy = removing || checking
   const target = `${profile.agent === 'codex' ? 'Codex' : 'Claude Code'} · ${profile.executable || 'Search PATH'}`
-  return <section>
-    <article className={line}>
+  return <section className="border-b border-border pb-2.5">
+    <article className={cn(line, 'border-b-0 pb-0')}>
       <div className={grow}>
         <strong className="block truncate font-[550]" title={profile.name}>{profile.name}</strong>
         <small className="block truncate" title={target}>{target}</small>
@@ -379,15 +380,15 @@ function AgentCard({ profile, edit, refresh, caps, check, checking }: {
       }, 'Remove project references before deleting this profile.')} />
     </article>
     {notice}
-    {(caps?.profileIds?.length ?? 0) > 1 && <small className="mt-2 block px-1">Check shared with other profiles using this CLI.</small>}
-    {caps ? <dl className={facts}>
+    {(caps?.profileIds?.length ?? 0) > 1 && <small className="block px-1">Check shared with other profiles using this CLI.</small>}
+    {caps ? <dl className={cn(facts, 'border-b-0 pb-0')}>
       <dt>Installation</dt><dd className="font-mono">{caps.path}</dd>
       <dt>Version</dt><dd>{caps.version}</dd>
       <dt>Authentication</dt><dd>{caps.authentication}</dd>
       <dt>Interrupt</dt><dd>{caps.interrupt}</dd>
       <dt>Permission requests</dt><dd>{caps.permissions}</dd>
       <dt>Questions</dt><dd>{caps.questions}</dd>
-    </dl> : <small className="mt-2 block px-1">Capabilities unknown until checked.</small>}
+    </dl> : <small className="block px-1">Capabilities unknown until checked.</small>}
   </section>
 }
 
