@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   CancelActiveRun,
+  ContinuePastLimit,
   PauseRun,
   PreviewControl,
   RerunFromStep,
@@ -12,47 +13,12 @@ import {
 import type { ControlPreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { BypassWarning } from '../workflows/ConditionNotes'
+import { safeBackendReason } from '../workflows/safeBackendReason'
+import { atLoopLimit, stepName, stepNameById } from './loopSteps'
 
-export type ControlAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'skip' | 'run_again'
+export type ControlAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'skip' | 'run_again' | 'continue_limit'
 
-const SAFE_CONTROL_REASONS = new Set([
-  'Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run.',
-  'Workspace is busy with another active run.',
-  'Workspace state could not be verified. Check the folder and Git repository.',
-  'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
-  'This run belongs to another project. Select the run\'s project before continuing.',
-  'Workflow review is required before continuing.',
-  'Approval review is required before continuing.',
-  'Confirmation was cancelled.',
-  'Maximum concurrent runs reached. Wait for an active run to finish.',
-  'Execution state changed; refresh before repeating this action.',
-  'Another step\'s condition reads this step\'s output, so it cannot be skipped.',
-  'Steps protected by an approval cannot be retried, even when a condition skipped that approval. Start a linked rerun.',
-])
-
-export function safeBackendReason(err: unknown): string | null {
-  let raw = ''
-  if (err instanceof Error) raw = err.message
-  else if (typeof err === 'string') raw = err
-  else if (err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string') {
-    raw = (err as { message: string }).message
-  }
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  if (SAFE_CONTROL_REASONS.has(trimmed)) return trimmed
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    try {
-      const parsed = JSON.parse(trimmed) as { message?: unknown }
-      if (typeof parsed.message === 'string') {
-        const inner = parsed.message.trim()
-        if (SAFE_CONTROL_REASONS.has(inner)) return inner
-      }
-    } catch {
-      return null
-    }
-  }
-  return null
-}
+export { safeBackendReason }
 
 export interface ExecutionControlsProps {
   detail: RunDetail
@@ -87,6 +53,7 @@ function actionHeading(action: string, stepId: string): string {
     case 'skip': return `Skip step ${stepId}`
     case 'rerun': return `Rerun from ${stepId}`
     case 'run_again': return 'Run again from step 1'
+    case 'continue_limit': return 'Continue with last result'
     default: return 'Confirm action'
   }
 }
@@ -109,6 +76,15 @@ export function ExecutionControls({
   const activeStepId = currentStepId(detail)
   const requestedRerunStepId = selectedStep?.stepId || activeStepId
   const rerunStartStepId = effectiveRerunStartStepId(steps, requestedRerunStepId)
+  const name = (stepId: string) => stepNameById(steps, stepId)
+  // A limit record is the result of a loop: it is never skipped, retried or rerun.
+  const isLimit = (stepId: string) => steps.some(step => step.stepId === stepId && step.limit)
+  const atLimit = atLoopLimit(detail)
+  // Step lists name steps as the run shows them and leave limit records out.
+  const names = (ids?: string[] | null) => (ids ?? []).filter(id => !isLimit(id)).map(name)
+  // After round 1 a step can be left out by the loop, not by a condition of the user's.
+  const leftByLoop = (id: string) => steps.some(step =>
+    step.stepId === id && (step.round ?? 0) > 1 && step.skipReason !== 'condition')
 
   // Reset confirmation panel when switching runs.
   useEffect(() => {
@@ -126,8 +102,8 @@ export function ExecutionControls({
       const preview = await PreviewControl({ runId: detail.runId, action, stepId })
       setPendingAction({ action, stepId, preview })
       setFeedback(preview.needsFeedback ? initialFeedback : '')
-    } catch {
-      setError('Unable to check step impact for this action.')
+    } catch (err) {
+      setError(safeBackendReason(err) ?? 'Unable to check step impact for this action.')
     } finally {
       setBusy(false)
     }
@@ -175,6 +151,12 @@ export function ExecutionControls({
           onRunChanged()
           break
         }
+        case 'continue_limit': {
+          await ContinuePastLimit({ runId: detail.runId, stepId, sequence: preview.sequence })
+          setPendingAction(null)
+          onRunChanged()
+          break
+        }
         case 'retry': {
           await RetryStep({ runId: detail.runId, stepId, sequence: preview.sequence })
           setPendingAction(null)
@@ -184,7 +166,7 @@ export function ExecutionControls({
         case 'skip': {
           await SkipStep({ runId: detail.runId, stepId, sequence: preview.sequence })
           setPendingAction(null)
-          setNotice(`Skipped step ${stepId}. Resume when ready to continue.`)
+          setNotice(`Skipped step ${name(stepId)}. Resume when ready to continue.`)
           onRunChanged()
           break
         }
@@ -220,6 +202,8 @@ export function ExecutionControls({
       setError(reason
         ? `Action could not be applied: ${reason}`
         : 'Action could not be applied. Refresh the run state and try again.')
+      // The decision is stored before the run resumes, so the state may have changed.
+      if (action === 'continue_limit') onRunChanged()
     } finally {
       setBusy(false)
     }
@@ -254,6 +238,7 @@ export function ExecutionControls({
   // A step that may be skipped is still in stepsToRun; list it only once.
   const mayBeSkipped = pendingAction?.preview.mayBeSkipped ?? []
   const stepsToRun = (pendingAction?.preview.stepsToRun ?? []).filter(id => !mayBeSkipped.includes(id))
+  const skippedByCondition = pendingAction?.preview.skippedByCondition ?? []
 
   return <div className="em-controls-wrap">
     <div className="em-controls" role="toolbar" aria-label="Execution controls">
@@ -268,12 +253,20 @@ export function ExecutionControls({
           Cancel
         </button>
       </>}
-      {status === Status.Paused && <>
+      {atLimit && <>
+        <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('continue_limit', activeStepId)}>
+          Continue with last result
+        </button>
+        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+          Cancel run
+        </button>
+      </>}
+      {status === Status.Paused && !atLimit && <>
         <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
           Resume
         </button>
-        {activeStepId && <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
-          Skip {activeStepId}
+        {activeStepId && !isLimit(activeStepId) && <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
+          Skip {name(activeStepId)}
         </button>}
         <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel
@@ -284,19 +277,19 @@ export function ExecutionControls({
           Cancel run
         </button>
       )}
-      {status === Status.Failed && activeStepId && <>
+      {status === Status.Failed && activeStepId && !isLimit(activeStepId) && <>
         {canRetry && (
           <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('retry', activeStepId)}>
-            Retry {activeStepId}
+            Retry {name(activeStepId)}
           </button>
         )}
         <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
-          Skip {activeStepId}
+          Skip {name(activeStepId)}
         </button>
       </>}
-      {canRerun && requestedRerunStepId && (
+      {canRerun && requestedRerunStepId && !isLimit(requestedRerunStepId) && (
         <button type="button" disabled={busy} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
-          Rerun from {rerunStartStepId}
+          Rerun from {name(rerunStartStepId)}
         </button>
       )}
       {canRunAgain && (
@@ -311,26 +304,29 @@ export function ExecutionControls({
 
     {pendingAction && <div className="em-confirm" role="region" aria-label="Confirm execution action">
       <div className="em-confirm-head">
-        <strong>{actionHeading(pendingAction.action, pendingDisplayStepId)}</strong>
+        <strong>{actionHeading(pendingAction.action, name(pendingDisplayStepId))}</strong>
         <button type="button" onClick={() => setPendingAction(null)}>Dismiss</button>
       </div>
       <p>{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>
 
       {pendingAction.preview.allowed && <dl className="em-confirm-plan">
-        {(pendingAction.preview.reusedSteps?.length ?? 0) > 0 && (
-          <div><dt>Reused steps</dt><dd>{pendingAction.preview.reusedSteps!.join(', ')}</dd></div>
+        {names(pendingAction.preview.reusedSteps).length > 0 && (
+          <div><dt>Reused steps</dt><dd>{names(pendingAction.preview.reusedSteps).join(', ')}</dd></div>
         )}
-        {stepsToRun.length > 0 && (
-          <div><dt>Steps that will run</dt><dd>{stepsToRun.join(', ')}</dd></div>
+        {names(stepsToRun).length > 0 && (
+          <div><dt>Steps that will run</dt><dd>{names(stepsToRun).join(', ')}</dd></div>
         )}
-        {mayBeSkipped.length > 0 && (
-          <div><dt>Steps that may be skipped</dt><dd>{mayBeSkipped.join(', ')}</dd></div>
+        {names(mayBeSkipped).length > 0 && (
+          <div><dt>Steps that may be skipped</dt><dd>{names(mayBeSkipped).join(', ')}</dd></div>
         )}
-        {(pendingAction.preview.skippedByCondition?.length ?? 0) > 0 && (
-          <div><dt>Steps skipped by a condition</dt><dd>{pendingAction.preview.skippedByCondition!.join(', ')}</dd></div>
+        {names(skippedByCondition.filter(id => !leftByLoop(id))).length > 0 && (
+          <div><dt>Steps skipped by a condition</dt><dd>{names(skippedByCondition.filter(id => !leftByLoop(id))).join(', ')}</dd></div>
         )}
-        {(pendingAction.preview.invalidatedSteps?.length ?? 0) > 0 && (
-          <div><dt>Invalidated results</dt><dd>{pendingAction.preview.invalidatedSteps!.join(', ')}</dd></div>
+        {skippedByCondition.some(leftByLoop) && (
+          <div><dt>Later-round steps that will not run</dt><dd>{names(skippedByCondition.filter(leftByLoop)).join(', ')}</dd></div>
+        )}
+        {names(pendingAction.preview.invalidatedSteps).length > 0 && (
+          <div><dt>Invalidated results</dt><dd>{names(pendingAction.preview.invalidatedSteps).join(', ')}</dd></div>
         )}
       </dl>}
 
@@ -338,7 +334,7 @@ export function ExecutionControls({
 
       {pendingAction.preview.allowed && pendingAction.action === 'rerun' && pendingAction.preview.needsFeedback && (
         <label className="em-feedback-field">
-          <span>Feedback for {pendingAction.stepId} (literal, non-secret)</span>
+          <span>Feedback for {name(pendingAction.stepId)} (literal, non-secret)</span>
           <textarea
             aria-label="Rerun feedback"
             rows={3}

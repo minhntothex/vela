@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -60,6 +61,48 @@ steps:
 `
 )
 
+// The loops case runs one workflow twice. mode "stuck" never passes, so the run
+// pauses at its limit; any other mode passes in round 2.
+const (
+	loopsYAML = `version: 1
+name: Loop smoke
+inputs:
+  mode: {type: string, required: true}
+steps:
+  - id: fix
+    type: agent
+    agent: claude
+    profile: Writer
+    prompt: "Fix it. {{ previous.review.outputs.report.content }}"
+    timeout: 30s
+  - id: review
+    type: command
+    executable: verdict
+    args: ["{{ inputs.mode }}"]
+    timeout: 10s
+    outputs:
+      report: {source: stdout, filename: report.txt, required: true}
+      verdict: {source: final_line, filename: verdict.txt, required: true, values: [CHANGES, PASS]}
+  - id: after
+    type: command
+    executable: verdict
+    args: [after]
+    timeout: 10s
+loops:
+  - {id: rounds, first: fix, last: review, until: {output: verdict, equals: PASS}, max_rounds: 3}
+`
+	verdictScript = `#!/bin/sh
+if [ "$1" = stuck ]; then
+  echo "Findings remain"; echo CHANGES
+elif [ -e seen ]; then
+  echo "No findings"; echo PASS
+else
+  : > seen
+  echo "Findings remain"; echo CHANGES
+fi
+`
+)
+
 // AppKit can terminate the process before Run returns. Require a DOM
 // observation from a separate GUI process, even when it exits successfully.
 func launchSmoke(t *testing.T, mode string) (out []byte, trace, root string) {
@@ -75,6 +118,11 @@ func launchSmoke(t *testing.T, mode string) (out []byte, trace, root string) {
 	}
 	for _, name := range []string{"claude", "codex", "go", "git"} {
 		if err := os.Symlink(fixture, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "loops" {
+		if err := os.WriteFile(filepath.Join(bin, "verdict"), []byte(verdictScript), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -98,6 +146,33 @@ func launchSmoke(t *testing.T, mode string) (out []byte, trace, root string) {
 		t.Fatalf("native launch: %v\n%s", err, out)
 	}
 	return out, trace, root
+}
+
+func TestRenderedLoops(t *testing.T) {
+	out, trace, _ := launchSmoke(t, "loops")
+	var rendered string
+	for line := range strings.Lines(string(out)) {
+		if strings.HasPrefix(line, "DOM: loops | ") {
+			rendered = strings.TrimSpace(line)
+		}
+	}
+	if rendered == "" {
+		t.Fatalf("missing loops observation in WebView output:\n%s", out)
+	}
+	// Two rounds before the pass and three up to the limit, one agent turn each.
+	data, err := os.ReadFile(trace)
+	fields := strings.Fields(string(data))
+	if err != nil || len(fields) != 10 {
+		t.Fatalf("unexpected fixture dispatch: %q %v", data, err)
+	}
+	for i := 0; i < len(fields); i += 2 {
+		pid, err := strconv.Atoi(fields[i])
+		if fields[i+1] != "claude" || err != nil || pid <= 1 || syscall.Kill(-pid, 0) != syscall.ESRCH {
+			t.Fatalf("unexpected or active fixture process: %q", data)
+		}
+	}
+	t.Log("loop editor and preview rendered, one run passed in round 2, one paused at its limit and was continued")
+	t.Log(rendered)
 }
 
 func TestRenderedConditions(t *testing.T) {
@@ -166,11 +241,13 @@ func TestMain(m *testing.M) {
 	switch mode {
 	case "":
 		os.Exit(m.Run())
-	case "1", "conditions":
+	case "1", "conditions", "loops":
 	default:
 		log.Fatal("unknown smoke case")
 	}
-	conditions := mode == "conditions"
+	conditions, loops := mode == "conditions", mode == "loops"
+	// Set by the test-only confirmation when the limit is continued.
+	var continued atomic.Bool
 	runtime.LockOSThread()
 	mux := http.NewServeMux()
 	mux.Handle("/", desktop.Assets(frontend.Assets()))
@@ -202,7 +279,28 @@ func TestMain(m *testing.M) {
 		log.Fatal(err)
 	}
 	defer store.Close()
-	runs := management.NewRuns(service, store, func(_ context.Context, review management.Review, preview management.RunPreview, start bool) bool {
+	if loops {
+		if _, err := service.SaveProfile(ctx, storage.Profile{Name: "Writer", Agent: "claude", Permission: "workspace-write", EditWithoutAsking: true}); err != nil {
+			log.Fatal(err)
+		}
+	}
+	runs := management.NewRuns(service, store, func(confirmCtx context.Context, review management.Review, preview management.RunPreview, start bool) bool {
+		if loops {
+			// Three rounds of two steps, the limit record and the step after it.
+			if !start || review.Project.ID != project.ID || len(preview.Loops) != 1 || len(preview.Steps) != 8 {
+				return false
+			}
+			for _, step := range preview.Steps {
+				limit := step.Loop != "" && step.SourceID == ""
+				if limit && step.Executable != "" || !limit && filepath.Dir(step.Executable) != os.Getenv("PATH") {
+					return false
+				}
+			}
+			if management.ConfirmActionFromContext(confirmCtx).Kind == "continue_limit" {
+				continued.Store(true)
+			}
+			return true
+		}
 		if conditions {
 			// Only check may carry a command; intake is skipped and unverified.
 			return start && review.Project.ID == project.ID && len(preview.Steps) == 2 &&
@@ -232,6 +330,25 @@ func TestMain(m *testing.M) {
 		}
 	}()
 	mux.HandleFunc("GET /__rendered", func(w http.ResponseWriter, r *http.Request) {
+		if loops {
+			passed, err := db.LoadCheckpoint(ctx, r.URL.Query().Get("passed"))
+			if err != nil || passed.Status != storage.Completed || len(passed.Steps) != 8 ||
+				passed.Steps[2].Status != storage.Completed || passed.Steps[4].Status != storage.Skipped ||
+				len(passed.Steps[4].Attempts) != 0 || passed.Steps[6].Status != storage.Skipped ||
+				passed.Steps[7].Status != storage.Completed {
+				log.Fatal("unexpected checkpoint of the passed loop")
+			}
+			limit, err := db.LoadCheckpoint(ctx, r.URL.Query().Get("limit"))
+			if err != nil || !continued.Load() || limit.Status != storage.Completed || len(limit.Steps) != 8 ||
+				limit.Steps[5].Status != storage.Completed || limit.Steps[6].Status != storage.Completed ||
+				limit.Steps[7].Status != storage.Completed {
+				log.Fatal("unexpected checkpoint of the continued loop")
+			}
+			fmt.Println("DOM:", r.URL.Query().Get("text"))
+			w.WriteHeader(http.StatusNoContent)
+			go app.Quit()
+			return
+		}
 		if conditions {
 			c, err := db.LoadCheckpoint(ctx, r.URL.Query().Get("id"))
 			if err != nil || c.Status != storage.Completed || len(c.Steps) != 3 ||
@@ -270,6 +387,10 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	mux.HandleFunc("GET /__pause", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(30 * time.Millisecond)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /__failed", func(w http.ResponseWriter, r *http.Request) {
 		log.Fatal("smoke failed at ", r.URL.Query().Get("phase"))
 	})
@@ -285,6 +406,13 @@ func TestMain(m *testing.M) {
 		}
 		options.Width = 640
 		call = "exerciseConditions(" + string(yaml) + ", " + string(literal) + ")"
+	}
+	if loops {
+		yaml, err := json.Marshal(loopsYAML)
+		if err != nil {
+			log.Fatal(err)
+		}
+		call = "exerciseLoops(" + string(yaml) + ")"
 	}
 	options.JS = smokeJS + "\n" + call + ".catch(error => fetch('/__failed?phase=' + encodeURIComponent(error.message)))"
 	app.Window.NewWithOptions(options)

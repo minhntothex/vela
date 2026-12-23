@@ -91,6 +91,24 @@
   min-height: 76px;
 }
 
+.em-round {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 14px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.em-round .state {
+  min-width: 0;
+}
+
+.em-limit p {
+  margin: 0;
+}
+
 .em-step-copy {
   min-width: 0;
   flex: 1;

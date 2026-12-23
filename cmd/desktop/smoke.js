@@ -1,5 +1,6 @@
 // Loaded only by the desktop_smoke test. Drive the production React controls.
-function pause() { return new Promise(resolve => setTimeout(resolve, 30)) }
+// The host times each pause: WebKit slows timers in a hidden window to about one a second.
+function pause() { return fetch('/__pause', { cache: 'no-store' }) }
 function one(selector) { return document.querySelector(selector) }
 function all(selector) { return [...document.querySelectorAll(selector)] }
 function visible(el) {
@@ -117,14 +118,82 @@ async function exercise(sample) {
   await wait('decision', () => one('.em-decisions')?.innerText.includes('Approve and continue'))
   const id = one('.em .run-id').innerText.trim()
   all('main nav button').find(el => el.textContent.trim() === 'Workflows').click()
-  await wait('editor', () => visible(one('main [aria-label="Step configuration"] h3')))
+  await wait('editor', () => visible(one('main [aria-label="Step configuration"] .step-heading h3')))
   const title = one('main h1')
   const status = one('main [role=status]')
   const navigation = all('main nav button')
   if (!visible(title) || !visible(status) || navigation.length !== 6 || !navigation.every(visible) ||
-      !visible(one('main [aria-current="step"]')) || !visible(one('main [aria-label="Step configuration"] h3')) ||
+      !visible(one('main [aria-current="step"]')) || !visible(one('main [aria-label="Step configuration"] .step-heading h3')) ||
       !visible(one('main button[aria-controls="output"]'))) throw new Error('shell')
   await fetch('/__rendered?' + new URLSearchParams({ id, text: title.innerText + ' | ' + status.innerText }))
+}
+
+// A loop workflow at the default width: the editor, the preview, one run that
+// passes and one that reaches its limit and is continued.
+async function exerciseLoops(yaml) {
+  const shown = async (label, selector, text) => wait(label, () => {
+    const el = all(selector).find(item => item.innerText.includes(text))
+    el?.scrollIntoView({ block: 'nearest' })
+    return visible(el) && el
+  })
+  await click('Import YAML')
+  await fill('Workflow YAML', yaml)
+  await click('Import copy')
+  await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
+
+  await click('Workflow settings')
+  const editor = await wait('loop editor', () => one('.wf-repeat fieldset'))
+  for (const field of editor.querySelectorAll('input, select, button')) {
+    field.scrollIntoView({ block: 'nearest' })
+    await wait('hidden loop field', () => visible(field))
+  }
+  const values = [...editor.querySelectorAll('input, select')].map(field => field.value).join()
+  if (values !== 'rounds,fix,review,verdict,stop,PASS,3') throw new Error('loop editor shows ' + values)
+  if (editor.scrollWidth > editor.clientWidth) throw new Error('loop editor overflows')
+  await click('Workflow settings')
+
+  const start = async (mode, preview) => {
+    await click('Run…')
+    await fill('mode', mode)
+    await click(preview)
+    const summary = await shown('loop preview', '.wf-run [aria-label="Loops"]', 'Loop rounds · fix to review · up to 3 rounds')
+    const totals = [...summary.querySelectorAll('dd')].map(item => item.textContent).join(' | ')
+    if (totals !== 'At most 3 | At most 2 min 10 s | fix') throw new Error('loop totals ' + totals)
+    const rows = all('.wf-run section > strong').map(item => item.textContent).join(' | ')
+    if (rows !== 'fix · Round 1 | fix · Rounds 2–3 | review · Rounds 1–3 | after') throw new Error('preview rows ' + rows)
+    await click('Start run')
+  }
+  const finished = async () => {
+    await wait('completed', () => one('.em-header .state')?.innerText === 'Completed')
+    return one('.em .run-id').innerText.trim()
+  }
+
+  await start('once', 'Trust this version and preview')
+  const passed = await finished()
+  await shown('round heading', '.em-round', 'Loop rounds · Round 2 of 3')
+  await shown('collapsed rounds', '.em-round', 'Round 3 was not needed: a round passed.')
+  await shown('passed result', '.em-round', 'Passed in round 2')
+  await press(await wait('round 2 step', () => all('.em-steps ol button')
+    .find(item => item.innerText.includes('review · round 2'))), 'round 2 step')
+  await click('Artifacts (2)', '.em')
+  await shown('round 2 report', '.em-artifact-preview', 'No findings')
+
+  all('main nav button').find(el => el.textContent.trim() === 'Workflows').click()
+  await start('stuck', 'Preview run')
+  await shown('limit panel', '.em-limit', 'Loop rounds used all 3 rounds')
+  await shown('last verdict', '.em-limit', 'Last verdict: CHANGES')
+  await shown('hand edit warning', '.em-limit', 'that prevents continuing')
+  await shown('last report', '.em-artifact-preview', 'Findings remain')
+  const limit = one('.em .run-id').innerText.trim()
+  const controls = all('.em-controls button').map(item => item.textContent).join()
+  if (controls !== 'Continue with last result,Cancel run') throw new Error('limit controls ' + controls)
+  await click('Continue with last result', '.em')
+  await click('Confirm', '.em-confirm')
+  await finished()
+  await shown('continued result', '.em-round', 'Continued with the last result')
+  if (document.documentElement.scrollWidth > window.innerWidth) throw new Error('monitor overflows')
+
+  await fetch('/__rendered?' + new URLSearchParams({ passed, limit, text: 'loops | ' + window.innerWidth }))
 }
 
 // An optional input left empty, in the narrow layout: one step and one approval

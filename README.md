@@ -43,7 +43,7 @@ The build embeds `frontend/dist`, so run the frontend build first. Finder and Ex
 4. Claude Code reviews the changes.
 5. You read the review and the test evidence, then approve or ask for changes. Changes invalidate the results and approvals that depend on them.
 
-The [sample workflow](docs/examples/feature.yaml) defines these steps. [Workflow format](docs/workflow.md) explains the syntax, and the [loop example](docs/examples/loops.yaml) shows the upcoming repeat format.
+The [sample workflow](docs/examples/feature.yaml) defines these steps. [Workflow format](docs/workflow.md) explains the syntax, and the [loop example](docs/examples/loops.yaml) repeats implementation, tests and review until the review passes. If its rounds run out, the run pauses for you to [continue or cancel](docs/workflow.md#at-the-round-limit).
 
 ## Development
 

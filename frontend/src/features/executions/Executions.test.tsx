@@ -201,6 +201,22 @@ test('overview View pending link opens Executions pre-filtered to pending decisi
   })
 })
 
+test('a loop limit notification has its own text and opens the run', async () => {
+  await renderApp()
+  act(() => {
+    dispatchWails('vela:notification', {
+      id: 'vela:run-gate-99:14', runId: 'run-gate-99', stepId: 'fix_rounds-limit', kind: 'loop_limit',
+      title: 'Loop limit reached', body: 'Feature delivery · Continue with the last result or cancel the run', sequence: 14,
+    })
+  })
+  const region = await screen.findByRole('region', { name: 'Notifications' })
+  within(region).getByText('Loop limit reached')
+  within(region).getByText('Feature delivery · Continue with the last result or cancel the run')
+  expect(region.querySelector('.toast.loop_limit')).toBeTruthy()
+  fireEvent.click(within(region).getByRole('button', { name: 'Open run' }))
+  await screen.findByRole('region', { name: 'Run run-gate-99' })
+})
+
 test('in-app notifications, OS notification clicks, and hash links open LiveMonitor', async () => {
   await renderApp()
 

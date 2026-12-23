@@ -18,6 +18,7 @@ import { ExecutionControls } from './ExecutionControls'
 import { LiveLog } from './LiveLog'
 import {
   applyRunEvents,
+  artifactKey,
   formatElapsed,
   liveRunProgress,
   loadSavedSelection,
@@ -36,6 +37,8 @@ import {
   type LogChunk,
   type SavedSelection,
 } from './liveState'
+import { LimitPanel } from './LimitPanel'
+import { atLoopLimit, loopResult, stepName, stepRows } from './loopSteps'
 import { ResolvedInputsPanel } from './ResolvedInputsPanel'
 import './monitor.css'
 
@@ -113,11 +116,23 @@ export function LiveMonitor({
     })
   }, [runId])
 
-  const steps = detail?.steps ?? []
+  const allSteps = detail?.steps ?? []
+  const rows = stepRows(allSteps)
+  // Loop results and rounds that were not needed cannot be selected.
+  const steps = rows.flatMap(row => row.kind === 'step' ? [row.step] : [])
+  // Numbers follow the whole run, so a collapsed round leaves a gap.
+  const numbered = allSteps.filter(s => !s.limit)
   const resolved = resolveSelection(steps, selection.stepId, selection.attemptId)
   const activeStep = resolved.step
   const activeAttempt = resolved.attempt
-  const activeStepIndex = activeStep ? steps.findIndex(s => s.stepId === activeStep.stepId) : -1
+  const activeStepIndex = activeStep ? allSteps.findIndex(s => s.stepId === activeStep.stepId) : -1
+  const activeNumber = activeStep ? numbered.indexOf(activeStep) + 1 : 0
+  // The verdict step of the last round comes just before the limit record.
+  const waitingRecord = detail && atLoopLimit(detail) ? allSteps[detail.nextStep] : undefined
+  const verdictStep = waitingRecord ? allSteps[detail!.nextStep - 1] : undefined
+  const verdictArtifacts = verdictStep
+    ? stepArtifacts(detail!, verdictStep, verdictStep.attempts?.[verdictStep.attempts.length - 1])
+    : []
   const activeAttemptIndex = activeStep && activeAttempt
     ? (activeStep.attempts ?? []).findIndex(a => a.id === activeAttempt.id)
     : -1
@@ -139,6 +154,29 @@ export function LiveMonitor({
     stream,
     query,
   }
+
+  function showLastReport() {
+    if (!verdictStep) return
+    // Every final_line output holds the same verdict; the report is what else the step wrote.
+    const report = verdictArtifacts.find(item => item.source !== 'final_line') ?? verdictArtifacts[0]
+    updateSelection({
+      stepId: verdictStep.stepId,
+      attemptId: verdictStep.attempts?.[verdictStep.attempts.length - 1]?.id,
+      tab: 'artifacts',
+      artifactKey: report && artifactKey(report),
+    })
+  }
+
+  // Open the last report when the run reaches its loop limit.
+  useEffect(() => {
+    showLastReport()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingRecord?.stepId])
+
+  // A long list of rounds must keep the selected step in view.
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeStep?.stepId])
 
   // Tick elapsed timer while the run is actively running.
   useEffect(() => {
@@ -615,7 +653,7 @@ export function LiveMonitor({
         <small>
           {detail.status === Status.Completed
             ? 'All steps completed'
-            : `Current step: ${progress.current?.stepId ?? '—'}`}
+            : `Current step: ${progress.current ? stepName(progress.current) : '—'}`}
         </small>
         <small className="em-elapsed">
           <Icon name="clock" size={13} />
@@ -638,10 +676,19 @@ export function LiveMonitor({
       onRequestRerunWithFeedback={handleRequestRerunWithFeedback}
     />
 
+    {waitingRecord && verdictStep && (
+      <LimitPanel
+        loop={waitingRecord.loop!}
+        rounds={verdictStep.round!}
+        verdict={verdictArtifacts.find(item => item.source === 'final_line')}
+        onShowReport={showLastReport}
+      />
+    )}
+
     {progress.failedIndex >= 0 && progress.failedIndex !== activeStepIndex && (
       <div className="em-banner" role="status">
-        <span>Run failed at step {progress.failedIndex + 1}: {steps[progress.failedIndex].stepId}</span>
-        <button type="button" className="link" onClick={() => selectStep(steps[progress.failedIndex])}>
+        <span>Run failed at step {numbered.indexOf(allSteps[progress.failedIndex]) + 1}: {stepName(allSteps[progress.failedIndex])}</span>
+        <button type="button" className="link" onClick={() => selectStep(allSteps[progress.failedIndex])}>
           Inspect failure
         </button>
       </div>
@@ -654,39 +701,58 @@ export function LiveMonitor({
           <small>{progress.completed}/{progress.total}</small>
         </div>
         <ol ref={listRef} className="scroll" aria-label="Execution steps">
-          {steps.map((item, i) => <li key={item.stepId}>
-            <button type="button"
-              aria-current={item.stepId === activeStep?.stepId ? 'step' : undefined}
-              tabIndex={item.stepId === activeStep?.stepId ? 0 : -1}
-              onClick={() => selectStep(item)}
-              onKeyDown={event => {
-                const next = moveSelection(event, i, steps.length)
-                if (next === undefined) return
-                selectStep(steps[next])
-                listRef.current?.querySelectorAll('button')[next]?.focus()
-              }}>
-              <span className="number">{i + 1}</span>
-              <span className={'step-icon ' + stepIcon(item)}><Icon name={stepIcon(item)} size={18} /></span>
-              <span className="em-step-copy">
-                <strong>{item.stepId}</strong>
-                <small>{item.agent || item.kind}{item.disabled ? ' · Disabled' : ''}</small>
-                <span className="em-step-meta">
-                  <span className={'state ' + statusClass(item.status)}>{statusLabel(item.status)}</span>
-                  <small>{stepMetaText(item, nowMs)}</small>
+          {rows.map(row => {
+            if (row.kind === 'heading') return <li key={row.key} className="em-round">{row.text}</li>
+            if (row.kind === 'unneeded') return <li key={row.key} className="em-round">{row.text}</li>
+            if (row.kind === 'result') {
+              const result = loopResult(detail, row.step)
+              return <li key={row.step.stepId} className="em-round">
+                <strong>Loop {row.step.loop} result</strong>
+                <span className={'state ' + result.state}>{result.text}</span>
+              </li>
+            }
+            const item = row.step
+            const i = steps.indexOf(item)
+            return <li key={item.stepId}>
+              <button type="button"
+                aria-current={item.stepId === activeStep?.stepId ? 'step' : undefined}
+                tabIndex={item.stepId === activeStep?.stepId ? 0 : -1}
+                onClick={() => selectStep(item)}
+                onKeyDown={event => {
+                  const next = moveSelection(event, i, steps.length)
+                  if (next === undefined) return
+                  selectStep(steps[next])
+                  listRef.current?.querySelectorAll('button')[next]?.focus()
+                }}>
+                <span className="number">{numbered.indexOf(item) + 1}</span>
+                <span className={'step-icon ' + stepIcon(item)}><Icon name={stepIcon(item)} size={18} /></span>
+                <span className="em-step-copy">
+                  <strong>{stepName(item)}</strong>
+                  <small>{item.agent || item.kind}{item.disabled ? ' · Disabled' : ''}</small>
+                  <span className="em-step-meta">
+                    <span className={'state ' + statusClass(item.status)}>{statusLabel(item.status)}</span>
+                    <small>{stepMetaText(item, nowMs)}</small>
+                  </span>
                 </span>
-              </span>
-            </button>
-          </li>)}
+              </button>
+            </li>
+          })}
         </ol>
         <select aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
           const found = steps.find(item => item.stepId === e.target.value)
           if (found) selectStep(found)
         }}>
-          {steps.map((item, i) => (
-            <option key={item.stepId} value={item.stepId}>
-              {i + 1}. {item.stepId} ({statusLabel(item.status)})
+          {/* The narrow layout shows only this list, so it carries the loop lines too. */}
+          {rows.map(row => {
+            if (row.kind === 'heading') return null
+            if (row.kind === 'unneeded') return <option key={row.key} disabled>{row.text}</option>
+            if (row.kind === 'result') {
+              return <option key={row.step.stepId} disabled>Loop {row.step.loop} result: {loopResult(detail, row.step).text}</option>
+            }
+            return <option key={row.step.stepId} value={row.step.stepId}>
+              {numbered.indexOf(row.step) + 1}. {stepName(row.step)} ({statusLabel(row.step.status)})
             </option>
-          ))}
+          })}
         </select>
       </div>
 
@@ -697,8 +763,8 @@ export function LiveMonitor({
           <div className="step-heading">
             <span className={'step-icon ' + stepIcon(activeStep)}><Icon name={stepIcon(activeStep)} size={22} /></span>
             <div>
-              <small>Step {activeStepIndex + 1} of {steps.length} · {activeStep.agent || activeStep.kind}</small>
-              <h3>{activeStep.stepId}</h3>
+              <small>Step {activeNumber} of {numbered.length} · {activeStep.agent || activeStep.kind}</small>
+              <h3>{stepName(activeStep)}</h3>
             </div>
             <span className={'state ' + statusClass(activeState)}>{statusLabel(activeState)}</span>
           </div>
@@ -782,7 +848,7 @@ export function LiveMonitor({
                 : skip
                 ? 'There are no logs or attempts for this step.'
                 : progress.failedIndex >= 0 && progress.failedIndex < activeStepIndex
-                  ? `Blocked because step ${progress.failedIndex + 1} (${steps[progress.failedIndex].stepId}) failed.`
+                  ? `Blocked because step ${numbered.indexOf(allSteps[progress.failedIndex]) + 1} (${stepName(allSteps[progress.failedIndex])}) failed.`
                   : 'Logs and attempt details will appear once execution reaches this step.'}
             </p>
           </div>)}

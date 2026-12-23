@@ -94,7 +94,11 @@ Resume, retry, rerun and run again show the same warning before **Confirm**, wit
 
 ## Repeating steps
 
-Loop definitions can be saved and validated now. The app still refuses to run them while loop execution is being completed. The limit behavior below describes the planned execution.
+A loop runs a block of steps again until the verdict of its last step says to stop, up to a set number of rounds.
+
+Before a run starts, the preview names each loop with its first and last step and its rounds. It gives the most agent turns, the longest time and the steps that edit files without asking. These are upper bounds that leave out pauses and manual retries. If a step has no timeout, the preview says there is no fixed longest time. A loop step is listed once, with a separate row for any rounds that differ.
+
+The run screen groups steps by loop and round. After a round passes, the later rounds are not needed and show as one line.
 
 ### Fields
 
@@ -137,7 +141,12 @@ Round 1 keeps each step ID. Later copies reserve IDs such as `test-r2`; the loop
 
 ### At the round limit
 
-When execution is available, reaching the round limit without a stop verdict will pause the run and offer continue or cancel. If you edit files by hand during that pause, Vela will refuse to continue or make a linked rerun. If the sample continues after `CHANGES`, its conditional polish and final test are skipped.
+When the last round ends without a stop verdict, the run pauses and, with notifications on, Vela tells you the loop limit was reached. The run screen shows the last verdict and the report of the last round, with two buttons:
+
+- **Continue with last result** asks for confirmation, then runs the steps after the loop. They read the last round, and their conditions see its verdict.
+- **Cancel run** stops the run.
+
+The limit cannot be resumed, skipped, retried or rerun. If you edit files by hand while the run waits, Vela refuses to continue it or to make a linked rerun of it. If the sample continues after `CHANGES`, its conditional polish and final test are skipped.
 
 ### Editing without asking
 

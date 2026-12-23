@@ -78,7 +78,7 @@ export function ResolvedInputsPanel({ detail, step, refreshKey }: ResolvedInputs
       </div>}
 
       {resolved.skippedByCondition && <div className="em-inline-note" role="status">
-        Skipped by a condition. Its inputs were not resolved.
+        {step.skipReason === 'loop_passed' ? 'A round passed, so this step was not needed.' : 'Skipped by a condition.'} Its inputs were not resolved.
       </div>}
 
       {resolved.note && <div className="em-inline-note" role="status">{resolved.note}</div>}
