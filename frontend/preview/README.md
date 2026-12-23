@@ -1,0 +1,55 @@
+# Browser preview
+
+The real screens in a normal browser, with invented data and no backend. It cannot start an agent, run a command or touch Vela's database, and it is not part of the production build.
+
+```sh
+pnpm --dir frontend exec vite --config preview/vite.config.ts
+```
+
+Open <http://127.0.0.1:5199/>. The index lists every case with a light and a dark link. State is held in memory, so reloading a case resets it.
+
+## Cases
+
+A link is `app.html?case=NAME&theme=light|dark`.
+
+| Case | Opens |
+|---|---|
+| `approval` | Approval waiting, with evidence and artifacts |
+| `question` | Agent question with a 4 KiB command |
+| `failed` | Failed run with two attempts, ready to retry |
+| `loop-limit` | Loop that used all its rounds |
+| `long-log` | Running step with 100,000 log lines, read in pages, still growing |
+| `completed` | Completed run with a skipped step |
+| `overview`, `library`, `history`, `projects`, `agents`, `settings` | That screen, with a filled app |
+| `empty` | No projects, profiles, workflows or runs |
+| `errors` | Every backend call fails |
+| `slow` | Every backend call takes two seconds |
+
+All cases except `empty` share the same data, so the sidebar leads to the rest of it.
+
+## Not simulated
+
+These show a message in the bottom strip, and the screen shows its own error:
+
+- saving an artifact or a log to a file;
+- importing YAML, saving edited YAML and checking YAML;
+- reopening an expired approval.
+
+These answer, but not as the desktop app would:
+
+- **Validate** always passes and there are no workflow warnings.
+- The run preview shows prompts with their `{{ }}` references unfilled.
+- Runs are scripted: each step takes a few seconds and succeeds. Conditions are not evaluated, and a loop never passes, so it stops at its limit.
+- **Choose folder…** returns a made-up path. Trust, cleanup, CLI checks and Git branches are invented.
+- There are no operating system notifications, only the ones inside the window.
+
+The bottom strip takes 20 px, so the app is 20 px shorter than the browser window. For an app of 1200×800 or 640×520, make the viewport 820 or 540 high.
+
+## Checks
+
+```sh
+pnpm --dir frontend test                             # includes the tests in preview/
+pnpm --dir frontend exec tsc --noEmit -p preview     # fixtures against the generated bindings
+```
+
+`pnpm typecheck` covers only `src`. Run the second command after the bindings change: it names any function whose fixture is missing or no longer fits.
