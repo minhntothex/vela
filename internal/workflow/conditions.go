@@ -56,39 +56,43 @@ func (d Definition) EvaluateConditions(stepID string, resolve func(string) (stri
 		return false, nil, errors.New("invalid workflow definition")
 	}
 	for _, step := range d.Steps {
-		if step.ID != stepID {
-			continue
+		if step.ID == stepID {
+			return matchConditions(step.When, resolve)
 		}
-		var results []ConditionResult
-		for _, c := range step.When {
-			if resolve == nil {
-				return false, results, errors.New("condition resolver unavailable")
-			}
-			value, err := resolve(c.Ref)
-			if err != nil {
-				return false, results, errors.New("condition reference could not be resolved")
-			}
-			var match bool
-			switch c.Test {
-			case "present":
-				match = strings.TrimSpace(value) != ""
-			case "absent":
-				match = strings.TrimSpace(value) == ""
-			case "equals":
-				match = value == *c.Value
-			case "not_equals":
-				match = value != *c.Value
-			case "contains":
-				match = strings.Contains(value, *c.Value)
-			}
-			results = append(results, ConditionResult{Ref: c.Ref, Test: c.Test, Match: match})
-			if !match {
-				return false, results, nil
-			}
-		}
-		return true, results, nil
 	}
 	return false, nil, errors.New("unknown condition step")
+}
+
+// matchConditions expects conditions of a validated definition.
+func matchConditions(conditions []Condition, resolve func(string) (string, error)) (bool, []ConditionResult, error) {
+	var results []ConditionResult
+	for _, c := range conditions {
+		if resolve == nil {
+			return false, results, errors.New("condition resolver unavailable")
+		}
+		value, err := resolve(c.Ref)
+		if err != nil {
+			return false, results, errors.New("condition reference could not be resolved")
+		}
+		var match bool
+		switch c.Test {
+		case "present":
+			match = strings.TrimSpace(value) != ""
+		case "absent":
+			match = strings.TrimSpace(value) == ""
+		case "equals":
+			match = value == *c.Value
+		case "not_equals":
+			match = value != *c.Value
+		case "contains":
+			match = strings.Contains(value, *c.Value)
+		}
+		results = append(results, ConditionResult{Ref: c.Ref, Test: c.Test, Match: match})
+		if !match {
+			return false, results, nil
+		}
+	}
+	return true, results, nil
 }
 
 // ConditionalOutputWarning identifies a text reference that may resolve empty.

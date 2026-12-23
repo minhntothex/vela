@@ -47,6 +47,22 @@ var errUnexpanded = errors.New("loop definition must be expanded")
 
 // ResolveConditions uses the same verified sources as template resolution.
 func ResolveConditions(d Definition, frozen Frozen, stepID string, options ResolveOptions) (bool, []ConditionResult, error) {
+	return withConditionValues(d, frozen, stepID, options, func(resolve func(string) (string, error)) (bool, []ConditionResult, error) {
+		return d.EvaluateConditions(stepID, resolve)
+	})
+}
+
+// ForecastConditions tests conditions of a step without validating d. It serves
+// a forecast that has validated d once; a decision uses ResolveConditions, which
+// validates before it acts.
+func ForecastConditions(d Definition, frozen Frozen, stepID string, options ResolveOptions, conditions []Condition) (bool, error) {
+	match, _, err := withConditionValues(d, frozen, stepID, options, func(resolve func(string) (string, error)) (bool, []ConditionResult, error) {
+		return matchConditions(conditions, resolve)
+	})
+	return match, err
+}
+
+func withConditionValues(d Definition, frozen Frozen, stepID string, options ResolveOptions, evaluate func(func(string) (string, error)) (bool, []ConditionResult, error)) (bool, []ConditionResult, error) {
 	if len(d.Loops) > 0 && d.expanded == nil {
 		return false, nil, errUnexpanded
 	}
@@ -67,7 +83,7 @@ func ResolveConditions(d Definition, frozen Frozen, stepID string, options Resol
 			r.root.Close()
 		}
 	}()
-	return d.EvaluateConditions(stepID, func(expression string) (string, error) {
+	return evaluate(func(expression string) (string, error) {
 		ref, err := parseReference(expression, false)
 		if err != nil {
 			return "", err
