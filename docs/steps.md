@@ -204,3 +204,12 @@ From [the roadmap](../backlogs/roadmap.md#v110). No engine change. Each step kee
 | K3.1 | C1 | K1.4 | Offline acceptance, then a capped live run. | Accepted in `834d9df`, [7 live turns](evidence/v1.4.0-capabilities.md) |
 | K3.2 | C1 | K3.1 | Claude starts without inherited variables that get past its flags. | Accepted in `fb9abb5` |
 | K3.3 | C1 | K3.2 | A trial of v1.4.0 with real agents, and the run record holds Edit without asking. | Accepted in `b6ba3c5`, [4 live turns](evidence/v1.4.0-capabilities.md#trial-of-the-released-build) |
+
+## Desktop search path and Codex 0.180.0
+
+For v1.4.2. macOS starts an app from Finder or the Dock with a short `PATH`. Codex installed through npm is a script that needs `node`, so with that `PATH` it exits 127 even when the profile holds its full path.
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| P1 | C1 | v1.4.1 | Vela started with the system `PATH` takes `PATH`, and nothing else, from the user's login shell. A slow, failing or noisy shell cannot block or break the app. A start from a terminal is unchanged. | Assigned |
+| P2 | C2 | v1.4.1 | With Codex 0.180.0, one live step writes a file and one is cancelled, in at most 4 turns. **Interrupt** reads **Available** only if the cancel is confirmed. | Assigned |
