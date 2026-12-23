@@ -202,7 +202,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       <div className="brand mb-6 flex h-[30px] flex-none items-center gap-2 px-[9px] rail:justify-center rail:px-0">
         <img src={mochi} width="28" height="28" alt="" />
         {/* The word stays for readers and tests; the drawing covers it. */}
-        <h1 className="relative flex h-[30px] w-16 items-center text-base rail:sr-only">
+        <h1 className="relative h-[30px] w-16 text-base leading-[30px] rail:sr-only">
           <span className="opacity-0">Vela</span>
           <svg className="absolute inset-0 m-auto h-[26px] w-16 text-foreground" viewBox="0 0 100 40" fill="none"
             stroke="currentColor" strokeWidth="5.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
