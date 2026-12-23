@@ -34,7 +34,7 @@ export function RunList({
         run.projectName || 'Workspace',
         when,
         run.totalSteps > 0 ? `${run.completedSteps}/${run.totalSteps} steps` : '',
-        run.currentStepId && run.status !== 'completed' ? `Step ${run.currentStepId}` : '',
+        run.currentStepId && run.status !== 'completed' ? run.currentStepName || `Step ${run.currentStepId}` : '',
         run.failureReason ? run.failureReason : '',
       ].filter(Boolean).join(' · ')
 

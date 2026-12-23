@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/minhntothex/vela/internal/events"
@@ -24,6 +25,9 @@ func TestLimitNotifications(t *testing.T) {
 	n.HandleBatch(t.Context(), events.Batch{RunID: "r", Gap: true, LastSequence: 8})
 	if len(sent) != 1 || sent[0].Kind != "loop_limit" || sent[0].StepID != "l-limit" {
 		t.Fatalf("expected one limit notification: %v", sent)
+	}
+	if strings.Contains(sent[0].Title+sent[0].Body, "l-limit") {
+		t.Fatalf("limit notification shows the record ID: %+v", sent[0])
 	}
 	n2 := NewNotifier(NotifierConfig{
 		Describe: func(context.Context, string) (RunDescriptor, bool) { return desc, true },

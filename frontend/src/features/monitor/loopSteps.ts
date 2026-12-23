@@ -2,7 +2,7 @@
 // for each round and one limit record for each loop.
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 
-export function stepName(step: StepDetail): string {
+export function stepName(step: Pick<StepDetail, 'stepId' | 'sourceId' | 'loop' | 'round' | 'limit'>): string {
   if (step.limit) return `${step.loop} result`
   return step.loop ? `${step.sourceId} · round ${step.round}` : step.stepId
 }

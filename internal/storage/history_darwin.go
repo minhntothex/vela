@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ type RunSummary struct {
 	WorkflowName           string `json:"workflowName"`
 	Status                 Status `json:"status"`
 	CurrentStepID          string `json:"currentStepId,omitempty"`
+	CurrentStepName        string `json:"currentStepName,omitempty"` // Set where a loop run reads differently from the ID.
 	CompletedSteps         int    `json:"completedSteps"`
 	TotalSteps             int    `json:"totalSteps"`
 	LastSequence           int64  `json:"lastSequence"`
@@ -374,8 +376,8 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
   coalesce((SELECT sr.step_id FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.status IN ('failed','cancelled','interrupted','awaiting_approval') ORDER BY sr.position DESC LIMIT 1),'')),
  coalesce((SELECT sa.reason FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.reason<>'' ORDER BY sa.rowid DESC LIMIT 1),'')`
 	const details = `coalesce(r.parent_id,''), r.status, r.last_sequence,
- (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.status IN ('completed','skipped')),
- (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id),
+ (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.kind<>'loop_limit' AND sr.status IN ('completed','skipped')),
+ (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.kind<>'loop_limit'),
  coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=1),''),
  coalesce((SELECT e.recorded_at FROM run_events e WHERE e.run_id=r.run_id AND e.sequence=r.last_sequence),''),
  coalesce((SELECT a.id FROM approvals a JOIN active_gates g ON g.run_id=a.run_id AND g.step_id=a.step_id AND g.target=a.target AND g.last_sequence=a.sequence
@@ -420,7 +422,7 @@ LEFT JOIN projects p ON p.id=s.project_id`
 	}
 	defer rows.Close()
 
-	workflowNames := make(map[string]string)
+	versions := make(map[string]versionNames)
 	projectNames := make(map[string]string)
 
 	type rowItem struct {
@@ -455,15 +457,17 @@ LEFT JOIN projects p ON p.id=s.project_id`
 				projectNames[item.ProjectID] = item.ProjectName
 			}
 		}
-		if name, ok := workflowNames[item.WorkflowVersionID]; ok {
-			item.WorkflowName = name
-		} else {
-			name, err := loadWorkflowName(ctx, tx, item.WorkflowVersionID)
+		version, ok := versions[item.WorkflowVersionID]
+		if !ok {
+			version, err = loadVersionNames(ctx, tx, item.WorkflowVersionID)
 			if err != nil {
 				return HistoryPage{}, err
 			}
-			workflowNames[item.WorkflowVersionID] = name
-			item.WorkflowName = name
+			versions[item.WorkflowVersionID] = version
+		}
+		item.WorkflowName = version.workflow
+		if name := StepName(version.steps, item.CurrentStepID); name != item.CurrentStepID {
+			item.CurrentStepName = name
 		}
 
 		if detailStmt != nil {
@@ -505,16 +509,54 @@ LEFT JOIN projects p ON p.id=s.project_id`
 	}, nil
 }
 
-func loadWorkflowName(ctx context.Context, tx *sql.Tx, versionID string) (string, error) {
+type versionNames struct {
+	workflow string
+	steps    []StepDetail // Only for a workflow with loops.
+}
+
+func loadVersionNames(ctx context.Context, tx *sql.Tx, versionID string) (versionNames, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT definition_yaml FROM workflow_versions WHERE id=?", versionID).Scan(&raw); err != nil {
-		return "", err
+		return versionNames{}, err
 	}
 	def, err := workflow.Parse(bytes.NewReader(raw))
 	if err != nil {
-		return "", err
+		return versionNames{}, err
 	}
-	return def.Name, nil
+	names := versionNames{workflow: def.Name}
+	// A definition that cannot be expanded must not fail the list: it shows IDs.
+	if len(def.Loops) > 0 {
+		if expanded, err := workflow.Expand(def); err == nil {
+			names.steps = OriginSteps(expanded)
+		}
+	}
+	return names, nil
+}
+
+// OriginSteps is what StepName needs of an expanded definition.
+func OriginSteps(d workflow.Definition) []StepDetail {
+	var steps []StepDetail
+	for _, o := range d.Origins() {
+		steps = append(steps, StepDetail{StepID: o.ID, SourceID: o.SourceID, Loop: o.Loop, Round: o.Round, Limit: o.Limit})
+	}
+	return steps
+}
+
+// StepName reads a step of a loop run as the monitor does. Any other ID stays.
+func StepName(steps []StepDetail, id string) string {
+	for _, step := range steps {
+		if step.StepID != id {
+			continue
+		}
+		if step.Limit {
+			return step.Loop + " result"
+		}
+		if step.Loop != "" {
+			return fmt.Sprintf("%s · round %d", step.SourceID, step.Round)
+		}
+		break
+	}
+	return id
 }
 
 func matchesRunQuery(item RunSummary, queryLower string) bool {

@@ -165,6 +165,11 @@ export interface RunSummary {
     "workflowName": string;
     "status": Status;
     "currentStepId"?: string;
+
+    /**
+     * Set where a loop run reads differently from the ID.
+     */
+    "currentStepName"?: string;
     "completedSteps": number;
     "totalSteps": number;
     "lastSequence": number;

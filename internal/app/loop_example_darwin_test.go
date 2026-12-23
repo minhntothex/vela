@@ -318,7 +318,13 @@ func TestLoopExample(t *testing.T) {
 			}
 			before := read()
 			h := before.history
-			if h.RunID != id || h.Status != tc.status || h.TotalSteps != len(detail.Steps) ||
+			total := 0
+			for _, step := range detail.Steps {
+				if !step.Limit {
+					total++
+				}
+			}
+			if h.RunID != id || h.Status != tc.status || h.TotalSteps != total ||
 				tc.status == storage.Completed && h.CompletedSteps != h.TotalSteps {
 				t.Fatalf("history %+v", h)
 			}

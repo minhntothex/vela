@@ -38,8 +38,9 @@ type Runs struct {
 
 // ConfirmAction identifies the desktop action requesting native confirmation.
 type ConfirmAction struct {
-	Kind   string
-	StepID string
+	Kind        string
+	StepID      string
+	DisplayStep string
 }
 
 type confirmActionKey struct{}
@@ -84,6 +85,8 @@ func ConfirmDialogCopy(action ConfirmAction, start bool) (title, button string) 
 	stepID := strings.TrimSpace(action.StepID)
 	if !validName(stepID) {
 		stepID = ""
+	} else if action.DisplayStep != "" {
+		stepID = action.DisplayStep
 	}
 	switch action.Kind {
 	case "approve":

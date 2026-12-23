@@ -19,7 +19,7 @@ const review = { workflow, project: { id: 'p', name: 'Demo' }, workspace: '/demo
 // What the app returns for two loop steps over three rounds.
 function round(source: string, n: number, extra: object = {}) {
   const id = n > 1 ? `${source}-r${n}` : source
-  const earlier = n > 2 ? `review-r${n - 1}` : 'review'
+  const earlier = `review · round ${n - 1}`
   const agent = source === 'fix'
   return { id, sourceId: source, loop: 'rounds', round: n, policy: agent ? 'Codex · workspace-write' : 'Local command · may modify files',
     profile: agent ? 'Writer' : '', executable: agent ? '/bin/codex' : '/bin/go',
@@ -69,6 +69,7 @@ test('shows a loop step once and keeps every round that differs', async () => {
   expect(titles(dialog)).toEqual(['fix · Round 1', 'fix · Rounds 2–3', 'review · Rounds 1–2', 'review · Round 3'])
   expect(dialog.textContent).toContain('Fix [Pending output review.report]')
   expect(dialog.textContent).not.toContain('review-r2')
+  expect(dialog.textContent).not.toContain('· round ')
   expect(dialog.textContent).toContain('["test","-race"]')
   // The limit record is not a command that went unchecked.
   expect(dialog.textContent).not.toContain('Command not checked.')

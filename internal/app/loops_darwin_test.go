@@ -203,6 +203,9 @@ loops:
 			if resume.Allowed == tc.reached {
 				t.Fatalf("resume preview: %+v", resume)
 			}
+			if !tc.reached && resume.Summary != "Resume to finish loop l without repeating completed earlier steps." {
+				t.Fatalf("resume summary: %q", resume.Summary)
+			}
 			if tc.reached {
 				if _, err := r.ResumeRun(t.Context(), result.ID); !errors.Is(err, errLimitReached) {
 					t.Fatalf("resume: %v", err)

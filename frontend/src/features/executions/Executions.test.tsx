@@ -349,6 +349,16 @@ test('ignores log-only batches, coalesces event bursts, and avoids loading flick
   expect(listRunsMock.mock.calls.length).toBe(overviewBaseCalls + 3)
 })
 
+test('a history row names a loop step and keeps any other step ID', () => {
+  const at = { ...fixtureRuns[1], currentStepId: 'fix-r2' }
+  render(<RunList items={[{ ...at, currentStepName: 'fix · round 2' }, { ...at, runId: 'run-plain' }]}
+    empty="None" onOpenRun={vi.fn()} />)
+  const [loop, plain] = screen.getAllByRole('listitem')
+  expect(loop.textContent).toContain('2/4 steps · fix · round 2 · timeout')
+  expect(loop.textContent).not.toContain('fix-r2')
+  expect(plain.textContent).toContain('2/4 steps · Step fix-r2 · timeout')
+})
+
 test('shows live elapsed duration instead of 0s for running runs in history rows', () => {
   vi.useFakeTimers()
   try {
