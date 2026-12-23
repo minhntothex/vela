@@ -1,18 +1,44 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import * as api from '../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as local from '../bindings/github.com/minhntothex/vela/internal/app/local'
 import { PickWorkspace } from '../bindings/github.com/minhntothex/vela/internal/desktop/service'
 import type { CleanupPreview, Detection } from '../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Profile, Project, Preferences as Settings } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
+import { Button } from '../components/ui/button'
+import { Input } from '../components/ui/input'
+import { Label } from '../components/ui/label'
+import { Select } from '../components/ui/select'
+import { Textarea } from '../components/ui/textarea'
 import { AGENTS, LEVELS, SWITCHES, type Switch } from './capabilities'
 import { ModelFields } from './ModelFields'
 import type { Theme } from './Screens'
 import { PROFILES_CHANGED } from './workflows/Fields'
 import { safeBackendReason } from './workflows/safeBackendReason'
-import './management.css'
 
 const changed = 'vela-projects-changed'
+
+// One column of hairline rows, without cards.
+const column = 'management max-w-[760px] text-[13px] wrap-anywhere'
+export const line = 'flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-1 py-[7px]'
+const grow = 'min-w-0 flex-1 basis-44'
+export const facts = 'm-0 grid grid-cols-[150px_minmax(0,1fr)] gap-x-4 gap-y-1 border-b border-border px-1 pt-2.5 pb-3.5 text-xs'
+const fields = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] items-start gap-x-5 gap-y-3.5'
+// The section line spans the column; only the fields under it are narrower.
+const formFields = 'mt-3.5 max-w-[640px] ' + fields
+const actions = 'col-span-full flex flex-wrap justify-end gap-2'
+const note = 'm-0 text-xs text-muted-foreground'
+const toggle = 'toggle flex-row items-center gap-2'
+const box = 'm-0 size-3.5 flex-none p-0 accent-primary focus-visible:outline-offset-2'
+// Under the label of its radio or checkbox: the box and the gap are 22px.
+const explanation = 'mt-1 block pl-[22px]'
+
+export function Section({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className="mt-[22px] flex min-h-[34px] flex-wrap items-center justify-between gap-3 border-b border-border pb-1.5">
+    <h3 className="m-0 text-[13px]">{title}</h3>
+    {children}
+  </div>
+}
 
 function useQuery<T>(read: () => Promise<T>) {
   const [data, set] = useState<T>()
@@ -37,7 +63,7 @@ function useAction() {
     show('')
     try { await action() } catch (err) { show(typeof error === 'string' ? error : error(err)) } finally { setBusy(false) }
   }
-  return { busy, run, show, notice: message && <p role="alert">{message}</p> }
+  return { busy, run, show, notice: message && <p role="alert" className="col-span-full m-0 py-2 text-warning">{message}</p> }
 }
 
 // Serialize preference writes so a late theme response cannot undo a newer selection.
@@ -95,41 +121,45 @@ export function useActiveWorkspace() {
 }
 
 export function ActiveWorkspace({ data, failed }: { data: Awaited<ReturnType<typeof selection>>; failed: boolean }) {
-  return <span className="active-workspace flex items-center gap-2"><strong className="max-w-52 text-foreground">{data?.current.name ?? 'Select project'}</strong>
+  return <span className="active-workspace flex min-w-0 items-center gap-2 overflow-hidden"><strong className="block max-w-52 truncate text-foreground">{data?.current.name ?? 'Select project'}</strong>
     <span className="flex min-w-0 items-center gap-1 text-xs wrap-anywhere"><Icon name="branch" size={13} />{failed ? 'Unavailable' : data?.branch || (data ? 'Local folder' : 'Projects')}</span></span>
 }
 
 export function RecentProjects({ open }: { open: () => void }) {
   const { data } = useQuery(projects)
   return <>{data?.list.length ? data.list.slice(-3).reverse().map(p =>
-    <button className="row" key={p.id} onClick={open}><Icon name="Projects"/><strong>{p.name}</strong>
-      <small>{p.id === data.active ? 'Active' : p.workingDirectory}</small><Icon name="right"/></button>) :
-    <button className="link" onClick={open}>Manage projects</button>}</>
+    <button type="button" key={p.id} onClick={open}
+      className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-1 py-[7px] text-left font-normal text-foreground hover:enabled:bg-muted">
+      <strong className="block min-w-0 flex-1 truncate font-[550]" title={p.name}>{p.name}</strong>
+      <small className="block max-w-[55%] truncate" title={p.id === data.active ? undefined : p.workingDirectory}>{p.id === data.active ? 'Active' : p.workingDirectory}</small>
+      <Icon name="right" size={14} /></button>) :
+    <Button type="button" variant="link" className="mt-2" onClick={open}>Manage projects</Button>}</>
 }
 
 function refs(field: string) {
   return field.split(/[,\s]+/).filter(Boolean)
 }
 function Environment({ names }: { names: string[] | null }) {
-  return <label>Environment references<input name="env" defaultValue={names?.join(', ')} placeholder="API_KEY, CI_USER" />
-    <small>Variable names only. Never paste credentials.</small></label>
+  return <Label className="col-span-full">Environment references<Input name="env" defaultValue={names?.join(', ')} placeholder="API_KEY, CI_USER" />
+    <small>Variable names only. Never paste credentials.</small></Label>
 }
 
 function Folder({ value, label, update }: { value: string; label: string; update: (s: string) => void }) {
   const { busy, run, notice } = useAction()
-  return <div><label>{label}<input value={value} onChange={e => update(e.target.value)} placeholder="/path/to/project" /></label>
-    <button type="button" className="link" disabled={busy} onClick={() => run(async () => {
+  return <div className="col-span-full flex min-w-0 flex-col items-start gap-1">
+    <Label className="w-full">{label}<Input value={value} onChange={e => update(e.target.value)} placeholder="/path/to/project" /></Label>
+    <Button type="button" variant="link" disabled={busy} onClick={() => run(async () => {
       const path = await PickWorkspace()
       if (path) update(path)
-    }, 'Cannot open folder picker.')}>Choose folder…</button>{notice}</div>
+    }, 'Cannot open folder picker.')}>Choose folder…</Button>{notice}</div>
 }
 
 function Remove({ name, remove, disabled }: { name: string; remove: () => void; disabled: boolean }) {
   const [confirm, ask] = useState(false)
-  return confirm ? <div className="actions">
-    <button disabled={disabled} onClick={() => ask(false)}>Cancel</button>
-    <button className="danger" disabled={disabled} onClick={remove}>Confirm removal</button>
-  </div> : <button aria-label={'Remove ' + name} disabled={disabled} onClick={() => ask(true)}>Remove</button>
+  return confirm ? <div className="flex flex-wrap justify-end gap-2">
+    <Button type="button" variant="outline" disabled={disabled} onClick={() => ask(false)}>Cancel</Button>
+    <Button type="button" variant="destructive" disabled={disabled} onClick={remove}>Confirm removal</Button>
+  </div> : <Button type="button" variant="outline" aria-label={'Remove ' + name} disabled={disabled} onClick={() => ask(true)}>Remove</Button>
 }
 
 const blankProject: Project = { id: '', name: '', root: '', workingDirectory: '.', defaultProfileId: '', environmentRefs: [], contextFiles: {} }
@@ -139,7 +169,7 @@ function ProjectForm({ project, profiles, close, save }: {
 }) {
   const [root, setRoot] = useState(project.root)
   const { busy, run, notice } = useAction()
-  return <form onSubmit={event => {
+  return <form className="mb-2" onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
@@ -155,22 +185,22 @@ function ProjectForm({ project, profiles, close, save }: {
       await save(saved)
     }, 'Check the name, folder, relative paths, context entries and variable names.')
   }}>
-    <h3>{project.id ? 'Edit project' : 'Add project'}</h3>
-    <label>Project name<input required name="name" defaultValue={project.name} /></label>
-    <Folder label="Project folder" value={root} update={setRoot} />
-    <div className="fields">
-      <label>Working directory<input name="dir" defaultValue={project.workingDirectory} /></label>
-      <label>Default profile<select name="profile" defaultValue={project.defaultProfileId}>
+    <Section title={project.id ? 'Edit project' : 'Add project'} />
+    <div className={formFields}>
+      <Label className="col-span-full">Project name<Input required name="name" defaultValue={project.name} /></Label>
+      <Folder label="Project folder" value={root} update={setRoot} />
+      <Label>Working directory<Input name="dir" defaultValue={project.workingDirectory} /></Label>
+      <Label>Default profile<Select name="profile" defaultValue={project.defaultProfileId}>
         <option value="">No default</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select></label>
+      </Select></Label>
+      <Label className="col-span-full">Context files<Textarea name="context" rows={3} placeholder="rules=docs/rules.md"
+        defaultValue={Object.entries(project.contextFiles ?? {}).map(([k, v]) => k + '=' + v).join('\n')} />
+        <small>One name=relative/path per line, relative to the working directory.</small></Label>
+      <Environment names={project.environmentRefs} />
+      {notice}
+      <div className={actions}><Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+        <Button disabled={busy || !root}>Save and select</Button></div>
     </div>
-    <label>Context files<textarea name="context" rows={3} placeholder="rules=docs/rules.md"
-      defaultValue={Object.entries(project.contextFiles ?? {}).map(([k, v]) => k + '=' + v).join('\n')} />
-      <small>One name=relative/path per line, relative to the working directory.</small></label>
-    <Environment names={project.environmentRefs} />
-    {notice}
-    <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
-      <button className="action" disabled={busy || !root}>Save and select</button></div>
   </form>
 }
 
@@ -183,11 +213,12 @@ export function Projects() {
   const { data, failed } = useQuery(projectData)
   const [draft, edit] = useState<Project>()
   const { busy, run, notice } = useAction()
-  if (!data) return <p>{failed ? 'Projects unavailable.' : 'Loading projects…'}</p>
-  return <div className="management">
-    <div className="label-line"><h3>Local workspaces</h3>
-      {!draft && <button className="action" onClick={() => edit({ ...blankProject, root: data.defaultRoot })}>Add project</button>}</div>
-    <small>Removing a project leaves its files on disk.</small>
+  if (!data) return <p className="text-[13px] text-muted-foreground">{failed ? 'Projects unavailable.' : 'Loading projects…'}</p>
+  return <div className={column}>
+    <Section title="Local workspaces">
+      {!draft && <Button type="button" onClick={() => edit({ ...blankProject, root: data.defaultRoot })}>Add project</Button>}
+    </Section>
+    <p className={note + ' mt-2'}>Removing a project leaves its files on disk.</p>
     {draft && <ProjectForm project={draft} profiles={data.profiles} close={() => edit(undefined)}
       save={async saved => {
         await run(async () => { await api.SelectProject(saved.id) }, 'Project saved. Select it from the list.')
@@ -195,20 +226,21 @@ export function Projects() {
         edit(undefined)
       }} />}
     {notice}
-    {!draft && data.list.map(p => <article key={p.id}>
-      <div><strong>{p.name}</strong><small>{p.root}</small></div>
-      <div className="actions">
-        {p.id === data.active ? <span className="selected">Active</span> :
-          <button disabled={busy} onClick={() => run(async () => {
-            await api.SelectProject(p.id)
-            window.dispatchEvent(new Event(changed))
-          }, 'Could not select project.')}>Select</button>}
-        <button disabled={busy} onClick={() => edit(p)}>Edit</button>
-        <Remove name={p.name} disabled={busy} remove={() => run(async () => {
-          await api.RemoveProject(p.id)
-          window.dispatchEvent(new Event(changed))
-        }, 'Could not remove project.')} />
+    {!draft && data.list.map(p => <article key={p.id} className={line}>
+      <div className={grow}>
+        <strong className="block truncate font-[550]" title={p.name}>{p.name}</strong>
+        <small className="block truncate font-mono" title={p.root}>{p.root}</small>
       </div>
+      {p.id === data.active ? <span className="flex items-center gap-1 text-xs font-[550] text-success"><Icon name="check" size={14} />Active</span> :
+        <Button type="button" variant="outline" disabled={busy} onClick={() => run(async () => {
+          await api.SelectProject(p.id)
+          window.dispatchEvent(new Event(changed))
+        }, 'Could not select project.')}>Select</Button>}
+      <Button type="button" variant="outline" disabled={busy} onClick={() => edit(p)}>Edit</Button>
+      <Remove name={p.name} disabled={busy} remove={() => run(async () => {
+        await api.RemoveProject(p.id)
+        window.dispatchEvent(new Event(changed))
+      }, 'Could not remove project.')} />
     </article>)}
   </div>
 }
@@ -242,11 +274,15 @@ const SWITCH_TEXT: Record<string, Partial<Record<Switch, string>>> = {
 
 function Choice({ label, text, ...input }: { label: string; text: string } & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId()
-  return <div>
-    <label className="toggle"><input {...input} aria-describedby={id} />{label}</label>
-    <small id={id}>{text}</small>
+  return <div className="mt-2.5">
+    <Label className={toggle}><input {...input} className={box} aria-describedby={id} />{label}</Label>
+    <small id={id} className={explanation}>{text}</small>
   </div>
 }
+
+// The fieldsets stay plain blocks: in a grid one, WebKit writes a legend one letter a line.
+const choices = 'choices col-span-full m-0 min-w-0 border-0 p-0'
+const legend = 'p-0 text-[13px] font-semibold whitespace-nowrap'
 
 function ProfileForm({ profile, close }: { profile: Profile; close: () => void }) {
   const { busy, run, notice } = useAction()
@@ -261,7 +297,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
   const editable = agent === 'claude' && (permission === 'workspace-write' || permission === 'run-commands')
   // A switch that is off stays absent, as in profiles saved before it existed.
   const kept = (name: Switch) => (name in switches && on[name]) || undefined
-  return <form onSubmit={event => {
+  return <form className="mb-2" onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
@@ -273,10 +309,10 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
       close()
     }, err => safeBackendReason(err) ?? 'Could not save the profile. Reopen Agents and try again.')
   }}>
-    <h3>{profile.id ? 'Edit profile' : 'Add profile'}</h3>
-    <div className="fields">
-      <label>Profile name<input name="name" required defaultValue={profile.name}/></label>
-      <label>Agent<select value={agent} onChange={e => {
+    <Section title={profile.id ? 'Edit profile' : 'Add profile'} />
+    <div className={formFields}>
+      <Label>Profile name<Input name="name" required defaultValue={profile.name}/></Label>
+      <Label>Agent<Select value={agent} onChange={e => {
         select(e.target.value)
         // A switch means something else for the other agent, so none carries over.
         ask(false)
@@ -284,36 +320,36 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
         if (!LEVEL_TEXT[e.target.value][permission]) allow('read-only')
       }} disabled={!!profile.id}>
         <option value="codex">Codex</option><option value="claude">Claude Code</option>
-      </select></label>
+      </Select></Label>
+      <Label className="col-span-full">Executable path<Input name="path" defaultValue={profile.executable} placeholder={'Search PATH for ' + agent} />
+        <small>Use an absolute path if Finder cannot locate the CLI.</small></Label>
+      <div className={'col-span-full [&>small]:order-last [&>small]:col-span-full ' + fields} key={agent}>
+        <ModelFields agent={agent} model={profile.model} effort={profile.effort} />
+      </div>
+      <fieldset className={choices}>
+        <legend className={legend}>Permission level</legend>
+        {!levels[permission] && <p role="alert" className="mt-2.5 mb-0 text-warning">This profile has a level that {AGENTS[agent] ?? agent} does not support. Choose a level.</p>}
+        {Object.entries(levels).map(([value, text]) => <Choice key={value} label={LEVELS[value]} text={text}
+          type="radio" name="permission" required checked={permission === value}
+          onChange={() => { allow(value); ask(false) }} />)}
+      </fieldset>
+      {editable && <div className="col-span-full">
+        <Label className={toggle}><input type="checkbox" className={box} checked={unasked} onChange={e => ask(e.target.checked)} />Edit without asking</Label>
+        <small className={explanation}>Claude edits files without asking. Later command steps run the edited code with your account's access.
+          Vela still asks for dot files, AGENTS.md, CLAUDE.md, prompt files and context files.</small>
+      </div>}
+      <fieldset className={choices}>
+        <legend className={legend}>Also load</legend>
+        {on.skills && !switches.skills && <p className="mt-2.5 mb-0 text-warning">This profile has skills on, which {AGENTS[agent] ?? agent} does not support. Saving turns them off.</p>}
+        {(Object.entries(switches) as [Switch, string][]).map(([name, text]) => <Choice key={name} label={SWITCHES[name]} text={text}
+          type="checkbox" checked={!!on[name]} onChange={e => turn({ ...on, [name]: e.target.checked })} />)}
+      </fieldset>
+      <Environment names={profile.environmentRefs} />
+      <small className="col-span-full">The installation check sends no prompt.</small>
+      {notice}
+      <div className={actions}><Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+        <Button disabled={busy}>Save profile</Button></div>
     </div>
-    <label>Executable path<input name="path" defaultValue={profile.executable} placeholder={'Search PATH for ' + agent} />
-      <small>Use an absolute path if Finder cannot locate the CLI.</small></label>
-    <div className="fields" key={agent}>
-      <ModelFields agent={agent} model={profile.model} effort={profile.effort} />
-    </div>
-    <fieldset className="choices">
-      <legend>Permission level</legend>
-      {!levels[permission] && <p role="alert">This profile has a level that {AGENTS[agent] ?? agent} does not support. Choose a level.</p>}
-      {Object.entries(levels).map(([value, text]) => <Choice key={value} label={LEVELS[value]} text={text}
-        type="radio" name="permission" required checked={permission === value}
-        onChange={() => { allow(value); ask(false) }} />)}
-    </fieldset>
-    {editable && <>
-      <label className="toggle"><input type="checkbox" checked={unasked} onChange={e => ask(e.target.checked)} />Edit without asking</label>
-      <small>Claude edits files without asking. Later command steps run the edited code with your account's access.
-        Vela still asks for dot files, AGENTS.md, CLAUDE.md, prompt files and context files.</small>
-    </>}
-    <fieldset className="choices">
-      <legend>Also load</legend>
-      {on.skills && !switches.skills && <p>This profile has skills on, which {AGENTS[agent] ?? agent} does not support. Saving turns them off.</p>}
-      {(Object.entries(switches) as [Switch, string][]).map(([name, text]) => <Choice key={name} label={SWITCHES[name]} text={text}
-        type="checkbox" checked={!!on[name]} onChange={e => turn({ ...on, [name]: e.target.checked })} />)}
-    </fieldset>
-    <Environment names={profile.environmentRefs} />
-    <small>The installation check sends no prompt.</small>
-    {notice}
-    <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
-      <button className="action" disabled={busy}>Save profile</button></div>
   </form>
 }
 
@@ -327,29 +363,31 @@ function AgentCard({ profile, edit, refresh, caps, check, checking }: {
 }) {
   const { busy: removing, run, notice } = useAction()
   const busy = removing || checking
+  const target = `${profile.agent === 'codex' ? 'Codex' : 'Claude Code'} · ${profile.executable || 'Search PATH'}`
   return <section>
-    <article>
-      <div><strong>{profile.name}</strong><small>{profile.agent === 'codex' ? 'Codex' : 'Claude Code'} · {profile.executable || 'Search PATH'}</small></div>
-      <div className="actions">
-        <button className="link" disabled={busy} onClick={check}>Check CLI</button>
-        <button disabled={busy} onClick={edit}>Edit</button>
-        <Remove name={profile.name} disabled={busy} remove={() => run(async () => {
-          await api.RemoveProfile(profile.id)
-          window.dispatchEvent(new Event(PROFILES_CHANGED))
-          refresh()
-        }, 'Remove project references before deleting this profile.')} />
+    <article className={line}>
+      <div className={grow}>
+        <strong className="block truncate font-[550]" title={profile.name}>{profile.name}</strong>
+        <small className="block truncate" title={target}>{target}</small>
       </div>
+      <Button type="button" variant="link" disabled={busy} onClick={check}>Check CLI</Button>
+      <Button type="button" variant="outline" disabled={busy} onClick={edit}>Edit</Button>
+      <Remove name={profile.name} disabled={busy} remove={() => run(async () => {
+        await api.RemoveProfile(profile.id)
+        window.dispatchEvent(new Event(PROFILES_CHANGED))
+        refresh()
+      }, 'Remove project references before deleting this profile.')} />
     </article>
     {notice}
-    {(caps?.profileIds?.length ?? 0) > 1 && <small>Check shared with other profiles using this CLI.</small>}
-    {caps ? <dl>
-      <dt>Installation</dt><dd>{caps.path}</dd>
+    {(caps?.profileIds?.length ?? 0) > 1 && <small className="mt-2 block px-1">Check shared with other profiles using this CLI.</small>}
+    {caps ? <dl className={facts}>
+      <dt>Installation</dt><dd className="font-mono">{caps.path}</dd>
       <dt>Version</dt><dd>{caps.version}</dd>
       <dt>Authentication</dt><dd>{caps.authentication}</dd>
       <dt>Interrupt</dt><dd>{caps.interrupt}</dd>
       <dt>Permission requests</dt><dd>{caps.permissions}</dd>
       <dt>Questions</dt><dd>{caps.questions}</dd>
-    </dl> : <small>Capabilities unknown until checked.</small>}
+    </dl> : <small className="mt-2 block px-1">Capabilities unknown until checked.</small>}
   </section>
 }
 
@@ -371,12 +409,13 @@ export function Profiles() {
     setChecks([])
     refresh()
   }
-  if (!data) return <p>{failed ? 'Profiles unavailable.' : 'Loading profiles…'}</p>
-  return <div className="management">
-    <div className="label-line"><h3>Agent profiles</h3>
-      {!draft && <button className="action" disabled={busy} onClick={() => edit(blankProfile)}>Add profile</button>}</div>
+  if (!data) return <p className="text-[13px] text-muted-foreground">{failed ? 'Profiles unavailable.' : 'Loading profiles…'}</p>
+  return <div className={column}>
+    <Section title="Agent profiles">
+      {!draft && <Button type="button" disabled={busy} onClick={() => edit(blankProfile)}>Add profile</Button>}
+    </Section>
     {!draft && notice}
-    {!draft && !data.length && <p>Save a Codex or Claude Code profile to check your installation.</p>}
+    {!draft && !data.length && <p className="m-0 border-b border-border px-1 py-3.5 text-muted-foreground">Save a Codex or Claude Code profile to check your installation.</p>}
     {draft ? <ProfileForm profile={draft} close={() => { edit(undefined); reloadProfiles() }} /> :
       data.map(p => <AgentCard key={p.id} profile={p} edit={() => edit(p)} refresh={reloadProfiles}
         checking={busy} check={() => check(p.id)} caps={checks.find(c => c.profileIds?.includes(p.id))} />)}
@@ -386,7 +425,7 @@ export function Profiles() {
 function SettingsForm({ settings, theme, saved }: { settings: Settings; theme: Theme; saved: () => void }) {
   const [workspace, set] = useState(settings.defaultWorkspace)
   const { busy, run, show, notice } = useAction()
-  return <form onSubmit={event => {
+  return <form className="mb-2" onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
@@ -397,17 +436,17 @@ function SettingsForm({ settings, theme, saved }: { settings: Settings; theme: T
       show('Settings saved.')
     }, 'Check the workspace and run limits.')
   }}>
-    <h3>Run defaults</h3>
-    <div className="fields">
+    <Section title="Run defaults" />
+    <div className={formFields}>
       <Folder label="Default workspace" value={workspace} update={set} />
-      <label>Concurrent runs<input name="concurrent" type="number" min={1} required defaultValue={settings.maxConcurrentRuns}/></label>
-      <label>Timeout in seconds<input name="timeout" type="number" min={0} required defaultValue={settings.timeoutSeconds}/></label>
-      <label>Retention in days<input name="days" type="number" min={0} required defaultValue={settings.retentionDays}/></label>
+      <Label>Concurrent runs<Input name="concurrent" type="number" min={1} required defaultValue={settings.maxConcurrentRuns}/></Label>
+      <Label>Timeout in seconds<Input name="timeout" type="number" min={0} required defaultValue={settings.timeoutSeconds}/></Label>
+      <Label>Retention in days<Input name="days" type="number" min={0} required defaultValue={settings.retentionDays}/></Label>
+      <small className="col-span-full">Zero disables the default timeout or keeps all versions. Retries require a repeatable step. Imported workflows require review.</small>
+      <Label className={'col-span-full ' + toggle}><input type="checkbox" className={box} name="notify" defaultChecked={settings.notifications}/>Notifications</Label>
+      {notice}
+      <div className={actions}><Button disabled={busy}>Save settings</Button></div>
     </div>
-    <small>Zero disables the default timeout or keeps all versions. Retries require a repeatable step. Imported workflows require review.</small>
-    <label className="toggle"><input type="checkbox" name="notify" defaultChecked={settings.notifications}/>Notifications</label>
-    {notice}
-    <div className="actions"><button className="action" disabled={busy}>Save settings</button></div>
   </form>
 }
 
@@ -419,26 +458,26 @@ function Storage() {
   const { busy, run, notice, show } = useAction()
   const [preview, set] = useState<CleanupPreview>()
   return <section>
-    <h3>Local storage</h3>
-    {data && <dl><dt>Database</dt><dd>{bytes(data.databaseBytes)}</dd>
+    <Section title="Local storage" />
+    {data && <dl className={facts}><dt>Database</dt><dd>{bytes(data.databaseBytes)}</dd>
       <dt>Registered artifacts</dt><dd>{bytes(data.artifactBytes)} · {data.artifactCount} files</dd></dl>}
-    {failed && <p>Usage unavailable.</p>}
-    <p>Cleanup removes expired workflow versions without run snapshots. Projects, artifacts and run history stay intact. SQLite reuses freed space.</p>
-    {preview ? <div className="preview">
+    {failed && <p className="m-0 py-2 text-muted-foreground">Usage unavailable.</p>}
+    <p className={note + ' my-2'}>Cleanup removes expired workflow versions without run snapshots. Projects, artifacts and run history stay intact. SQLite reuses freed space.</p>
+    {preview ? <div className="border-b border-border pb-3">
       <strong>{preview.versions} versions · {bytes(preview.bytes)}</strong>
-      <p>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'All versions are retained.'}</p>
-      <div className="actions">
-        <button disabled={busy} onClick={() => set(undefined)}>{preview.token ? 'Cancel' : 'Close'}</button>
-        {preview.token && <button disabled={busy} className="danger" onClick={() => run(async () => {
+      <p className={note + ' mb-2'}>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'All versions are retained.'}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => set(undefined)}>{preview.token ? 'Cancel' : 'Close'}</Button>
+        {preview.token && <Button type="button" variant="destructive" disabled={busy} onClick={() => run(async () => {
           set(undefined)
           await local.ConfirmCleanup(preview.token, true)
           refresh()
           show('Cleanup complete.')
-        }, 'Cleanup could not proceed. Preview again.')}>Confirm cleanup</button>}
+        }, 'Cleanup could not proceed. Preview again.')}>Confirm cleanup</Button>}
       </div>
-    </div> : <button className="link" disabled={busy} onClick={() => run(async () => {
+    </div> : <Button type="button" variant="link" disabled={busy} onClick={() => run(async () => {
       set(await local.PreviewCleanup())
-    }, 'Preview unavailable.')}>Preview cleanup</button>}
+    }, 'Preview unavailable.')}>Preview cleanup</Button>}
     {notice}
   </section>
 }
@@ -453,9 +492,9 @@ export function Preferences({ theme }: { theme: Theme }) {
     window.addEventListener('vela-theme-failed', onFailure)
     return () => window.removeEventListener('vela-theme-failed', onFailure)
   }, [])
-  return <div className="management">
-    {warning && <p role="alert">Theme changed for this session only.</p>}
-    {failed && <p>Settings unavailable.</p>}
+  return <div className={column}>
+    {warning && <p role="alert" className="m-0 py-2 text-warning">Theme changed for this session only.</p>}
+    {failed && <p className="m-0 py-2 text-muted-foreground">Settings unavailable.</p>}
     {data && <SettingsForm settings={data} theme={theme} saved={refresh} />}
     {data && <Storage key={data.retentionDays} />}
   </div>
