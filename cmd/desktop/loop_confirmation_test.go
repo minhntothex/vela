@@ -15,85 +15,16 @@ import (
 	"github.com/minhntothex/vela/internal/storage"
 )
 
-// A copy of the published loop example.
-const loopExample = `version: 1
-name: Implement and review
-inputs:
-  ticket: {type: string, required: true}
-steps:
-  - id: plan
-    type: agent
-    agent: codex
-    prompt: |
-      Inspect the project and make a testable plan for this request.
-      {{ inputs.ticket }}
-    outputs:
-      plan: {source: final_response, filename: plan.md, required: true}
-  - id: implement
-    type: agent
-    agent: codex
-    timeout: 30m
-    prompt: |
-      Implement this plan. Fix every open Critical and Required finding from the
-      previous review, if there is one. Leave smaller findings for later.
-      Plan: {{ steps.plan.outputs.plan.content }}
-      Previous review: {{ previous.review.outputs.report.content }}
-  - id: test
-    type: command
-    executable: go
-    args: [test, ./...]
-    timeout: 10m
-    accepted_exit_codes: [0, 1]
-    outputs:
-      results: {source: stdout, filename: tests.txt, required: true}
-  - id: changes
-    type: command
-    executable: sh
-    args:
-      - -c
-      - |
-        # A copy of the index shows new files without changing yours.
-        index=$(mktemp "${TMPDIR:-/tmp}/vela-index.XXXXXX") || exit 1
-        cp "$(git rev-parse --git-path index)" "$index" || { rm -f "$index"; exit 1; }
-        export GIT_INDEX_FILE="$index"
-        git add -N . && echo Changes: && git status --short && git diff HEAD
-        result=$?; rm -f "$index"; exit $result
-    timeout: 1m
-    outputs:
-      diff: {source: stdout, filename: changes.diff, required: true}
-  - id: review
-    type: agent
-    agent: claude
-    timeout: 15m
-    prompt_file: prompts/review.md
-    outputs:
-      report: {source: final_response, filename: review.md, required: true}
-      verdict: {source: final_line, filename: verdict.txt, required: true, values: [CHANGES, MINOR, PASS]}
-  - id: polish
-    type: agent
-    agent: codex
-    when: [{ref: steps.review.outputs.verdict.content, test: equals, value: MINOR}]
-    timeout: 15m
-    prompt: |
-      Fix each Consider and Optional finding, or decline it with a reason.
-      {{ steps.review.outputs.report.content }}
-    outputs:
-      answers: {source: final_response, filename: polish.md, required: true}
-  - id: final_test
-    type: command
-    executable: go
-    args: [test, ./...]
-    when: [{ref: steps.review.outputs.verdict.content, test: equals, value: MINOR}]
-    timeout: 15m
-loops:
-  - id: fix_rounds
-    first: implement
-    last: review
-    until: {output: verdict, not_equals: CHANGES}
-    max_rounds: 5
-`
-
 func TestLoopExampleConfirmation(t *testing.T) {
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("../../docs/examples", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	loopExample := string(read("loops.yaml"))
 	ctx := t.Context()
 	long := strings.Repeat("a-long-directory-name/", 8)
 	bin, root := filepath.Join(t.TempDir(), long), filepath.Join(t.TempDir(), long)
@@ -107,7 +38,7 @@ func TestLoopExampleConfirmation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "prompts", "review.md"), []byte("Review the changes.\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "prompts", "review.md"), read("prompts/review.md"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
