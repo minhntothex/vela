@@ -101,6 +101,11 @@
   color: var(--muted);
 }
 
+/* These rows have no step icon, so the connector would cross their text. */
+.em-round:not(:last-child)::after {
+  display: none;
+}
+
 .em-round .state {
   min-width: 0;
 }
