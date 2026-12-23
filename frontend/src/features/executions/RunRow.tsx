@@ -1,20 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Status, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
+import { stateMarks } from '../../components/ui/state-mark'
 import { decisionLabel, formatDuration, formatWhen, shortRunId, statusClass, statusLabel } from './runFormat'
 import './executions.css'
-
-// Keyed by statusClass. The sign goes with the word, so a state never depends on its color.
-const states: Record<string, { sign: string; tone: string }> = {
-  Running: { sign: '▸', tone: 'text-primary' },
-  Awaiting: { sign: '◷', tone: 'text-warning' },
-  Paused: { sign: '‖', tone: 'text-warning' },
-  Completed: { sign: '✓', tone: 'text-success' },
-  Failed: { sign: '✕', tone: 'text-destructive' },
-  Interrupted: { sign: '!', tone: 'text-destructive' },
-  Cancelled: { sign: '⊘', tone: 'text-muted-foreground' },
-  Pending: { sign: '○', tone: 'text-muted-foreground' },
-}
 
 export function RunList({
   items,
@@ -63,8 +52,8 @@ export function RunList({
           <span className="ml-auto flex flex-wrap items-center justify-end gap-3">
             {decision && <span className="text-xs font-[550] whitespace-nowrap text-warning">{decision}</span>}
             {duration && <small className="min-w-[52px] text-right text-xs whitespace-nowrap text-muted-foreground">{duration}</small>}
-            <span className={`state ${state} flex w-[132px] min-w-0 items-center gap-1.5 text-xs font-[550] before:hidden ${states[state].tone}`}>
-              <span aria-hidden="true">{states[state].sign}</span>{statusLabel(run.status)}
+            <span className={`state ${state} flex w-[132px] min-w-0 items-center gap-1.5 text-xs font-[550] before:hidden ${stateMarks[state].tone}`}>
+              <Icon name={stateMarks[state].icon} size={14} />{statusLabel(run.status)}
             </span>
             <Icon name="right" size={14} />
           </span>

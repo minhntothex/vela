@@ -85,19 +85,23 @@ export function statusLabel(status: string): string {
 export function statusClass(status: string): string {
   switch (status) {
     case Status.Completed:
-    case Status.Skipped:
       return 'Completed'
+    case Status.Skipped:
+      return 'Skipped'
     case Status.Running:
       return 'Running'
     case Status.Failed:
-    case Status.Cancelled:
-    case Status.Interrupted:
     case Status.CancelRequested:
       return 'Failed'
+    case Status.Cancelled:
+      return 'Cancelled'
+    case Status.Interrupted:
+      return 'Interrupted'
     case Status.AwaitingApproval:
-    case Status.Paused:
     case Status.PauseRequested:
       return 'Awaiting'
+    case Status.Paused:
+      return 'Paused'
     default:
       return 'Pending'
   }

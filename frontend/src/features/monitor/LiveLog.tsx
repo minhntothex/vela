@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Icon } from '../../components/Icon'
+import { Button } from '../../components/ui/button'
 import { formatBytes, formatTimestamp } from './liveState'
 
 const rowHeight = 24
@@ -139,12 +140,13 @@ export function LiveLog({
     }
   }
 
-  return <div className="em-log">
-    <div className="em-toolbar em-log-controls">
-      <label className="em-search">
+  return <div className="em-log flex min-h-[180px] flex-[1_0_180px] flex-col overflow-hidden rounded-md border border-border bg-muted">
+    <div className="em-toolbar">
+      <label className="flex h-7 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-background px-2 py-0 text-muted-foreground focus-within:outline-2 focus-within:outline-ring">
         <Icon name="search" size={14} />
         <input
           type="search"
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-foreground focus-visible:outline-none"
           aria-label="Search logs"
           placeholder="Search log lines"
           value={query}
@@ -152,6 +154,7 @@ export function LiveLog({
         />
       </label>
       <select
+        className="h-7 rounded-md border border-input bg-background px-2 py-0 text-xs"
         aria-label="Filter stream"
         value={stream}
         onChange={e => onStreamChange(e.target.value)}
@@ -166,21 +169,23 @@ export function LiveLog({
           ? `${(first + 1).toLocaleString('en-US')}–${last.toLocaleString('en-US')} of ${count.toLocaleString('en-US')}`
           : loading ? 'Loading…' : '0 of 0'}
       </small>
-      {hasOlder && <button type="button" disabled={loadingOlder} onClick={onLoadOlder}>
+      {hasOlder && <Button type="button" variant="outline" disabled={loadingOlder} onClick={onLoadOlder}>
         {loadingOlder ? 'Loading older…' : 'Load older'}
-      </button>}
-      <button type="button" disabled={!count} onClick={handleCopy}>
+      </Button>}
+      <Button type="button" variant="outline" disabled={!count} onClick={handleCopy}>
         {copied ? 'Copied' : 'Copy'}
-      </button>
-      <button type="button" disabled={exporting} onClick={() => handleExport('text')}>
+      </Button>
+      <Button type="button" variant="outline" disabled={exporting} onClick={() => handleExport('text')}>
         {exporting ? 'Exporting…' : 'Export'}
-      </button>
-      <button type="button" aria-pressed={follow} onClick={() => {
-        if (follow) {
-          setTop(offset)
-          setFollow(false)
-        } else move(bottom)
-      }}><Icon name="down" size={14} />Follow tail</button>
+      </Button>
+      <Button type="button" variant="outline" aria-pressed={follow}
+        className="gap-1 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:hover:enabled:bg-accent"
+        onClick={() => {
+          if (follow) {
+            setTop(offset)
+            setFollow(false)
+          } else move(bottom)
+        }}><Icon name="down" size={14} />Follow tail</Button>
     </div>
 
     {error && <div className="em-inline-error" role="alert">{error}</div>}
@@ -196,7 +201,7 @@ export function LiveLog({
           : `Saved ${savedExport.filename} (${(savedExport.lineCount ?? 0).toLocaleString('en-US')} lines · ${formatBytes(savedExport.bytes)}${savedExport.truncated ? ' · truncated to size limit' : ''})`}
       </span>
       {savedExport.saved && savedExport.path && <small>{savedExport.path}</small>}
-      <button type="button" onClick={() => setSavedExport(null)}>Dismiss</button>
+      <Button type="button" variant="outline" onClick={() => setSavedExport(null)}>Dismiss</Button>
     </div>}
 
     <div className="em-viewport" role="region" ref={viewport} tabIndex={0}

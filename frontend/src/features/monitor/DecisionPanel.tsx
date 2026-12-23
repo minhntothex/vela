@@ -7,6 +7,7 @@ import {
 } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { PermissionInteraction } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type ApprovalSummary, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Button } from '../../components/ui/button'
 import { artifactKey } from './liveState'
 import { safeBackendReason } from './ExecutionControls'
 import { stepNameById } from './loopSteps'
@@ -17,6 +18,11 @@ export interface DecisionPanelProps {
   onInspectEvidence: (stepId: string, key: string) => void
   onRequestRerunWithFeedback: (stepId: string, feedback: string) => void
 }
+
+// In the decision column the head stacks; above the body it stays on few lines.
+const headClass = 'flex flex-none flex-wrap items-baseline gap-x-2 gap-y-1 min-[1001px]:flex-col min-[1001px]:items-start'
+const kindClass = 'text-[11px] font-semibold'
+const actionsClass = 'mt-auto flex flex-none flex-wrap gap-2 pt-1'
 
 function defaultRerunTargetForGate(detail: RunDetail, gateStepId: string): string {
   const steps = detail.steps ?? []
@@ -30,11 +36,13 @@ function defaultRerunTargetForGate(detail: RunDetail, gateStepId: string): strin
 function PendingApproval({
   runId,
   approval,
+  fill,
   onRunChanged,
   onInspectEvidence,
 }: {
   runId: string
   approval: ApprovalSummary
+  fill: string
   onRunChanged: () => void
   onInspectEvidence: (stepId: string, key: string) => void
 }) {
@@ -63,54 +71,56 @@ function PendingApproval({
     }
   }
 
-  return <section className="em-decision-card" aria-label="Workflow approval">
-    <div className="em-decision-head">
-      <span className="em-kind-badge">Workflow decision</span>
-      <strong>{approval.action || `Approve ${approval.target}`}</strong>
+  return <section className={'em-decision-card flex flex-col gap-2.5 text-[13px]' + fill} aria-label="Workflow approval">
+    <div className={headClass}>
+      <span className={kindClass + ' text-warning'}>Workflow decision</span>
+      <strong className="text-[15px]">{approval.action || `Approve ${approval.target}`}</strong>
       <small>Step {approval.stepId} · Target {approval.target} · Evidence {approval.evidenceVersion.slice(0, 12)}</small>
     </div>
 
-    {(approval.evidence?.length ?? 0) > 0 && <div className="em-evidence-row">
-      <small>Evidence:</small>
-      {(approval.evidence as ArtifactSummary[]).map(art => (
-        <button
-          key={artifactKey(art)}
-          type="button"
-          className="link"
-          onClick={() => onInspectEvidence(approval.stepId, artifactKey(art))}
-        >
-          Inspect {art.filename}
-        </button>
-      ))}
-    </div>}
+    {/* What is read scrolls; the answers below stay in view. */}
+    <div className="flex min-h-16 flex-auto flex-col gap-2.5 overflow-auto">
+      {(approval.evidence?.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1.5">
+        <small>Evidence:</small>
+        {(approval.evidence as ArtifactSummary[]).map(art => (
+          <Button
+            key={artifactKey(art)}
+            variant="link"
+            onClick={() => onInspectEvidence(approval.stepId, artifactKey(art))}
+          >
+            Inspect {art.filename}
+          </Button>
+        ))}
+      </div>}
 
-    <label className="em-feedback-field">
-      <span>Feedback (optional, non-secret)</span>
-      <textarea
-        aria-label="Approval feedback"
-        rows={2}
-        placeholder="Add review notes or requested changes"
-        value={feedback}
-        onChange={e => setFeedback(e.target.value)}
-      />
-    </label>
+      <label className="em-feedback-field">
+        <span>Feedback (optional, non-secret)</span>
+        <textarea
+          aria-label="Approval feedback"
+          rows={2}
+          placeholder="Add review notes or requested changes"
+          value={feedback}
+          onChange={e => setFeedback(e.target.value)}
+        />
+      </label>
+    </div>
 
     {decisionError && <div className="em-inline-error" role="alert">{decisionError}</div>}
 
-    <div className="em-confirm-actions">
-      <button type="button" className="action" disabled={submitting} onClick={() => void submitApproval('approved')}>
+    <div className={actionsClass}>
+      <Button type="button" className="flex-1" disabled={submitting} onClick={() => void submitApproval('approved')}>
         {submitting ? 'Submitting…' : 'Approve and continue'}
-      </button>
-      <button type="button" className="em-danger-btn" disabled={submitting} onClick={() => void submitApproval('rejected')}>
+      </Button>
+      <Button type="button" variant="destructive" disabled={submitting} onClick={() => void submitApproval('rejected')}>
         Reject
-      </button>
+      </Button>
     </div>
   </section>
 }
 
 // The command or MCP call to allow, as received: nothing trimmed or joined. The
 // line count and overflow note come first, so blank lines cannot hide the rest.
-function Question({ text, label }: { text: string; label: string }) {
+function Question({ text, label, capped }: { text: string; label: string; capped: boolean }) {
   const box = useRef<HTMLPreElement>(null)
   const note = useId()
   const [cut, setCut] = useState(false)
@@ -128,7 +138,8 @@ function Question({ text, label }: { text: string; label: string }) {
     {(lines > 1 || cut) && <small id={note}>
       {lines > 1 && `${lines} lines. `}{cut && 'Not all of it is visible: scroll to read the rest before you answer.'}
     </small>}
-    <pre ref={box} className="em-question" role="region" tabIndex={0} aria-label={label}
+    <pre ref={box} role="region" tabIndex={0} aria-label={label}
+      className={'em-question m-0 min-h-16 overflow-auto rounded-md border border-border bg-muted p-2.5 text-xs' + (capped ? ' max-h-40 flex-none' : '')}
       aria-describedby={lines > 1 || cut ? note : undefined}>{text}</pre>
   </>
 }
@@ -229,18 +240,23 @@ export function DecisionPanel({
     return null
   }
 
-  return <div className="em-decisions">
-    {awaitingStep && <section className="em-decision-card" aria-label="Workflow approval">
-      <div className="em-decision-head">
-        <span className="em-kind-badge">Workflow decision</span>
-        <strong>Approval review expired at {awaitingStep.stepId}</strong>
+  // A request that waits alone takes the whole height, and only what is read in it
+  // shrinks. Several keep their own height and the panel scrolls, so none overlaps.
+  const alone = permissions.length + [pendingApproval, awaitingStep, latestRejected].filter(Boolean).length === 1
+  const fill = alone ? ' min-h-0 flex-auto' : ' flex-none'
+
+  return <div className="em-decisions flex min-h-0 flex-auto flex-col gap-3 overflow-auto overscroll-contain px-[18px] py-3 [scrollbar-width:thin]">
+    {awaitingStep && <section className="em-decision-card flex flex-auto flex-col gap-2.5 text-[13px]" aria-label="Workflow approval">
+      <div className={headClass}>
+        <span className={kindClass + ' text-warning'}>Workflow decision</span>
+        <strong className="text-[15px]">Approval review expired at {awaitingStep.stepId}</strong>
         <small>Re-verify evidence to open a fresh approval request</small>
       </div>
       {decisionError && <div className="em-inline-error" role="alert">{decisionError}</div>}
-      <div className="em-confirm-actions">
-        <button type="button" className="action" disabled={reopening} onClick={() => void handleReopenApproval()}>
+      <div className={actionsClass}>
+        <Button type="button" className="flex-1" disabled={reopening} onClick={() => void handleReopenApproval()}>
           {reopening ? 'Reopening…' : 'Reopen approval review'}
-        </button>
+        </Button>
       </div>
     </section>}
 
@@ -248,66 +264,57 @@ export function DecisionPanel({
       key={`${detail.runId}:${pendingApproval.id}`}
       runId={detail.runId}
       approval={pendingApproval}
+      fill={fill}
       onRunChanged={onRunChanged}
       onInspectEvidence={onInspectEvidence}
     />}
 
-    {latestRejected && <section className="em-decision-card em-decision-rejected" aria-label="Rejected approval">
-      <div className="em-decision-head">
-        <span className="em-kind-badge">Workflow decision</span>
-        <strong>Approval rejected at {latestRejected.stepId}</strong>
+    {latestRejected && <section className="em-decision-card em-decision-rejected flex flex-none flex-col items-start gap-2 text-[13px]" aria-label="Rejected approval">
+      <div className={headClass}>
+        <span className={kindClass + ' text-destructive'}>Workflow decision</span>
+        <strong className="text-[15px]">Approval rejected at {latestRejected.stepId}</strong>
         <small>Target {latestRejected.target} remained blocked</small>
       </div>
-      {latestRejected.feedback && <p className="em-rejected-feedback">Feedback: {latestRejected.feedback}</p>}
-      <div className="em-confirm-actions">
-        <button
-          type="button"
-          className="action"
-          onClick={() => {
-            const targetStep = defaultRerunTargetForGate(detail, latestRejected.stepId)
-            if (targetStep) onRequestRerunWithFeedback(targetStep, latestRejected.feedback ?? '')
-          }}
-        >
-          Rerun with feedback
-        </button>
-      </div>
+      {latestRejected.feedback && <p className="m-0">Feedback: {latestRejected.feedback}</p>}
+      <Button
+        type="button"
+        onClick={() => {
+          const targetStep = defaultRerunTargetForGate(detail, latestRejected.stepId)
+          if (targetStep) onRequestRerunWithFeedback(targetStep, latestRejected.feedback ?? '')
+        }}
+      >
+        Rerun with feedback
+      </Button>
     </section>}
 
-    {permissions.length > 0 && <section className="em-tool-card" aria-label="Agent tool requests">
-      <div className="em-decision-head">
-        <span className="em-kind-badge em-tool-badge">Agent tool request</span>
-        <strong>Runtime permission request ({permissions.length})</strong>
+    {permissions.length > 0 && <section className={'em-tool-card flex flex-col gap-2.5 text-[13px]' + fill} aria-label="Agent tool requests">
+      <div className={headClass}>
+        <span className={kindClass + ' text-primary'}>Agent tool request</span>
+        <strong className="text-[15px]">Runtime permission request ({permissions.length})</strong>
         <small>Separate from workflow approval gates</small>
       </div>
 
       {permError && <div className="em-inline-error" role="alert">{permError}</div>}
 
-      <ul className="em-tool-list">
-        {permissions.map(item => <li key={item.id} className={item.interactive ? 'em-question-item' : undefined}>
-          <div className="em-tool-meta">
+      <ul className={'flex flex-col gap-3' + fill}>
+        {permissions.map(item => <li key={item.id}
+          className={'flex flex-col gap-2' + fill + (permissions.length === 1 ? '' : ' border-t border-border pt-3')}>
+          <div className="flex flex-none flex-wrap items-center gap-x-2">
             <strong>{item.provider}</strong>
             <small>Step {stepNameById(detail.steps, item.stepId)} · Attempt {item.attemptId} · Request {item.requestId}</small>
           </div>
-          {item.interactive && <Question text={item.reason ?? ''}
+          {item.interactive && <Question text={item.reason ?? ''} capped={!alone}
             label={`${item.provider} request for step ${stepNameById(detail.steps, item.stepId)}`} />}
-          {item.interactive ? <div className="em-confirm-actions">
-            <button
-              type="button"
-              className="action"
-              disabled={permBusyId === item.id}
-              onClick={() => void handlePermissionReply(item, true)}
-            >
+          {item.interactive ? <div className={actionsClass}>
+            <Button type="button" className="flex-1" disabled={permBusyId === item.id}
+              onClick={() => void handlePermissionReply(item, true)}>
               Allow tool
-            </button>
-            <button
-              type="button"
-              className="em-danger-btn"
-              disabled={permBusyId === item.id}
-              onClick={() => void handlePermissionReply(item, false)}
-            >
+            </Button>
+            <Button type="button" variant="destructive" disabled={permBusyId === item.id}
+              onClick={() => void handlePermissionReply(item, false)}>
               Deny tool
-            </button>
-          </div> : <small className="em-tool-unsupported">
+            </Button>
+          </div> : <small>
             {item.reason || 'Interactive tool permission responses are not supported by this adapter session.'}
           </small>}
         </li>)}

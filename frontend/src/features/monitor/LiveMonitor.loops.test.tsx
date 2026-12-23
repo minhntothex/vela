@@ -156,7 +156,7 @@ test('a run at its limit shows the last verdict and report and offers only conti
   screen.getByText('Loop fix_rounds used all 2 rounds')
   await screen.findByText('CHANGES')
   screen.getByText(/Do not edit workspace files by hand now: that prevents continuing\./)
-  expect((await screen.findByRole('region', { name: 'Artifact preview' })).textContent).toContain('Two findings remain.')
+  await within(await screen.findByRole('region', { name: 'Artifact preview' })).findByText('Two findings remain.')
   expect(within(list).getByRole('button', { name: /review · round 2/ }).getAttribute('aria-current')).toBe('step')
   within(list).getByText('Rounds used up · Waiting for your decision')
   screen.getByText('Current step: fix_rounds result')

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { GetResolvedStepInputs } from '../../bindings/github.com/minhntothex/vela/internal/app/executions'
 import type { ResolvedStepInputs } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { RunDetail, StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Button } from '../../components/ui/button'
 
 export interface ResolvedInputsPanelProps {
   detail: RunDetail
@@ -51,7 +52,7 @@ export function ResolvedInputsPanel({ detail, step, refreshKey }: ResolvedInputs
     }
   }
 
-  return <div className="em-inputs scroll" role="region" aria-label="Resolved inputs">
+  return <div className="em-inputs scroll flex min-h-[160px] flex-[1_0_160px] flex-col gap-3 *:flex-none" role="region" aria-label="Resolved inputs">
     <div className="em-inputs-section">
       <div className="em-toolbar">
         <strong>Frozen run inputs</strong>
@@ -91,9 +92,9 @@ export function ResolvedInputsPanel({ detail, step, refreshKey }: ResolvedInputs
       {resolved.prompt && <div className="em-inputs-section">
         <div className="em-toolbar">
           <strong>Resolved prompt</strong>
-          <button type="button" onClick={() => copyPrompt(resolved.prompt!)}>
+          <Button type="button" variant="outline" onClick={() => copyPrompt(resolved.prompt!)}>
             {copied ? 'Copied' : 'Copy prompt'}
-          </button>
+          </Button>
         </div>
         <pre className="em-inputs-code">{resolved.prompt}</pre>
       </div>}

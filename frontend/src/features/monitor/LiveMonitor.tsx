@@ -1,5 +1,5 @@
 import { Events } from '@wailsio/runtime'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   GetRunSnapshot,
   ReadAttemptLogs,
@@ -10,10 +10,11 @@ import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Divider } from '../../components/Divider'
-import { Icon, type IconName } from '../../components/Icon'
+import { Icon } from '../../components/Icon'
 import { moveSelection } from '../../components/navigation'
 import { PageHeader } from '../../components/PageHeader'
 import { Button } from '../../components/ui/button'
+import { stateMarks } from '../../components/ui/state-mark'
 import { ArtifactPreviewPanel } from './ArtifactPreviewPanel'
 import { DecisionPanel } from './DecisionPanel'
 import { ExecutionControls } from './ExecutionControls'
@@ -46,13 +47,18 @@ import './monitor.css'
 
 const batchEventName = 'vela:execution:batch'
 
-function stepIcon(step: StepDetail): IconName {
-  if (step.kind === 'approval') return 'Approval'
-  if (step.kind === 'command') return 'Command'
-  return step.agent === 'codex' ? 'Codex' : 'Claude'
+const detailClass = 'em-detail @container flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-[22px] py-[18px] [scrollbar-width:thin] max-[700px]:p-3.5'
+// A loop line has no sign column, so the connector of the old list would cross its text.
+const roundClass = 'em-round mt-0 flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 pt-2.5 pb-1 text-xs text-muted-foreground after:hidden'
+
+function State({ value, children }: { value: string; children: ReactNode }) {
+  const mark = stateMarks[value]
+  return <span className={'state ' + value + ' gap-1.5 text-xs font-[550] ' + mark.tone}>
+    <Icon name={mark.icon} size={14} />{children}
+  </span>
 }
 
-function stepMetaText(step: StepDetail, nowMs: number): string {
+function stepMetaText(step: StepDetail, nowMs: number): ReactNode {
   const attempts = step.attempts ?? []
   if (!attempts.length) {
     if (step.reusedFrom) return `Reused from ${step.reusedFrom.runId}`
@@ -61,7 +67,9 @@ function stepMetaText(step: StepDetail, nowMs: number): string {
   }
   const latest = attempts[attempts.length - 1]
   const elapsed = formatElapsed(latest.startedAt, latest.finishedAt, nowMs)
-  return `${attempts.length} ${attempts.length === 1 ? 'attempt' : 'attempts'} · ${elapsed}`
+  // One attempt is the usual case: not drawn, so the row stays on two lines, but still read out.
+  if (attempts.length === 1) return <><span className="sr-only">1 attempt · </span>{elapsed}</>
+  return `${attempts.length} attempts · ${elapsed}`
 }
 
 export function LiveMonitor({
@@ -78,7 +86,7 @@ export function LiveMonitor({
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [width, setWidth] = useState(32)
+  const [width, setWidth] = useState(19)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [rerunTrigger, setRerunTrigger] = useState<{ stepId: string; feedback: string; version: number } | null>(null)
   const [selectionState, setSelectionState] = useState(() => ({
@@ -595,31 +603,34 @@ export function LiveMonitor({
     setRerunTrigger(prev => ({ stepId, feedback, version: (prev?.version ?? 0) + 1 }))
   }, [updateSelection])
 
+  // The page header keeps the way back; the bar under it names the run.
+  const header = (title: string, details: ReactNode, actions?: ReactNode) => (
+    <div className="em-header flex-none border-b border-border">
+      <PageHeader>
+        <Button variant="link" onClick={onBack}>← Executions</Button>
+        {project}
+      </PageHeader>
+      <div className="em-bar flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 max-[700px]:px-3.5">
+        <div className="min-w-60 flex-1">
+          <h2 className="text-xl">{title}</h2>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">{details}</div>
+        </div>
+        {actions}
+      </div>
+    </div>
+  )
+
   if (loading && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
-      <div className="em-header">
-        <PageHeader>
-          <Button variant="link" onClick={onBack}>← Executions</Button>
-          <h2>Loading execution…</h2>
-          {project}
-        </PageHeader>
-        <div><span className="run-id">{runId}</span></div>
-      </div>
-      <div className="em-detail"><p className="em-log-empty">Loading execution snapshot…</p></div>
+      {header('Loading execution…', <span className="run-id">{runId}</span>)}
+      <div className={detailClass}><p className="em-log-empty">Loading execution snapshot…</p></div>
     </section>
   }
 
   if (loadError && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
-      <div className="em-header">
-        <PageHeader>
-          <Button variant="link" onClick={onBack}>← Executions</Button>
-          <h2>Execution unavailable</h2>
-          {project}
-        </PageHeader>
-        <div><span className="run-id">{runId}</span></div>
-      </div>
-      <div className="em-detail">
+      {header('Execution unavailable', <span className="run-id">{runId}</span>)}
+      <div className={detailClass}>
         <div className="em-error" role="alert">{loadError}</div>
       </div>
     </section>
@@ -632,90 +643,98 @@ export function LiveMonitor({
   const currentArtifacts = stepArtifacts(detail, activeStep, activeAttempt)
   const skip = activeStep ? skipReason(activeStep) : null
   const finishedAt = detail.status === Status.Running ? undefined : detail.updatedAt
+  const tabs: [InspectorTab, string][] = [
+    ['logs', 'Logs'],
+    ['inputs', 'Resolved inputs'],
+    ['artifacts', `Artifacts (${currentArtifacts.length})`],
+  ]
 
   return <section className="em" aria-label={`Run ${detail.runId}`}>
-    <div className="em-header">
-      <PageHeader>
-        <Button variant="link" onClick={onBack}>← Executions</Button>
-        <h2>{detail.workflowName}</h2>
-        <span className={'state ' + statusClass(detail.status)}>{statusLabel(detail.status)}</span>
-        {project}
-      </PageHeader>
-      <div className="em-progress">
+    {header(
+      detail.workflowName,
+      <>
         <span className="run-id">{detail.runId}</span>
         {detail.projectName && <small>{detail.projectName}</small>}
         {detail.parentRunId && (
-          <button type="button" className="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
+          <Button variant="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
             Parent run #{detail.parentRunId.slice(0, 8)}
-          </button>
+          </Button>
         )}
+        <small className="em-elapsed inline-flex items-center gap-1">
+          <Icon name="clock" size={13} />
+          {formatElapsed(detail.startedAt, finishedAt, nowMs)}
+        </small>
         <span>{progress.completed} of {progress.total} steps completed</span>
-        <progress value={progress.completed} max={Math.max(1, progress.total)} aria-label="Step progress" />
+        <progress
+          className="h-1.5 w-24 appearance-none overflow-hidden rounded-full border-0 bg-border [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary"
+          value={progress.completed} max={Math.max(1, progress.total)} aria-label="Step progress" />
         <small>
           {detail.status === Status.Completed
             ? 'All steps completed'
             : `Current step: ${progress.current ? stepName(progress.current) : '—'}`}
         </small>
-        <small className="em-elapsed">
-          <Icon name="clock" size={13} />
-          {formatElapsed(detail.startedAt, finishedAt, nowMs)}
-        </small>
-      </div>
-      <ExecutionControls
-        detail={detail}
-        selectedStep={activeStep}
-        rerunTrigger={rerunTrigger}
-        onRunChanged={handleRunChanged}
-        onOpenRun={handleOpenRun}
-      />
-    </div>
-
-    <DecisionPanel
-      detail={detail}
-      onRunChanged={handleRunChanged}
-      onInspectEvidence={handleInspectEvidence}
-      onRequestRerunWithFeedback={handleRequestRerunWithFeedback}
-    />
-
-    {waitingRecord && verdictStep && (
-      <LimitPanel
-        loop={waitingRecord.loop!}
-        rounds={verdictStep.round!}
-        verdict={verdictArtifacts.find(item => item.source === 'final_line')}
-        onShowReport={showLastReport}
-      />
+      </>,
+      <>
+        <State value={statusClass(detail.status)}>{statusLabel(detail.status)}</State>
+        <ExecutionControls
+          detail={detail}
+          selectedStep={activeStep}
+          rerunTrigger={rerunTrigger}
+          onRunChanged={handleRunChanged}
+          onOpenRun={handleOpenRun}
+        />
+      </>,
     )}
 
     {progress.failedIndex >= 0 && progress.failedIndex !== activeStepIndex && (
-      <div className="em-banner" role="status">
+      <div className="em-banner flex flex-none flex-wrap items-center justify-between gap-2.5 border-b border-border bg-destructive/10 px-5 py-2 text-[13px] text-destructive before:hidden" role="status">
         <span>Run failed at step {numbered.indexOf(allSteps[progress.failedIndex]) + 1}: {stepName(allSteps[progress.failedIndex])}</span>
-        <button type="button" className="link" onClick={() => selectStep(allSteps[progress.failedIndex])}>
+        <Button variant="link" onClick={() => selectStep(allSteps[progress.failedIndex])}>
           Inspect failure
-        </button>
+        </Button>
       </div>
     )}
 
-    <div className="em-body">
-      <div className="step-list em-steps" id="em-live-steps" style={{ flexBasis: width + '%' }}>
-        <div className="list-heading">
-          <h3>Steps</h3>
+    <div className="em-body" style={{ '--em-steps': width + '%' } as CSSProperties}>
+      <div className="em-side flex min-h-0 flex-col overflow-auto empty:hidden">
+        <DecisionPanel
+          detail={detail}
+          onRunChanged={handleRunChanged}
+          onInspectEvidence={handleInspectEvidence}
+          onRequestRerunWithFeedback={handleRequestRerunWithFeedback}
+        />
+        {waitingRecord && verdictStep && (
+          <LimitPanel
+            loop={waitingRecord.loop!}
+            rounds={verdictStep.round!}
+            verdict={verdictArtifacts.find(item => item.source === 'final_line')}
+            onShowReport={showLastReport}
+          />
+        )}
+      </div>
+
+      <div className="step-list em-steps min-w-0 overflow-hidden bg-transparent" id="em-live-steps">
+        <div className="list-heading min-h-[42px] px-3 py-0">
+          <h3 className="text-[13px]">Steps</h3>
           <small>{progress.completed}/{progress.total}</small>
         </div>
-        <ol ref={listRef} className="scroll" aria-label="Execution steps">
+        <ol ref={listRef} className="scroll flex-1 px-2 pt-0 pb-4" aria-label="Execution steps">
           {rows.map(row => {
-            if (row.kind === 'heading') return <li key={row.key} className="em-round">{row.text}</li>
-            if (row.kind === 'unneeded') return <li key={row.key} className="em-round">{row.text}</li>
+            if (row.kind === 'heading') return <li key={row.key} className={roundClass}>{row.text}</li>
+            if (row.kind === 'unneeded') return <li key={row.key} className={roundClass}>{row.text}</li>
             if (row.kind === 'result') {
               const result = loopResult(detail, row.step)
-              return <li key={row.step.stepId} className="em-round">
+              return <li key={row.step.stepId} className={roundClass}>
                 <strong>Loop {row.step.loop} result</strong>
-                <span className={'state ' + result.state}>{result.text}</span>
+                <State value={result.state}>{result.text}</State>
               </li>
             }
             const item = row.step
             const i = steps.indexOf(item)
-            return <li key={item.stepId}>
-              <button type="button"
+            const state = statusClass(item.status)
+            const mark = stateMarks[state]
+            return <li key={item.stepId} className="mt-px after:hidden">
+              <button type="button" className="group min-h-[49px] items-center gap-[9px] rounded border-0 px-2 py-1.5"
                 aria-current={item.stepId === activeStep?.stepId ? 'step' : undefined}
                 tabIndex={item.stepId === activeStep?.stepId ? 0 : -1}
                 onClick={() => selectStep(item)}
@@ -726,20 +745,21 @@ export function LiveMonitor({
                   listRef.current?.querySelectorAll('button')[next]?.focus()
                 }}>
                 <span className="number">{numbered.indexOf(item) + 1}</span>
-                <span className={'step-icon ' + stepIcon(item)}><Icon name={stepIcon(item)} size={18} /></span>
-                <span className="em-step-copy">
-                  <strong>{stepName(item)}</strong>
-                  <small>{item.agent || item.kind}{item.disabled ? ' · Disabled' : ''}</small>
-                  <span className="em-step-meta">
-                    <span className={'state ' + statusClass(item.status)}>{statusLabel(item.status)}</span>
-                    <small>{stepMetaText(item, nowMs)}</small>
+                <span className={'flex w-[17px] flex-none justify-center ' + mark.tone}><Icon name={mark.icon} size={14} /></span>
+                <span className="em-step-copy min-w-0 flex-1">
+                  <strong className="block text-[13px] font-medium group-aria-[current]:font-semibold group-aria-[current]:text-accent-foreground">{stepName(item)}</strong>
+                  {/* Not drawn: the inspector shows it. It stays part of the row's name. */}
+                  <small className="sr-only">{item.agent || item.kind}</small>
+                  <span className="em-step-meta flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground group-aria-[current]:text-accent-foreground">
+                    <span className={'state ' + state + ' font-normal ' + mark.tone}>{statusLabel(item.status)}</span>
+                    <small className="m-0 text-inherit">{stepMetaText(item, nowMs)}{item.disabled ? ' · Disabled' : ''}</small>
                   </span>
                 </span>
               </button>
             </li>
           })}
         </ol>
-        <select aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
+        <select className="w-full" aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
           const found = steps.find(item => item.stepId === e.target.value)
           if (found) selectStep(found)
         }}>
@@ -757,19 +777,18 @@ export function LiveMonitor({
         </select>
       </div>
 
-      <Divider panel="em-live-steps" label="Resize execution steps" vertical value={width} min={24} max={46} onChange={setWidth} />
+      <Divider panel="em-live-steps" label="Resize execution steps" vertical value={width} min={16} max={46} onChange={setWidth} />
 
-      {activeStep && <div className="em-detail">
-        <div className="em-detail-head">
-          <div className="step-heading">
-            <span className={'step-icon ' + stepIcon(activeStep)}><Icon name={stepIcon(activeStep)} size={22} /></span>
-            <div>
+      {activeStep && <div className={detailClass}>
+        <div className="flex flex-none flex-col gap-2">
+          <div className="step-heading mb-0 gap-3">
+            <div className="mr-auto min-w-0">
               <small>Step {activeNumber} of {numbered.length} · {activeStep.agent || activeStep.kind}</small>
-              <h3>{stepName(activeStep)}</h3>
+              <h3 className="text-xl tracking-[-.3px]">{stepName(activeStep)}</h3>
             </div>
-            <span className={'state ' + statusClass(activeState)}>{statusLabel(activeState)}</span>
+            <State value={statusClass(activeState)}>{statusLabel(activeState)}</State>
           </div>
-          <dl className="em-meta" aria-label="Step details">
+          <dl className="em-meta flex flex-wrap gap-x-5 gap-y-1 p-0 text-xs [&>div]:flex [&>div]:gap-1.5" aria-label="Step details">
             <div>
               <dt>Attempt</dt>
               <dd>{activeAttempt ? `${activeAttemptIndex + 1} of ${(activeStep.attempts ?? []).length}` : 'None'}</dd>
@@ -785,11 +804,12 @@ export function LiveMonitor({
           </dl>
         </div>
 
-        {(activeStep.attempts?.length ?? 0) > 0 && <div className="em-attempts" role="group" aria-label="Attempts">
+        {(activeStep.attempts?.length ?? 0) > 0 && <div className="em-attempts flex flex-none flex-wrap gap-2" role="group" aria-label="Attempts">
           {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button"
+            className="gap-2 border border-border px-2.5 py-1 text-xs text-foreground aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
             aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
             <strong>Attempt {item.number || i + 1}</strong>
-            <span className={'state ' + statusClass(item.status)}>{statusLabel(item.status)}</span>
+            <State value={statusClass(item.status)}>{statusLabel(item.status)}</State>
             <small>{formatElapsed(item.startedAt, item.finishedAt, nowMs)}</small>
           </button>)}
         </div>}
@@ -808,19 +828,12 @@ export function LiveMonitor({
           <span>{skip.explanation}</span>
         </div>}
 
-        <div className="em-tabs" role="tablist" aria-label="Inspector views">
-          <button type="button" role="tab" aria-selected={activeTab === 'logs'}
-            onClick={() => updateSelection({ tab: 'logs' })}>
-            Logs
-          </button>
-          <button type="button" role="tab" aria-selected={activeTab === 'inputs'}
-            onClick={() => updateSelection({ tab: 'inputs' })}>
-            Resolved inputs
-          </button>
-          <button type="button" role="tab" aria-selected={activeTab === 'artifacts'}
-            onClick={() => updateSelection({ tab: 'artifacts' })}>
-            Artifacts ({currentArtifacts.length})
-          </button>
+        <div className="em-tabs flex flex-none gap-5 border-b border-border" role="tablist" aria-label="Inspector views">
+          {tabs.map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
+            className="rounded-none border-0 border-b-2 border-transparent px-0 py-2 text-xs hover:enabled:bg-transparent aria-selected:border-primary aria-selected:font-semibold aria-selected:text-primary"
+            onClick={() => updateSelection({ tab })}>
+            {label}
+          </button>)}
         </div>
 
         {activeTab === 'logs' && (activeAttempt
