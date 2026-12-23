@@ -33,7 +33,6 @@ body, h1, h2, h3, ol, ul, pre, dl, dd { margin: 0 }
 [hidden] { display: none !important }
 main {
   --v1-paper: var(--background);
-  --v1-rail: var(--sidebar);
   --v1-surface: var(--muted);
   --v1-code: var(--muted);
   --v1-ink: var(--foreground);
@@ -47,9 +46,6 @@ main {
   --v1-mono: ui-monospace, "SF Mono", Menlo, monospace;
   height: 100%;
   overflow: hidden;
-  display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
   background: var(--v1-paper);
   color: var(--v1-ink);
 }
@@ -76,68 +72,17 @@ strong, h2, h3 { font-weight: 600 }
 h2 { font-size: 18px; letter-spacing: -.35px }
 h3 { font-size: 15px }
 .scroll { overflow: auto; min-height: 0; scrollbar-width: thin; overscroll-behavior: contain }
-.icon { width: 32px; height: 32px }
-aside {
-  background: var(--v1-rail);
-  border-right: 1px solid var(--v1-border);
-  display: flex;
-  flex-direction: column;
-  padding: 0 12px 14px;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.brand, header, footer, .label-line, .row, .rows li, .agent-name, .step-heading, .list-heading, .output-meta, .filters, .filters label {
+.label-line, .row, .rows li, .agent-name, .step-heading, .list-heading, .output-meta, .filters, .filters label {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.brand, header { height: 64px; flex: none }
-.brand { padding: 0 3px 0 10px }
-.brand button { margin-left: auto }
-h1 { font-size: 23px; letter-spacing: -.8px }
-.project {
-  text-align: left;
-  justify-content: flex-start;
-  color: var(--v1-ink);
-  background: var(--v1-paper);
-  border: 1px solid var(--v1-border);
-  padding: 10px 11px;
-  margin: 4px 0 21px;
-}
-.project small { display: flex; align-items: center; gap: 4px; font-size: 11px; margin-top: 2px }
-nav { display: flex; flex-direction: column; gap: 3px; flex: 1 }
-nav button {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 10px 12px;
-  gap: 11px;
-  font-size: 13.5px;
-}
-nav button[aria-current], nav button[aria-current]:hover:enabled { background: var(--v1-selection); color: var(--v1-accent); font-weight: 600 }
-nav button:last-child { margin-top: auto }
-.appearance { display: inline-flex; gap: 2px; padding: 3px; background: var(--v1-hover); border-radius: 8px }
-.appearance button { flex: 1; min-width: 32px; height: 28px }
-.appearance button[aria-pressed=true] { background: var(--v1-paper); color: var(--v1-ink); box-shadow: 0 1px 3px #13162a20 }
-aside .appearance { margin: 10px 4px 0 }
-footer {
-  grid-column: 1 / -1;
-  justify-content: space-between;
-  padding: 6px 16px;
-  background: var(--v1-rail);
-  color: var(--v1-muted);
-  font-size: 11.5px;
-  border-top: 1px solid var(--v1-border);
-  flex-wrap: wrap;
-  gap: 4px 12px;
 }
 [role=status], .state, .success, .pending { display: inline-flex; align-items: center; gap: 6px }
 [role=status]::before, .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
 .connected::before { background: var(--v1-positive) }
 .workspace, .inspector, .step-list, .output { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .workspace { overflow: hidden }
-header { padding: 0 24px; border-bottom: 1px solid var(--v1-border); color: var(--v1-muted) }
-header h2 { margin-right: auto; color: var(--v1-ink) }
-.crumb, .link { padding: 6px 4px; font-size: 13px }
+.link { padding: 6px 4px; font-size: 13px }
 .action, .action:hover:enabled { background: var(--primary); color: var(--primary-foreground); padding: 8px 13px; font-size: 13px; font-weight: 600 }
 .action:disabled { background: var(--v1-selection); color: var(--v1-accent) }
 /* The ring is inset, so the accent color would vanish into this button. */
@@ -261,25 +206,7 @@ dt, .output-meta { color: var(--v1-muted) }
 .filters input:focus-visible { outline: none }
 .agent dl { margin-left: 47px }
 
-main.compact { grid-template-columns: 62px minmax(0, 1fr) }
-.compact aside { padding: 0 7px 10px }
-.compact .brand { flex-direction: column; gap: 0; height: 64px }
-.compact .brand button { margin-left: 0 }
-.compact :is(.brand, nav button, .project) { justify-content: center; padding-inline: 0 }
-.compact :is(.brand h1, nav span, .project span) { display: none }
-.compact aside .appearance { flex-direction: column }
-.compact aside .appearance button { flex: auto }
-@media (max-width: 1000px) {
-  main { grid-template-columns: 62px minmax(0, 1fr) }
-  aside { padding: 0 7px 10px }
-  .brand, nav button, .project { justify-content: center; padding-inline: 0 }
-  .brand h1 { display: none }
-  .brand button, nav span, .project span { display: none }
-  aside .appearance { flex-direction: column }
-  aside .appearance button { flex: auto }
-}
 @media (max-width: 800px) {
-  header { height: 54px; padding: 0 14px; gap: 6px }
   .configuration { padding: 18px }
   .step-heading { margin-bottom: 18px }
   ol { padding-inline: 6px }
@@ -291,29 +218,21 @@ main.compact { grid-template-columns: 62px minmax(0, 1fr) }
   .editor { flex-direction: column }
   .step-list { flex-basis: auto !important; padding: 9px 14px; border-bottom: 1px solid var(--v1-border) }
   .step-list select { display: block }
-  .list-heading, ol, .divider[aria-orientation=vertical], header .action:disabled { display: none }
+  .list-heading, ol, .divider[aria-orientation=vertical] { display: none }
   .rows li { gap: 10px }
   .state { min-width: 0 }
 }
 @media (max-width: 520px) {
-  main, main.compact { grid-template-columns: 48px minmax(0, 1fr) }
-  aside, .compact aside { padding-inline: 3px }
-  header h2 { font-size: 15px }
   .output-toggle small { display: none }
   .output-toggle strong { margin-right: auto }
-  footer { font-size: 10px; padding-inline: 6px }
   .fields { grid-template-columns: 1fr }
-  .project { margin: 0 0 10px }
   .page { padding: 18px 12px }
 }
 @media (max-height: 600px) {
-  .brand, header { height: 48px }
   .list-heading { padding-block: 10px }
   ol button { min-height: 56px; padding-block: 6px }
   ol li + li { margin-top: 4px }
   ol li:not(:last-child)::after { height: calc(100% - 32px) }
-  nav button { padding-block: 7px }
-  .project { margin-bottom: 8px }
   .output-toggle { min-height: 38px }
 }
 }

@@ -70,9 +70,6 @@
   .wf .wf-add { padding: 0; border: none }
   .wf .wf-add select { margin: 0 }
   .wf .wf-add small { display: none }
-  .wf header .action:disabled { display: inline-flex }
-  .wf header { gap: 5px; padding-inline: 8px; flex-wrap: wrap; height: auto; min-height: 48px }
-  .wf header h2 { flex: 1; min-width: 60px }
   .wf header small { order: 1; width: 100%; padding-bottom: 4px }
 }
 }

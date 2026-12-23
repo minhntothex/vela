@@ -1,5 +1,5 @@
 import { Events } from '@wailsio/runtime'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   GetRunSnapshot,
   ReadAttemptLogs,
@@ -12,6 +12,8 @@ import { Status, type RunDetail, type StepDetail } from '../../bindings/github.c
 import { Divider } from '../../components/Divider'
 import { Icon, type IconName } from '../../components/Icon'
 import { moveSelection } from '../../components/navigation'
+import { PageHeader } from '../../components/PageHeader'
+import { Button } from '../../components/ui/button'
 import { ArtifactPreviewPanel } from './ArtifactPreviewPanel'
 import { DecisionPanel } from './DecisionPanel'
 import { ExecutionControls } from './ExecutionControls'
@@ -66,10 +68,12 @@ export function LiveMonitor({
   runId,
   onBack,
   onOpenRun,
+  project,
 }: {
   runId: string
   onBack: () => void
   onOpenRun?: (runId: string) => void
+  project?: ReactNode
 }) {
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -594,13 +598,12 @@ export function LiveMonitor({
   if (loading && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
       <div className="em-header">
-        <div className="em-header-top">
-          <div className="em-header-title">
-            <button type="button" className="link" onClick={onBack}>← Executions</button>
-            <span className="run-id">{runId}</span>
-            <h2>Loading execution…</h2>
-          </div>
-        </div>
+        <PageHeader>
+          <Button variant="link" onClick={onBack}>← Executions</Button>
+          <h2>Loading execution…</h2>
+          {project}
+        </PageHeader>
+        <div><span className="run-id">{runId}</span></div>
       </div>
       <div className="em-detail"><p className="em-log-empty">Loading execution snapshot…</p></div>
     </section>
@@ -609,13 +612,12 @@ export function LiveMonitor({
   if (loadError && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
       <div className="em-header">
-        <div className="em-header-top">
-          <div className="em-header-title">
-            <button type="button" className="link" onClick={onBack}>← Executions</button>
-            <span className="run-id">{runId}</span>
-            <h2>Execution unavailable</h2>
-          </div>
-        </div>
+        <PageHeader>
+          <Button variant="link" onClick={onBack}>← Executions</Button>
+          <h2>Execution unavailable</h2>
+          {project}
+        </PageHeader>
+        <div><span className="run-id">{runId}</span></div>
       </div>
       <div className="em-detail">
         <div className="em-error" role="alert">{loadError}</div>
@@ -633,21 +635,20 @@ export function LiveMonitor({
 
   return <section className="em" aria-label={`Run ${detail.runId}`}>
     <div className="em-header">
-      <div className="em-header-top">
-        <div className="em-header-title">
-          <button type="button" className="link" onClick={onBack}>← Executions</button>
-          <span className="run-id">{detail.runId}</span>
-          <h2>{detail.workflowName}</h2>
-          {detail.projectName && <small>{detail.projectName}</small>}
-          {detail.parentRunId && (
-            <button type="button" className="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
-              Parent run #{detail.parentRunId.slice(0, 8)}
-            </button>
-          )}
-        </div>
+      <PageHeader>
+        <Button variant="link" onClick={onBack}>← Executions</Button>
+        <h2>{detail.workflowName}</h2>
         <span className={'state ' + statusClass(detail.status)}>{statusLabel(detail.status)}</span>
-      </div>
+        {project}
+      </PageHeader>
       <div className="em-progress">
+        <span className="run-id">{detail.runId}</span>
+        {detail.projectName && <small>{detail.projectName}</small>}
+        {detail.parentRunId && (
+          <button type="button" className="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
+            Parent run #{detail.parentRunId.slice(0, 8)}
+          </button>
+        )}
         <span>{progress.completed} of {progress.total} steps completed</span>
         <progress value={progress.completed} max={Math.max(1, progress.total)} aria-label="Step progress" />
         <small>

@@ -12,11 +12,19 @@
 
 .em-header {
   flex: none;
-  padding: 12px 24px 10px;
   border-bottom: 1px solid var(--v1-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* The page header is the first child; the rows under it keep their own margins. */
+.em-header > div {
+  padding-inline: 20px;
+}
+
+.em-header > div:last-child {
+  padding-bottom: 10px;
 }
 
 .em-header-top,
@@ -802,10 +810,13 @@
 }
 
 @media (max-width: 700px) {
-  .em-header,
   .em-detail,
   .em-decisions {
     padding: 14px;
+  }
+
+  .em-header > div {
+    padding-inline: 14px;
   }
 
   .em-body {

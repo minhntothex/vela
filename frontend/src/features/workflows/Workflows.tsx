@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
+import { PageHeader } from '../../components/PageHeader'
+import { Button } from '../../components/ui/button'
 import { RunDialog } from './RunDialog'
 import { safeBackendReason } from './safeBackendReason'
 import { Editor } from '../Editor'
@@ -11,7 +13,7 @@ import type { WorkflowWarning } from '../../bindings/github.com/minhntothex/vela
 type Panel = 'import' | 'export' | 'duplicate' | 'delete' | 'discard' | 'discardYaml'
 const unavailable = 'Could not load local workflows. Check the desktop connection and refresh.'
 
-export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: (runId: string) => void }) {
+export function Workflows({ active, onOpenRun, project }: { active: boolean; onOpenRun?: (runId: string) => void; project?: ReactNode }) {
   const [list, setList] = useState<WorkflowSummary[]>([])
   const [draft, setDraft] = useState<Workflow>()
   const [dirty, setDirty] = useState(false)
@@ -176,25 +178,26 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
 
   return <div ref={root} className="wf" hidden={!active}>
     {run && draft && <RunDialog workflow={draft} close={() => setRun(false)} onStarted={onOpenRun} />}
-    <header>
-      {draft && <><button className="crumb" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</button>
+    <PageHeader>
+      {draft && <><Button variant="link" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</Button>
         <Icon name="right" size={15} /></>}
       <h2>{draft ? draft.definition.Name || 'Untitled workflow' : 'Workflows'}</h2>
       {draft ? <>
         <small aria-live="polite">{notice || (dirty ? 'Unsaved' : 'Saved locally')}</small>
-        {draft.id && <button className="link" disabled={!editing} onClick={switchView}>{yaml ? 'Form' : 'YAML'}</button>}
-        <button className="link" disabled={!editing || invalid} onClick={() => check(false)}>Validate</button>
-        <button className="action" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</button>
-        <button className="action" disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}
-          onClick={() => setRun(true)}>Run…</button>
+        {draft.id && <Button variant="link" disabled={!editing} onClick={switchView}>{yaml ? 'Form' : 'YAML'}</Button>}
+        <Button variant="outline" disabled={!editing || invalid} onClick={() => check(false)}>Validate</Button>
+        <Button variant="outline" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</Button>
+        <Button disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}
+          onClick={() => setRun(true)}>Run…</Button>
       </> : <>
-        <button className="link" disabled={busy} onClick={() => show('import')}>Import YAML</button>
-        <button className="action" disabled={busy} onClick={() => edit({ id: '', versionId: '',
+        <Button variant="link" disabled={busy} onClick={() => show('import')}>Import YAML</Button>
+        <Button disabled={busy} onClick={() => edit({ id: '', versionId: '',
           definition: { Version: 1, Name: 'Untitled workflow', Inputs: null, Steps: [newStep(StepType.Agent)] } })}>
           + New workflow
-        </button>
+        </Button>
       </>}
-    </header>
+      {project}
+    </PageHeader>
     {error && <div className="wf-alert" role="alert">{error}</div>}
     {!yaml && summary && draft && summary.definition === draft.definition && (summary.unavailable || summary.warnings.length > 0) &&
       <div className="wf-alert" role="status">
