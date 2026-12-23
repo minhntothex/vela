@@ -2,6 +2,17 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v1.4.3 (2026-12-23)
+
+- Fixed: a Codex step with a long prompt failed before anything was sent, and its attempt was left uncertain, so it could not be retried. Vela now sends every prompt it can resolve, up to 1 MiB. Codex 0.180.0 was tried with real turns of 300 KiB and 1 MiB. See the [checks](docs/evidence/v1.4.0-capabilities.md#prompt-size-with-codex-01800).
+- Fixed: one long message from Codex, such as a command with a lot of output, could end a running step. Vela now accepts messages up to 8 MiB.
+- When Codex refuses to start a turn, the step now fails with Codex's own message and can be retried. If the step has automatic retries, they apply.
+
+The local database does not change. The known limits of v1.4.2 still apply. Also:
+
+- A prompt of 1 MiB costs about 275,000 input tokens.
+- A single message over 8 MiB from Codex, or over 1 MiB from Claude Code, still ends the attempt as uncertain.
+
 ## v1.4.2 (2026-12-23)
 
 - Fixed: Vela opened from Finder or the Dock could not run Codex installed with npm, or commands that need `node` or `pnpm`, because macOS gives such an app a short `PATH`. Vela now runs your login shell once at start and takes `PATH`, and nothing else, from it. Your shell startup files run. A start from a terminal is unchanged. See [what Vela runs at start](docs/macos.md#what-vela-runs-at-start).

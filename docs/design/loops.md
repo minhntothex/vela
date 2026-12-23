@@ -124,7 +124,7 @@ These existing behaviors make loops fragile. They are useful fixes on their own.
 
 - Any output error marks an attempt uncertain, which blocks resume, retry, skip and rerun. After a clean finish, a missing, empty, truncated, unchanged or invalid output should be a definite failure with a fixed reason. Read or write errors, failed cleanup and timeouts stay uncertain.
 - A command that declares a `stdout` or `final_line` output keeps up to 1 MiB of it. More is refused, never cut silently. A diff against `HEAD` grows every round, and a retry gives the same result.
-- One Codex request holds at most 256 KiB of encoded JSON, so a large diff may not fit a Codex prompt. The attempt is then uncertain and cannot be retried. The example gives the diff to Claude, which has no such limit in Vela. A command argument near 1 MiB is refused by macOS.
+- One Codex request holds at most 256 KiB of encoded JSON, so a large diff may not fit a Codex prompt. The attempt is then uncertain and cannot be retried. The example gives the diff to Claude, which has no such limit in Vela. A command argument near 1 MiB is refused by macOS. Since v1.4.3 Vela sends prompts up to 1 MiB, and a refused turn can be retried.
 - An output file whose content did not change since dispatch is refused, because Vela cannot tell an identical report from one that was never written. Keep the refusal, make it a definite failure, and recommend `final_response` or `stdout` for reports in a loop.
 
 ## Compatibility
