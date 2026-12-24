@@ -27,7 +27,7 @@ function List<T extends Choice>({ label, load, empty, pick }: Choices<T> & { pic
   const [query, setQuery] = useState('')
   const shown = items.data?.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase())) ?? []
   return <>
-    <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={query} onChange={event => setQuery(event.target.value)}
+    <Input type="search" className="focus-visible:-outline-offset-1" aria-label={'Search ' + label.toLowerCase()} value={query} onChange={event => setQuery(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter' && shown.length) { event.preventDefault(); pick(shown[0]) } }} />
     <div className="scroll">
       <LoadState query={items} name={label.toLowerCase()} skeleton={<Skeleton />} empty={data => !data.length && empty}>
