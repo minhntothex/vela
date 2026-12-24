@@ -251,5 +251,5 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U20 | C3 | U18 | The run page follows the Console look: run strip with step names, decision above the steps, log in reach at 640×520, log budgets kept. | Accepted in `461d819` |
 | U21 | C4 | U19 | Executions and Overview show runs in columns that line up, with the reason of a failed run. | Accepted in `b01da65` |
 | U22 | C4 | U21 | The workflow list, editor, YAML view and Run dialog follow the Console look. | Accepted in `1a82555` |
-| U23 | C3 | U20 | Projects, Agents and Settings follow the Console look. | Assigned |
-| U24 | C4 | U22, U23 | Documentation matches, and all checks of U9 pass again, with the performance profile. | Planned |
+| U23 | C3 | U20 | Projects, Agents and Settings follow the Console look. | Accepted in `a4d8fab` |
+| U24 | C4 | U22, U23 | Documentation matches, and all checks of U9 pass again, with the performance profile. | Assigned |
