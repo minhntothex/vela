@@ -3,9 +3,15 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+
+	"github.com/minhntothex/vela/internal/adapters"
+	"github.com/minhntothex/vela/internal/executor"
 )
 
 // A refusal ends an attempt before its turn. Its text is fixed, because the
@@ -46,9 +52,31 @@ func (s *state) query(ctx context.Context, id int, method string, params, dst an
 	return nil
 }
 
+// configured returns the mcp_servers table of the configuration that params
+// selects, by server name.
+func (s *state) configured(ctx context.Context, params map[string]any) (map[string]json.RawMessage, error) {
+	var read struct {
+		Config *struct {
+			Servers map[string]json.RawMessage `json:"mcp_servers"`
+		}
+	}
+	err := s.query(ctx, configRequest, "config/read", params, &read, noServerList)
+	if err != nil || read.Config == nil {
+		return nil, noServerList
+	}
+	for _, value := range read.Config.Servers {
+		if !object(value, &struct{}{}) {
+			return nil, noServerList
+		}
+	}
+	return read.Config.Servers, nil
+}
+
 // settings builds the config of thread/start. A switch that is on adds nothing,
-// so the user's configuration decides. off names the servers it turns off.
-func (s *state) settings(ctx context.Context, cwd string, a Adapter) (config map[string]any, off map[string]bool, err error) {
+// so the user's configuration decides, except that a list of servers turns off
+// every other one. off names the servers it turns off, and chosen the listed
+// ones that the configuration has.
+func (s *state) settings(ctx context.Context, cwd string, a Adapter) (config map[string]any, off, chosen map[string]bool, err error) {
 	features := map[string]any{"hooks": false}
 	config = map[string]any{"features": features}
 	if !a.ProjectInstructions {
@@ -57,34 +85,74 @@ func (s *state) settings(ctx context.Context, cwd string, a Adapter) (config map
 	if !a.Skills {
 		config["skills"] = map[string]any{"include_instructions": false, "bundled": map[string]any{"enabled": false}}
 	}
-	if a.MCPServers {
-		return config, nil, nil
+	if a.everyServer() {
+		return config, nil, nil, nil
 	}
 	for _, name := range []string{"plugins", "apps", "computer_use", "browser_use"} {
 		features[name] = false
 	}
-	var read struct {
-		Config *struct {
-			Servers map[string]json.RawMessage `json:"mcp_servers"`
-		}
-	}
-	err = s.query(ctx, configRequest, "config/read", map[string]any{"cwd": cwd}, &read, noServerList)
-	if err != nil || read.Config == nil {
-		return nil, nil, noServerList
+	defined, err := s.configured(ctx, map[string]any{"cwd": cwd})
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	// An empty mcp_servers table turns nothing off; each server needs its name.
 	servers := map[string]any{}
-	off = map[string]bool{}
-	for name, value := range read.Config.Servers {
-		if !object(value, &struct{}{}) {
-			return nil, nil, noServerList
+	off, chosen = map[string]bool{}, map[string]bool{}
+	for name := range defined {
+		if a.MCPServers && slices.Contains(a.Servers, name) {
+			chosen[name] = true
+			continue
 		}
 		servers[name], off[name] = map[string]any{"enabled": false}, true
 	}
 	if len(servers) != 0 {
 		config["mcp_servers"] = servers
 	}
-	return config, off, nil
+	if a.MCPServers {
+		var missing []string
+		for _, name := range a.Servers {
+			if !chosen[name] {
+				missing = append(missing, name)
+			}
+		}
+		if len(missing) != 0 {
+			s.emit(executor.Event{Kind: executor.Activity, Text: "MCP servers left out, not in the Codex configuration: " + adapters.QuoteList(missing)})
+		}
+	}
+	return config, off, chosen, nil
+}
+
+// ServerNames lists the MCP servers of the user's own Codex configuration, read
+// by an app server started in dir. It opens no thread and no turn.
+func (a Adapter) ServerNames(ctx context.Context, dir string) (names []string, err error) {
+	if a.Transport == nil {
+		return nil, errors.New("Codex transport required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, startupLimit)
+	defer cancel()
+	session, err := a.Transport.Open(ctx, dir)
+	if errors.Is(err, executor.ErrCleanup) {
+		return nil, ErrCleanup
+	}
+	if err != nil || session == nil {
+		return nil, errors.New("Codex App Server startup failed")
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
+		defer cancel()
+		if session.Close(closeCtx) != nil {
+			names, err = nil, ErrCleanup
+		}
+	}()
+	s := state{session: session, emit: func(executor.Event) {}}
+	if _, err := s.handshake(ctx); err != nil {
+		return nil, err
+	}
+	defined, err := s.configured(ctx, map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(defined)), nil
 }
 
 // checkInstructions requires every loaded instruction file to lie outside the
@@ -153,10 +221,11 @@ func within(path string, root os.FileInfo) bool {
 	}
 }
 
-// checkServers requires every server of the thread to be one Vela turned off,
-// reported as disabled and without tools. A server that is still starting has no
-// tools either, so the name, the status and the start-up notices all count.
-func (s *state) checkServers(ctx context.Context, off map[string]bool) error {
+// checkServers requires every server of the thread to be a chosen one of the
+// configuration, or one Vela turned off, reported as disabled and without tools.
+// A server that is still starting has no tools either, so the name, the status
+// and the start-up notices all count.
+func (s *state) checkServers(ctx context.Context, off, chosen map[string]bool) error {
 	params := map[string]any{"threadId": s.thread}
 	cursors := map[string]bool{}
 	for page := range maxServerPages {
@@ -165,6 +234,7 @@ func (s *state) checkServers(ctx context.Context, off map[string]bool) error {
 				Name          string
 				Tools         map[string]json.RawMessage
 				RuntimeStatus string
+				PluginID      string
 			}
 			NextCursor *string
 		}
@@ -178,12 +248,16 @@ func (s *state) checkServers(ctx context.Context, off map[string]bool) error {
 			if server.Tools == nil {
 				return noThreadList
 			}
+			// A plugin's server is not the configured one of the same name.
+			if chosen[server.Name] && server.PluginID == "" {
+				continue
+			}
 			if !off[server.Name] || len(server.Tools) != 0 || server.RuntimeStatus != "disabled" {
 				return serverLeft
 			}
 		}
 		if list.NextCursor == nil {
-			if s.serverStarted {
+			if slices.ContainsFunc(s.started, func(name string) bool { return !chosen[name] }) {
 				return serverLeft
 			}
 			return nil

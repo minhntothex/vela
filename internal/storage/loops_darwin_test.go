@@ -696,9 +696,9 @@ func TestUpgradeKeepsReviewsAndApprovals(t *testing.T) {
 	db, err = sql.Open("sqlite", path)
 	requireOK(t, err)
 	defer db.Close()
-	// v1.2.0 has 9 migrations and v1.3.0 has 10. Neither may open the file.
-	for _, older := range []int{9, 10} {
-		if err := migrate(ctx, db, migrations[:older]); err == nil || err.Error() != "unsupported schema version 11" {
+	// v1.2.0 has 9 migrations, v1.3.0 has 10 and v1.4 has 11. None may open the file.
+	for _, older := range []int{9, 10, 11} {
+		if err := migrate(ctx, db, migrations[:older]); err == nil || err.Error() != "unsupported schema version 12" {
 			t.Fatalf("previous version %d: %v", older, err)
 		}
 	}

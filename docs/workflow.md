@@ -183,10 +183,11 @@ All are off until you turn them on, at any level.
 | **MCP servers** | The servers in the project's `.mcp.json`. Vela asks before every call. | The servers, plugins and apps of your Codex configuration. **Calls do not ask and run outside the sandbox.** |
 | **Skills** | Not offered. | Your own skills and the project's skills. |
 
+- A profile can name its MCP servers, and a step then uses only those. Claude Code takes them from the project's `.mcp.json`. Codex takes them from the `mcp_servers` table of your configuration, with plugins, apps, computer use and browser use off, so their servers cannot be named one by one. A named server that is not there is left out, and Vela says so. A profile with no list uses every server.
 - Your personal `~/.codex/AGENTS.md` always applies to Codex, with **Project instructions** on or off.
 - For Claude Code, the instruction file and `.mcp.json` must each be a regular file inside the workspace of at most 64 KiB, and the instruction file must be UTF-8 text. Files that the instructions import are not included.
 - Claude Code's servers start from `.mcp.json` as the file is when the step starts, even if an earlier step changed it.
-- With **MCP servers** on, Vela refuses a Claude prompt that starts with `/`, because it would run a server's command without asking. This includes a prompt that starts with a path, such as `/tmp/report.md`, and one with blank lines or spaces before the `/`. Put a word first.
+- With **MCP servers** on, Vela refuses a Claude prompt that starts with `/`, because it would run a server's command without asking. This includes a prompt that starts with a path, such as `/tmp/report.md`, and one with blank lines or spaces before the `/`. Put a word first. A profile that names its servers is not refused in a project that has none of them.
 - Codex does not load the servers of a project's `.codex/config.toml` unless Codex trusts that project.
 
 ### What Claude Code asks you

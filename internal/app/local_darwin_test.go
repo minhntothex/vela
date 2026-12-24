@@ -47,11 +47,11 @@ func TestLocalDetection(t *testing.T) {
 			check(t, err)
 			approved := false
 			called := false
-			l := NewLocal(m, func(_ context.Context, name, path string) bool {
+			l := NewLocal(m, func(_ context.Context, name, path string, names bool) bool {
 				called = true
 				resolved, err := filepath.EvalSymlinks(binary)
 				check(t, err)
-				if name != agent || path != resolved {
+				if name != agent || path != resolved || names {
 					t.Fatal("wrong check target")
 				}
 				return approved

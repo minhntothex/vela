@@ -21,7 +21,9 @@ type AgentRecord struct {
 	Level               string
 	ProjectInstructions bool `json:",omitempty"`
 	MCPServers          bool `json:",omitempty"`
-	Skills              bool `json:",omitempty"`
+	// MCPServerNames is sorted and without repeats. Absent means every server.
+	MCPServerNames []string `json:",omitempty"`
+	Skills         bool     `json:",omitempty"`
 	// EditWithoutAsking is absent from records of v1.4.0, so such a run is
 	// refused for a profile that has the option on.
 	EditWithoutAsking bool   `json:",omitempty"`

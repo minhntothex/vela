@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/minhntothex/vela/internal/app"
+	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 )
 
@@ -37,7 +38,7 @@ func TestConfirmMessageShowsUncheckedStepWithoutCommand(t *testing.T) {
 			{ID: "check", Policy: "Local command · may modify files", Executable: "/bin/go", Args: []string{"test"}},
 		},
 	}
-	want := "Deliver\n/demo\nNOTICE. Conditions can bypass approval.\n" +
+	want := "Deliver\nProject · \n/demo\nNOTICE. Conditions can bypass approval.\n" +
 		"Commands can change files. Agents may send prompts to their provider.\n" +
 		"intake · Skipped by its condition · not checked\n" +
 		`check · Local command · may modify files ["/bin/go","test"]`
@@ -55,11 +56,38 @@ func TestConfirmMessageShowsThatEditsAreNotAsked(t *testing.T) {
 		{ID: "plan", Policy: asks, Executable: "/bin/claude"},
 		{ID: "build", Policy: unasked, Executable: "/bin/claude"},
 	}}
-	want := "Deliver\n/demo\nCommands can change files. Agents may send prompts to their provider.\n" +
+	want := "Deliver\nProject · \n/demo\nCommands can change files. Agents may send prompts to their provider.\n" +
 		"plan · " + asks + ` ["/bin/claude"]` + "\n" +
 		"build · " + unasked + ` ["/bin/claude"]`
 	if got := confirmMessage(review, preview, true); got != want {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestConfirmMessageNamesTheProject(t *testing.T) {
+	review := app.Review{Workflow: app.Workflow{Definition: workflow.Definition{Name: "Deliver"}}, Workspace: "/demo",
+		Project: storage.Project{Name: "Demo"}}
+	for _, start := range []bool{false, true} {
+		if got := confirmMessage(review, app.RunPreview{}, start); !strings.HasPrefix(got, "Deliver\nProject · Demo\n/demo") {
+			t.Fatalf("start %t:\n%s", start, got)
+		}
+	}
+}
+
+func TestProbeMessageSaysWhatRuns(t *testing.T) {
+	for _, tc := range []struct {
+		agent        string
+		names        bool
+		action, runs string
+	}{
+		{"codex", false, "Check", "Vela will run --version using:\n\n/bin/x"},
+		{"claude", false, "Check", "Vela will run --version and auth status --json using:\n\n/bin/x"},
+		{"codex", true, "Read", "Vela will run app-server --stdio, without a thread or a turn, to read your Codex configuration, using:\n\n/bin/x"},
+	} {
+		_, action, message := probeMessage(tc.agent, "/bin/x", tc.names)
+		if action != tc.action || !strings.HasSuffix(message, tc.runs) {
+			t.Fatal(tc.agent, action, message)
+		}
 	}
 }
 
@@ -74,7 +102,7 @@ func TestConfirmMessageListsNotesOnce(t *testing.T) {
 		step.ID = id
 		preview.Steps = append(preview.Steps, step)
 	}
-	want := "Deliver\n/demo\nCommands can change files. Agents may send prompts to their provider.\n" +
+	want := "Deliver\nProject · \n/demo\nCommands can change files. Agents may send prompts to their provider.\n" +
 		"plan · " + words + ` ["/bin/claude"]` + "\n" +
 		"build · " + words + ` ["/bin/claude"]` + "\n" + strings.Join(notes, "\n")
 	if got := confirmMessage(review, preview, true); got != want {

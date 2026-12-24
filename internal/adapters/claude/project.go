@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -60,14 +61,45 @@ func privateCopy(data []byte) (path string, remove func(), err error) {
 	return file.Name(), remove, nil
 }
 
-// mcpServers lists the server names of a .mcp.json file.
-func mcpServers(data []byte) ([]string, error) {
-	var file, servers map[string]json.RawMessage
+// projectServers reads the workspace's .mcp.json and the servers it defines.
+// Both are empty when there is no file.
+func projectServers(workspace string) (data []byte, defined map[string]json.RawMessage, err error) {
+	data, found, err := projectFile(workspace, ".mcp.json")
+	if err != nil || !found {
+		return nil, nil, err
+	}
+	var file map[string]json.RawMessage
 	if json.Unmarshal(data, &file) != nil || file == nil {
-		return nil, errProjectFile
+		return nil, nil, errProjectFile
 	}
-	if raw, ok := file["mcpServers"]; ok && json.Unmarshal(raw, &servers) != nil {
-		return nil, errProjectFile
+	if raw, ok := file["mcpServers"]; ok && json.Unmarshal(raw, &defined) != nil {
+		return nil, nil, errProjectFile
 	}
-	return slices.Sorted(maps.Keys(servers)), nil
+	return data, defined, nil
+}
+
+// ProjectServers lists the server names of the workspace's .mcp.json.
+func ProjectServers(workspace string) ([]string, error) {
+	_, defined, err := projectServers(workspace)
+	return slices.Sorted(maps.Keys(defined)), err
+}
+
+// onlyServers writes a server list that holds the chosen ones of defined, each
+// definition as the project wrote it. present are those, missing the rest.
+func onlyServers(defined map[string]json.RawMessage, chosen []string) (data []byte, present, missing []string, err error) {
+	kept := map[string]json.RawMessage{}
+	for _, name := range chosen {
+		if definition, ok := defined[name]; ok {
+			kept[name] = definition
+		} else {
+			missing = append(missing, name)
+		}
+	}
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(map[string]any{"mcpServers": kept}); err != nil {
+		return nil, nil, nil, errProjectFile
+	}
+	return out.Bytes(), slices.Sorted(maps.Keys(kept)), missing, nil
 }

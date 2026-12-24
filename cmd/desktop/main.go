@@ -46,14 +46,11 @@ func windowOptions() application.WebviewWindowOptions {
 	}
 }
 
-func confirmProbe(ctx context.Context, agent, path string) bool {
+func confirmProbe(ctx context.Context, agent, path string, names bool) bool {
 	response := make(chan bool, 1)
-	args := "--version"
-	if agent == "claude" {
-		args += " and auth status --json"
-	}
-	dialog := application.Get().Dialog.Question().SetTitle("Check " + agent + " installation?").SetMessage("Only continue if you trust this executable. Vela will run " + args + " using:\n\n" + path)
-	dialog.AddButton("Check").OnClick(func() { response <- true })
+	title, action, message := probeMessage(agent, path, names)
+	dialog := application.Get().Dialog.Question().SetTitle(title).SetMessage(message)
+	dialog.AddButton(action).OnClick(func() { response <- true })
 	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault().OnClick(func() { response <- false })
 	dialog.Show()
 	select {
@@ -66,9 +63,24 @@ func confirmProbe(ctx context.Context, agent, path string) bool {
 	}
 }
 
+// probeMessage is what the native dialog shows before Vela runs an executable
+// that the page named: exactly the arguments it will pass.
+func probeMessage(agent, path string, names bool) (title, action, message string) {
+	title, action = "Check "+agent+" installation?", "Check"
+	run := "--version"
+	if agent == "claude" {
+		run += " and auth status --json"
+	}
+	if names {
+		title, action = "Read the MCP server names of Codex?", "Read"
+		run = "app-server --stdio, without a thread or a turn, to read your Codex configuration,"
+	}
+	return title, action, "Only continue if you trust this executable. Vela will run " + run + " using:\n\n" + path
+}
+
 // confirmMessage is the text the native dialog shows before trust or a run.
 func confirmMessage(review app.Review, preview app.RunPreview, start bool) string {
-	lines := []string{review.Workflow.Definition.Name, review.Workspace}
+	lines := []string{review.Workflow.Definition.Name, "Project · " + review.Project.Name, review.Workspace}
 	if preview.Warning != "" {
 		lines = append(lines, preview.Warning)
 	}
