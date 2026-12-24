@@ -77,7 +77,7 @@ export function PromptField({ definition, index, workflowID, file, switchSource,
           <option value="inline">Inline</option><option value="file">Markdown file</option>
         </Select>
       </div>
-      {open && items.length > 0 && <div role="menu" aria-label="Prompt variables" className="scroll max-h-[180px] rounded-md border border-border bg-muted p-1">
+      {open && items.length > 0 && <div role="menu" aria-label="Prompt variables" className="scroll max-h-[180px] rounded-md border border-border bg-card p-1">
         {items.map((text, i) => <button key={text} role="menuitem" type="button" tabIndex={-1} autoFocus={i === 0}
           className="m-0 block w-full rounded-sm px-2 py-1.5 text-left font-mono text-xs text-foreground hover:enabled:bg-border"
           onMouseDown={e => e.preventDefault()}

@@ -2,7 +2,7 @@ import type { IconName } from '../Icon'
 
 // Keyed by the class name of a state. The sign goes with the word, so a state never depends on its color.
 export const stateMarks: Record<string, { icon: IconName; tone: string }> = {
-  Running: { icon: 'play', tone: 'text-primary' },
+  Running: { icon: 'play', tone: 'text-running' },
   Awaiting: { icon: 'clock', tone: 'text-warning' },
   Paused: { icon: 'pause', tone: 'text-warning' },
   Completed: { icon: 'check', tone: 'text-success' },

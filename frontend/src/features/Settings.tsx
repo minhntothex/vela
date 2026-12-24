@@ -131,9 +131,9 @@ async function preferences() { return api.Settings() }
 
 function Appearance({ theme, choose }: { theme: Theme; choose: (theme: Theme) => void }) {
   const icons = { Light: 'sun', Dark: 'moon', System: 'monitor' } as const
-  return <div className="inline-flex gap-0.5 rounded-[7px] border border-border p-0.5" role="group" aria-label="Appearance">
+  return <div className="inline-flex gap-0.5 rounded-md border border-border bg-card p-0.5" role="group" aria-label="Appearance">
     {themes.map(mode => <Button key={mode} variant="ghost" size="icon" aria-pressed={mode === theme} aria-label={mode + ' theme'}
-      className="h-[26px] w-auto min-w-[30px] flex-1 rounded-[5px] text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-input"
+      className="h-[26px] w-auto min-w-[30px] flex-1 rounded-sm text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_-2px_0_var(--foreground)]"
       title={mode + ' theme'} onClick={() => choose(mode)}><Icon name={icons[mode]} size={16} /></Button>)}
   </div>
 }
@@ -159,7 +159,7 @@ export function Settings({ theme, choose }: { theme: Theme; choose: (theme: Them
   }, [])
   return <div className="max-w-[760px] text-[13px]">
     <Section title="Appearance" />
-    <div className={line}><strong className="flex-1 font-[550]">Theme</strong>
+    <div className={line}><strong className="flex-1 font-medium">Theme</strong>
       <Appearance theme={theme} choose={mode => { fail(false); choose(mode) }} /></div>
     {failed && <Notice>Theme changed for this session only.</Notice>}
     <Preferences theme={theme} />

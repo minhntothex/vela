@@ -54,7 +54,7 @@ export function Row({ children }: { children: ReactNode }) {
 
 export function RowName({ name, row, open, disabled }: { name: string; row: string; open: () => void; disabled: boolean }) {
   return <button type="button" data-row={row} title={name} disabled={disabled} onClick={open}
-    className="m-0 max-w-full justify-start rounded-sm p-0 text-left font-[550] text-foreground after:absolute after:inset-0 hover:enabled:bg-transparent focus-visible:outline-offset-2">
+    className="m-0 max-w-full justify-start rounded-sm p-0 text-left font-medium text-foreground after:absolute after:inset-0 hover:enabled:bg-transparent focus-visible:outline-offset-2">
     <span className="min-w-0 truncate">{name}</span>
   </button>
 }

@@ -60,7 +60,7 @@ const runIdClass = 'run-id [font:12px_var(--font-mono)]'
 
 function State({ value, children }: { value: string; children: ReactNode }) {
   const mark = stateMarks[value]
-  return <span className={'state ' + value + ' inline-flex items-center gap-1.5 text-xs font-[550] ' + mark.tone}>
+  return <span className={'state ' + value + ' inline-flex items-center gap-1.5 text-xs font-medium ' + mark.tone}>
     <Icon name={mark.icon} size={14} />{children}
   </span>
 }
@@ -765,7 +765,7 @@ export function LiveMonitor({
       <div className="em-steps flex min-h-0 min-w-0 flex-col overflow-hidden max-[701px]:border-b max-[701px]:border-border max-[701px]:px-3.5 max-[701px]:py-[9px]" id="em-live-steps">
         <div className="flex min-h-[42px] items-center gap-2 px-3 max-[701px]:hidden">
           <h3 className="text-[13px]">Steps</h3>
-          <small className="rounded bg-foreground/8 px-1.5 font-semibold">{progress.completed}/{progress.total}</small>
+          <small className="rounded bg-foreground/8 px-1.5 font-medium">{progress.completed}/{progress.total}</small>
         </div>
         <ol ref={listRef} className="scroll flex-1 px-2 pb-4 max-[701px]:hidden" aria-label="Execution steps">
           {rows.map(row => {
@@ -797,7 +797,7 @@ export function LiveMonitor({
                 <span className="w-[17px] flex-none text-center text-muted-foreground [font:12px_var(--font-mono)] group-aria-[current]:text-primary">{numbered.indexOf(item) + 1}</span>
                 <span className={'flex w-[17px] flex-none justify-center ' + mark.tone}><Icon name={mark.icon} size={14} /></span>
                 <span className="em-step-copy min-w-0 flex-1">
-                  <strong className="block text-[13px] font-medium group-aria-[current]:font-semibold group-aria-[current]:text-accent-foreground">{stepName(item)}</strong>
+                  <strong className="block text-[13px] font-medium group-aria-[current]:text-accent-foreground">{stepName(item)}</strong>
                   {/* Not drawn: the inspector shows it. It stays part of the row's name. */}
                   <small className="sr-only">{item.agent || item.kind}</small>
                   <span className="em-step-meta flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground group-aria-[current]:text-accent-foreground">
@@ -856,7 +856,7 @@ export function LiveMonitor({
 
         {(activeStep.attempts?.length ?? 0) > 0 && <div className="em-attempts flex flex-none flex-wrap gap-2" role="group" aria-label="Attempts">
           {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button"
-            className="gap-2 border border-input px-2.5 py-1 text-xs text-foreground aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+            className="gap-2 border border-input bg-card px-2.5 py-1 text-xs text-foreground hover:enabled:bg-muted aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
             aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
             <strong>Attempt {item.number || i + 1}</strong>
             <State value={statusClass(item.status)}>{statusLabel(item.status)}</State>
@@ -880,7 +880,7 @@ export function LiveMonitor({
 
         <div className="em-tabs flex flex-none gap-5 border-b border-border" role="tablist" aria-label="Inspector views">
           {tabs.map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
-            className="rounded-none border-b-2 border-transparent py-2 text-xs hover:enabled:bg-transparent aria-selected:border-primary aria-selected:font-semibold aria-selected:text-primary"
+            className="rounded-none border-b-2 border-transparent py-2 text-xs hover:enabled:bg-transparent aria-selected:border-foreground aria-selected:text-foreground"
             onClick={() => updateSelection({ tab })}>
             {label}
           </button>)}

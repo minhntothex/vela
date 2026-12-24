@@ -52,7 +52,7 @@ const OUTLOOKS: Record<string, string> = { run: 'Condition met', may_skip: 'May 
 // The outcome can depend on any of the tests, so none is reported as failed.
 // later marks a round that its loop can also leave out.
 function ConditionLine({ item, later }: { item: StepCondition; later?: boolean }) {
-  return <div className="condition-line mt-1.5 font-semibold">{OUTLOOKS[item.outcome] ?? item.outcome} · Depends on {describeTests(item.tests)}
+  return <div className="condition-line mt-1.5 font-medium">{OUTLOOKS[item.outcome] ?? item.outcome} · Depends on {describeTests(item.tests)}
     {later && item.outcome === 'may_skip' && ', or not needed if a round passes'}</div>
 }
 
@@ -96,7 +96,7 @@ function Capabilities({ value }: { value: StepCapabilities }) {
     {loads.length > 0 && <div>Also loads: {loads.join(', ')}</div>}
     <div>Model: {value.model || 'CLI default'} · Effort: {value.effort || 'CLI default'}
       {value.changedForRun && ' · Chosen for this run'}</div>
-    {value.editWithoutAsking && <div className="condition-line mt-1.5 font-semibold text-warning">
+    {value.editWithoutAsking && <div className="condition-line mt-1.5 font-medium text-warning">
       Edits files without asking. Later command steps run the edited code with your account's access.</div>}
   </>
 }
@@ -110,13 +110,13 @@ function Preview({ preview, acknowledged, onAcknowledge }:
     <h3 className={heading}>Run preview</h3>
     <p className="m-0 mb-2 font-mono text-xs">{preview.workspace}</p>
     <BypassWarning bypasses={preview.bypasses}>
-      <label className="mt-2 flex items-start gap-2 font-semibold"><input type="checkbox" className="m-0 size-4 flex-none"
+      <label className="mt-2 flex items-start gap-2 font-medium"><input type="checkbox" className="m-0 size-4 flex-none"
         checked={acknowledged} onChange={e => onAcknowledge(e.target.checked)} />
         {' '}I understand that these approvals can be bypassed</label>
     </BypassWarning>
     {preview.loops?.length ? <LoopSummary preview={preview} /> : null}
     {notes.length > 0 && <section aria-label="Agent notes" className={row}>
-      <h4 className="text-[13px] font-semibold">Notes for the agent steps</h4>
+      <h4 className="text-[13px] font-medium">Notes for the agent steps</h4>
       <ul className="mt-1.5 list-disc pl-[18px]">{notes.map(note => <li key={note}>{note}</li>)}</ul>
     </section>}
     {gates.map(item => <section key={item.stepId} className={row}>
@@ -130,7 +130,7 @@ function Preview({ preview, acknowledged, onAcknowledge }:
         <Capabilities value={step.capabilities} />
       </> : <>{step.policy} {step.profile}</>}
       {condition && <ConditionLine item={condition} later={(step.round ?? 0) > 1} />}
-      {step.advisory && <div className="condition-line mt-1.5 font-semibold text-warning">Note: {step.advisory}</div>}
+      {step.advisory && <div className="condition-line mt-1.5 font-medium text-warning">Note: {step.advisory}</div>}
       {/* A step that was not checked has no executable. */}
       {!step.executable ? <p className={note + ' mt-1.5'}>Command not checked.</p> : <>
         <pre className={block}>{step.executable}</pre>
@@ -255,7 +255,7 @@ export function RunDialog({ workflow, project, close, onStarted }: {
   }
 
   return <dialog ref={dialog} aria-labelledby="run-title"
-    className="wf-run m-auto max-h-[90vh] w-[min(680px,94vw)] flex-col overflow-hidden rounded-[10px] border border-border bg-background p-0 text-[13px] text-foreground wrap-anywhere open:flex backdrop:bg-[#10142675]"
+    className="wf-run m-auto max-h-[90vh] w-[min(680px,94vw)] flex-col overflow-hidden rounded-xl border border-border bg-card p-0 text-[13px] text-foreground wrap-anywhere open:flex backdrop:bg-black/50"
     onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); dismiss() }}>
     <div className="flex-none border-b border-border px-6 py-3 max-[701px]:px-3">
       <small className="flex items-center gap-1.5">

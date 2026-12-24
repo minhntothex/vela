@@ -211,7 +211,7 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
         className={cn('scroll flex-1 px-2 pb-4', arranging ? 'max-[701px]:max-h-[160px] max-[701px]:flex-none max-[701px]:pb-2' : 'max-[701px]:hidden')}>
         {rows.map(({ item, view }, i) => <li key={view.key} className="flex items-center gap-0.5">
           <button data-step draggable={arranging} aria-current={i === index ? 'step' : undefined} tabIndex={i === index ? 0 : -1}
-            className={cn('group m-0 min-h-[49px] min-w-0 flex-1 justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground hover:enabled:bg-muted aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground aria-[current=step]:hover:enabled:bg-accent aria-[current=step]:hover:enabled:text-accent-foreground',
+            className={cn('group m-0 min-h-[49px] min-w-0 flex-1 justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground hover:enabled:bg-foreground/8 aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground aria-[current=step]:hover:enabled:bg-accent aria-[current=step]:hover:enabled:text-accent-foreground',
               arranging && 'cursor-grab [-webkit-user-drag:element]', over === i && 'outline-2 outline-primary outline-dashed')}
             onClick={() => select(i)}
             onDragStart={event => {
@@ -245,9 +245,9 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
                 list.current?.querySelectorAll<HTMLElement>('[data-step]')[next].focus()
               }
             }}>
-            <span className="w-[18px] flex-none text-center font-mono text-xs text-muted-foreground group-aria-[current=step]:text-accent-foreground">{i + 1}</span>
+            <span className="w-[18px] flex-none text-center font-mono text-xs text-muted-foreground group-aria-[current=step]:text-primary">{i + 1}</span>
             <span className="min-w-0 flex-1">
-              <strong className="block truncate text-[13px] font-[550]" title={item.ID}>{item.ID || 'Unnamed step'}</strong>
+              <strong className="block truncate text-[13px]" title={item.ID}>{item.ID || 'Unnamed step'}</strong>
               <small className="block group-aria-[current=step]:text-accent-foreground">{tool(item)}{item.Disabled && ' · Disabled'}</small>
               {issues[i].map(reason => <small className="block text-destructive" key={reason}>{reason}</small>)}
             </span>
@@ -302,7 +302,7 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
       {open && <Divider panel="output-panel" label="Resize output" value={height} min={20} max={55} onChange={setHeight} />}
       <section id="output-panel" aria-label="Step output" style={{ flexBasis: open ? height + '%' : 'auto' }}
         className={cn('flex min-h-0 flex-none flex-col bg-muted text-[13px]', open ? 'min-h-[90px]' : 'border-t border-border')}>
-        <button className="m-0 min-h-[42px] w-full flex-none justify-start gap-2 rounded-none px-5 font-semibold text-foreground hover:enabled:bg-border"
+        <button className="m-0 min-h-[42px] w-full flex-none justify-start gap-2 rounded-none px-5 text-foreground hover:enabled:bg-border"
           onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="output" aria-keyshortcuts="Meta+j Control+j">
           <Icon name="Command" size={15} />
           <span className="mr-auto flex items-baseline gap-2"><strong>Output</strong><small>Pending</small></span>

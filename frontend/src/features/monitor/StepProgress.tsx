@@ -4,7 +4,7 @@ import { statusClass } from './liveState'
 
 const colors: Record<string, string> = {
   Completed: 'bg-success',
-  Running: 'bg-primary',
+  Running: 'bg-running',
   Awaiting: 'bg-warning',
   Paused: 'bg-warning',
   Failed: 'bg-destructive',

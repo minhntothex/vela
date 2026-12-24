@@ -45,16 +45,16 @@ export function RunList({
         <button type="button" data-row={'executions/' + run.runId} onClick={() => onOpenRun(run.runId)}
           className="m-0 flex min-h-[52px] w-full flex-wrap items-center justify-start gap-x-3 gap-y-1 rounded-none px-1 py-[7px] text-left font-normal text-foreground hover:enabled:bg-muted">
           <span className="min-w-[180px] flex-1">
-            <strong className="block truncate font-[550]" title={name}>{name}</strong>
+            <strong className="block truncate font-medium" title={name}>{name}</strong>
             <small className="flex items-center gap-1.5 text-xs text-muted-foreground">
               {run.projectId && <ProjectIcon projectID={run.projectId} size={14} />}
               <span className="min-w-0 truncate" title={subtitle}>{subtitle}</span>
             </small>
           </span>
           <span className="ml-auto flex flex-wrap items-center justify-end gap-3">
-            {decision && <span className="text-xs font-[550] whitespace-nowrap text-warning">{decision}</span>}
-            {duration && <small className="min-w-[52px] text-right text-xs whitespace-nowrap text-muted-foreground">{duration}</small>}
-            <span className={`state ${state} flex w-[132px] min-w-0 items-center gap-1.5 text-xs font-[550] ${stateMarks[state].tone}`}>
+            {decision && <span className="text-xs font-medium whitespace-nowrap text-warning">{decision}</span>}
+            {duration && <small className="min-w-[52px] text-right font-mono text-xs whitespace-nowrap text-muted-foreground">{duration}</small>}
+            <span className={`state ${state} flex w-[132px] min-w-0 items-center gap-1.5 text-xs font-medium ${stateMarks[state].tone}`}>
               <Icon name={stateMarks[state].icon} size={14} />{statusLabel(run.status)}
             </span>
             <Icon name="right" size={14} />

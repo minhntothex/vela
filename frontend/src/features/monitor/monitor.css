@@ -96,7 +96,7 @@
 
 .em-toolbar small {
   margin-right: auto;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .em-inline-note,
@@ -134,7 +134,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  font: 12px/24px ui-monospace, "SF Mono", Menlo, monospace;
+  font: 12px/24px var(--font-mono);
   scrollbar-width: thin;
 }
 
@@ -167,8 +167,8 @@
 .em-line b {
   flex: none;
   min-width: 48px;
-  font-weight: 600;
-  color: var(--success);
+  font-weight: 500;
+  color: var(--muted-foreground);
 }
 
 .em-line[data-stream=stderr] {
@@ -181,7 +181,7 @@
 }
 
 .em-line[data-stream=system] b {
-  color: var(--warning);
+  color: var(--foreground);
 }
 
 .em-feedback-field {
@@ -197,7 +197,7 @@
   padding: 8px 10px;
   border: 1px solid var(--input);
   border-radius: 6px;
-  background: var(--background);
+  background: var(--card);
   color: var(--foreground);
   font-size: 13px;
   resize: vertical;
@@ -228,7 +228,7 @@
 }
 
 .em-inputs-list dt {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .em-inputs-list dd {
@@ -237,18 +237,18 @@
 }
 
 .em-confirm-plan dd {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .em-inputs-code {
   margin: 0;
   padding: 12px;
   background: var(--muted);
-  font: 12px/1.75 ui-monospace, "SF Mono", Menlo, monospace;
+  font: 12px/1.75 var(--font-mono);
 }
 
 .em-artifact-body pre {
-  font: 12px/1.75 ui-monospace, "SF Mono", Menlo, monospace;
+  font: 12px/1.75 var(--font-mono);
 }
 
 .em-markdown {
@@ -269,7 +269,7 @@
 .em-markdown h4,
 .em-markdown h5,
 .em-markdown h6 {
-  font-weight: bold;
+  font-weight: 500;
 }
 
 .em-md-h1 { font-size: 20px }
@@ -277,7 +277,7 @@
 .em-md-h3 { font-size: 14px }
 
 .em-markdown code {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   padding: 1px 4px;
   border-radius: 4px;

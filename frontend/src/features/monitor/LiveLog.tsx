@@ -149,9 +149,10 @@ export function LiveLog({
     }
   }
 
-  return <div className="em-log flex min-h-[180px] flex-[1_0_180px] flex-col overflow-hidden rounded-md border border-border bg-muted">
+  // Dark in both themes: `dark` gives every token inside its dark value.
+  return <div className="em-log dark flex min-h-[180px] flex-[1_0_180px] flex-col overflow-hidden rounded-xl border border-border bg-muted text-foreground">
     <div className="em-toolbar em-log-controls">
-      <label className="flex h-7 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-background px-2 text-muted-foreground focus-within:outline-2 focus-within:outline-ring">
+      <label className="flex h-8 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-card px-2 text-muted-foreground focus-within:outline-2 focus-within:outline-ring">
         <Icon name="search" size={14} />
         <input
           type="search"
@@ -163,7 +164,7 @@ export function LiveLog({
         />
       </label>
       <Select
-        className="h-7 min-h-0 w-auto rounded-md py-0 text-xs"
+        className="h-8 min-h-0 w-auto rounded-md py-0 text-xs"
         aria-label="Filter stream"
         value={stream}
         onChange={e => onStreamChange(e.target.value)}
@@ -189,7 +190,7 @@ export function LiveLog({
         Export
       </Button>
       <Button type="button" variant="outline" aria-pressed={follow}
-        className="gap-1 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:hover:enabled:bg-accent"
+        className="gap-1 aria-pressed:border-primary aria-pressed:bg-muted aria-pressed:hover:enabled:bg-muted"
         onClick={() => {
           if (follow) {
             setTop(offset)

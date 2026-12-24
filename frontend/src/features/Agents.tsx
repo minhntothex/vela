@@ -129,7 +129,7 @@ function CodexServers({ path, ...ticks }: Ticks & { path: string }) {
 
 // The fieldsets stay plain blocks: in a grid one, WebKit writes a legend one letter a line.
 const choices = 'choices col-span-full min-w-0'
-const legend = 'text-[13px] font-semibold whitespace-nowrap'
+const legend = 'text-[13px] font-medium whitespace-nowrap'
 
 function ProfileForm({ profile, close }: { profile: Profile; close: () => void }) {
   const { busy, run, notice } = useAction()

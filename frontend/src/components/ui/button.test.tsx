@@ -10,4 +10,5 @@ test('a button keeps its variant and lets the caller override a class', () => {
   expect(classes.contains('text-destructive')).toBe(true)
   expect(classes.contains('h-9')).toBe(true)
   expect(classes.contains('h-7')).toBe(false)
+  expect(classes.contains('h-8')).toBe(false)
 })

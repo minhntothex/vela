@@ -174,7 +174,7 @@ function Preview({ artifact }: { artifact: ArtifactSummary }) {
     }
   }
 
-  return <div className="em-artifact-preview flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-border" role="region" aria-label="Artifact preview">
+  return <div className="em-artifact-preview flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border" role="region" aria-label="Artifact preview">
     <div className="em-toolbar">
       <strong>{artifact.filename}</strong>
       <small>

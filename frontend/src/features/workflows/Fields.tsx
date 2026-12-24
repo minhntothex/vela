@@ -44,7 +44,7 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
                 setTaken(key !== name && Object.hasOwn(values!, key) ? { row: i, name: key } : undefined)
                 if (!Object.hasOwn(values!, key)) replace(key, value)
               }} />
-            <label className="flex min-h-[30px] items-center gap-1.5"><input type="checkbox" className="m-0" checked={value.Required}
+            <label className="flex min-h-8 items-center gap-1.5"><input type="checkbox" className="m-0" checked={value.Required}
               onChange={e => replace(name, { ...value, Required: e.target.checked })} />Required</label>
             <Button variant="outline" onClick={() => { focusNext(`[data-add="${title}"]`); change(Object.fromEntries(entries.filter((_, n) => n !== i))) }}>Remove {title.toLowerCase()}</Button>
           </div>

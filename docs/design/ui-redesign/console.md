@@ -30,7 +30,7 @@ The values in `theme.css` stay hexadecimal, because `theme.test.ts` reads them.
 | `--muted-foreground` | second text | `#5a5450` | `#9da2a8` |
 | `--border` | seams and hairlines | `#d7d4ce` | `#2d3135` |
 | `--input` | edge of a control | `#7e7974` | `#676c73` |
-| `--primary`, `--ring`, `--warning` | the person | `#915200` | `#f7b83d` |
+| `--primary`, `--ring`, `--warning` | the person | `#8f5000` | `#f7b83d` |
 | `--primary-foreground` | text on the primary button | `#fefcf7` | `#1c0e00` |
 | `--running`, new | the machine | `#0062ac` | `#6ebcfc` |
 | `--success` | completed | `#1d6835` | `#61cb7c` |

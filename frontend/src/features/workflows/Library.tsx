@@ -132,13 +132,13 @@ export function Library({ active, query, created }: { active: boolean; query: Lo
               <button type="button" className="wf-open m-0 flex min-w-0 flex-1 basis-44 flex-col items-start justify-center gap-0 self-stretch rounded-sm border-transparent bg-transparent px-1 py-[7px] text-left text-foreground hover:enabled:bg-transparent"
                 data-row={'workflows/' + item.id} onClick={() => go('Workflows', item.id)}
                 aria-labelledby={'wf-name-' + item.id} aria-describedby={item.description ? 'wf-about-' + item.id : undefined}>
-                <strong id={'wf-name-' + item.id} className="max-w-full truncate font-[550]" title={item.name}>{item.name}</strong>
+                <strong id={'wf-name-' + item.id} className="max-w-full truncate font-medium" title={item.name}>{item.name}</strong>
                 {item.description && <small id={'wf-about-' + item.id} className="max-w-full truncate" title={item.description}>{item.description}</small>}
               </button>
               <div className="flex flex-wrap items-center gap-2 py-[7px]">
-                <Button variant="outline" className="bg-background" onClick={act('duplicate')}>Duplicate</Button>
-                <Button variant="outline" className="bg-background" onClick={act('export')}>Export</Button>
-                <Button variant="destructive" className="bg-background" onClick={act('delete')}>Delete</Button>
+                <Button variant="outline" onClick={act('duplicate')}>Duplicate</Button>
+                <Button variant="outline" onClick={act('export')}>Export</Button>
+                <Button variant="destructive" onClick={act('delete')}>Delete</Button>
               </div>
             </div>
           })}

@@ -25,7 +25,7 @@ type Panel = 'discard' | 'discardYaml'
 const alert = 'max-h-[24%] flex-none overflow-auto border-b border-border bg-warning/10 px-5 py-2 text-[13px] text-warning'
 const failureBar = 'max-h-[24%] flex-none overflow-auto border-b border-border px-5'
 // One half of the Form | YAML switch, which looks like the theme switch in Settings.
-const half = 'h-[26px] w-auto rounded-[5px] px-2.5 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-input'
+const half = 'h-[26px] w-auto rounded-sm px-2.5 text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_-2px_0_var(--foreground)]'
 const muted = 'text-xs text-muted-foreground'
 
 const workflows = async () => await api.ListWorkflows() ?? []
@@ -279,7 +279,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <div className="inline-flex gap-0.5 rounded-[7px] border border-border p-0.5" role="group" aria-label="View">
+        <div className="inline-flex gap-0.5 rounded-md border border-border bg-card p-0.5" role="group" aria-label="View">
           <Button variant="ghost" size="icon" className={half} data-opens="discardYaml-" aria-pressed={!yaml} disabled={!editing}
             onClick={() => { if (yaml) switchView() }}>Form</Button>
           <Button variant="ghost" size="icon" className={half} aria-pressed={!!yaml} disabled={!editing || !draft.id}

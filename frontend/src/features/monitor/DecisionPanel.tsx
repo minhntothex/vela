@@ -23,7 +23,7 @@ export interface DecisionPanelProps {
 
 // In the decision column the head stacks; above the body it stays on few lines.
 const headClass = 'flex flex-none flex-wrap items-baseline gap-x-2 gap-y-1 min-[1001px]:flex-col min-[1001px]:items-start'
-const kindClass = 'text-[11px] font-semibold'
+const kindClass = 'text-[11px] font-medium'
 const actionsClass = 'mt-auto flex flex-none flex-wrap gap-2 pt-1'
 
 function defaultRerunTargetForGate(detail: RunDetail, gateStepId: string): string {

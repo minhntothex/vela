@@ -26,7 +26,7 @@ export function Conditions({ conditions, references, approval, onChange }: {
       const stale = !!condition.Ref && !references.includes(condition.Ref)
       const update = (changes: Partial<Condition>) => onChange(rows.map((row, n) => n === i ? { ...row, ...changes } : row))
       return <fieldset key={i} className="min-w-0 rounded-md border border-border p-3">
-        <legend className="px-1 text-xs font-semibold whitespace-nowrap">Condition {i + 1}</legend>
+        <legend className="px-1 text-xs font-medium whitespace-nowrap">Condition {i + 1}</legend>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] items-start gap-3">
           <Label>Reference<Select value={condition.Ref} aria-invalid={stale || undefined} onChange={e => update({ Ref: e.target.value })}>
             <option value="">Select a reference</option>

@@ -177,7 +177,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       </div>
       <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
         {screens.map((name, index) => <button key={name}
-          className="relative m-0 h-8 w-full justify-start gap-2.5 rounded-md px-2.5 text-[13px] text-foreground hover:bg-muted focus-visible:outline-offset-1 aria-[current=page]:bg-primary aria-[current=page]:font-[550] aria-[current=page]:text-primary-foreground rail:justify-center rail:px-0 tip:pointer-events-none tip:absolute tip:left-[calc(100%+6px)] tip:rounded-sm tip:bg-foreground tip:px-2 tip:py-1 tip:text-xs tip:whitespace-nowrap tip:text-background tip:content-[attr(aria-label)]"
+          className="relative m-0 h-8 w-full justify-start gap-2.5 rounded-md border border-transparent px-2.5 text-[13px] text-foreground hover:bg-foreground/8 focus-visible:outline-offset-1 aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:[&_svg]:text-primary rail:justify-center rail:px-0 tip:pointer-events-none tip:absolute tip:left-[calc(100%+6px)] tip:rounded-sm tip:bg-foreground tip:px-2 tip:py-1 tip:text-xs tip:whitespace-nowrap tip:text-background tip:content-[attr(aria-label)]"
           aria-label={name} aria-current={screen === name ? 'page' : undefined} aria-keyshortcuts={'Meta+' + (index + 1)}
           onClick={() => navigate(name)}
           onKeyDown={event => {
@@ -227,7 +227,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
         return <div key={note.id} className={cn('toast flex flex-wrap items-center justify-end gap-x-3 border-b border-border py-[5px] last:border-b-0', note.kind)}>
           <span className="flex min-w-0 flex-1 basis-64 items-center gap-2">
             <span className={cn('flex-none', tone)}><Icon name={icon} size={14} /></span>
-            <strong className={cn('flex-none font-[550]', tone)}>{note.title}</strong>
+            <strong className={cn('flex-none', tone)}>{note.title}</strong>
             {note.body && <span className="truncate text-xs text-muted-foreground" title={note.body}>{note.body}</span>}
           </span>
           <Button variant="link" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
