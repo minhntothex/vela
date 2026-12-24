@@ -265,7 +265,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
     {run && draft && <RunDialog workflow={draft} project={run} close={() => { focusNext('[data-run]'); setRun(undefined) }} onStarted={onOpenRun} />}
     {(draft || opening) && <PageHeader>
       {draft ? <Button variant="link" data-opens="discard-" data-page-start disabled={busy} onClick={() => go('Workflows')}>
-        <span><span aria-hidden="true">← </span>Workflows</span>
+        <span className="before:content-['←_']">Workflows</span>
       </Button> : <h2>Workflows</h2>}
     </PageHeader>}
     {draft && <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 px-6 pt-1 pb-4 narrow:px-4 narrow:pb-3">
