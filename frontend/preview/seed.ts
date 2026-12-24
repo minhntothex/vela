@@ -87,6 +87,13 @@ const workflows = [
     ] }),
   workflow('quick-look', { Name: 'Quick look', Inputs: null,
     Steps: [step('look', StepType.Agent, { Profile: 'Scout', Prompt: 'Describe this project in three lines.' })] }),
+  // One prompt is a file, so a rename says that the file is not changed.
+  workflow('project-tour', { Name: 'Project tour', Inputs: null,
+    Steps: [
+      step('outline', StepType.Agent, { Profile: 'Scout', Prompt: 'List the main parts of this project.',
+        Outputs: { outline: file(OutputSource.FinalResponse, 'outline.md') } }),
+      step('explain', StepType.Agent, { Profile: 'Scout', PromptFile: 'prompts/explain.md' }),
+    ] }),
   // Its preview warns: the gate can be skipped, and a step edits files without asking.
   workflow('publish', { Name: 'Publish notes', Inputs: { ticket: { Type: 'string', Required: false } },
     Steps: [

@@ -53,6 +53,33 @@ async function fill(name, value) {
   await set(el, value)
 }
 
+function key(el, name, options) {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options }))
+}
+// A typed ID reaches the draft on Enter, as on leaving the field.
+async function rename(id) {
+  await fill('Step ID', id)
+  key(one('.wf input[aria-label="Step ID"]'), 'Enter')
+  await wait('step ' + id, () => one('.wf [data-step][aria-current="step"] strong')?.textContent === id)
+}
+// Its menu opens on a key, not on click(), and stands outside the screen in the page.
+async function addStep(type) {
+  const opener = await wait('Add step', () => button('Add step'))
+  opener.scrollIntoView({ block: 'nearest' })
+  await wait('hidden Add step', () => visible(opener))
+  key(opener, 'Enter')
+  await press(await wait(type, () => all('[role="menuitem"]').find(el => el.textContent.trim().toLowerCase() === type)), type)
+  await wait(type + ' added', () => !one('[role="menu"]') && one('.wf input[aria-label="Step ID"]') === document.activeElement)
+}
+// Alt and an arrow move the current row.
+async function move(arrow) {
+  const row = await wait('current step', () => one('.wf [data-step][aria-current="step"]'))
+  row.scrollIntoView({ block: 'nearest' })
+  await wait('hidden step row', () => visible(row))
+  key(row, arrow, { altKey: true })
+  await pause()
+}
+
 // A heading squeezed to one letter a line is taller than it is wide.
 async function headings(selector) {
   const found = await wait(selector, () => all(selector).length && all(selector))
@@ -68,10 +95,10 @@ async function exercise(sample) {
   await fill('Workflow name', sample.Name)
   await click('+ Add input')
   await fill('Input name', 'task')
-  await click('Workflow settings')
+  await click('Done')
   for (const [i, step] of sample.Steps.entries()) {
-    if (i) await fill('Add step', step.Type)
-    await fill('Step ID', step.ID)
+    if (i) await addStep(step.Type)
+    await rename(step.ID)
     if (step.Agent) {
       await fill('Agent', step.Agent)
       await fill('Prompt', step.Prompt)
@@ -106,11 +133,11 @@ async function exercise(sample) {
       await fill('Maximum attempts', step.Retry.MaxAttempts)
     }
   }
-  one('.wf ol button').click()
+  one('.wf ol [data-step]').click()
   await pause()
-  await click('Move down')
+  await move('ArrowDown')
   await wait('dependency error', () => one('.wf [role=alert]')?.innerText.includes('before') && button('Save').disabled)
-  await click('Move up')
+  await move('ArrowUp')
   await click('Validate')
   await wait('validation', () => one('.wf header small')?.innerText === 'Valid · Unsaved')
   await click('Save')
@@ -167,7 +194,7 @@ async function exerciseLoops(yaml) {
   const values = [...editor.querySelectorAll('input, select')].map(field => field.value).join()
   if (values !== 'rounds,fix,review,verdict,stop,PASS,3') throw new Error('loop editor shows ' + values)
   if (editor.scrollWidth > editor.clientWidth) throw new Error('loop editor overflows')
-  await click('Workflow settings')
+  await click('Done')
 
   const start = async (mode, preview) => {
     await openRun()

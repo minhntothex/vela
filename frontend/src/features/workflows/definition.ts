@@ -20,6 +20,40 @@ export function newStep(Type: StepType, steps: Step[] = []): Step {
 
 export const validID = (name: string) => /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(name)
 
+// steps.ID and previous.ID: the ID is a whole segment of the reference.
+const producer = /^(\s*(?:steps|previous)\.)([^.\s]+)(?=\.|\s*$)/
+const renameReference = (reference: string, from: string, to: string) =>
+  reference.replace(producer, (match, root: string, id: string) => id === from ? root + to : match)
+
+// Gives the step at `index` another ID. When the old one named this step only, every reference to
+// it follows. `drafts` are inline prompts that are not in use, and follow too. Prompt files and
+// their paths never change.
+export function renameStep(definition: Definition, index: number, to: string, drafts: string[] = []) {
+  const steps = definition.Steps ?? []
+  const from = steps[index].ID
+  const only = from !== '' && steps.filter(step => step.ID === from).length === 1
+  const named = (id: string) => only && id === from ? to : id
+  const reference = (value: string) => only ? renameReference(value, from, to) : value
+  // Cut at braces the way the backend reads a template.
+  const text = (value: string) => value.replace(/{{([\s\S]*?)}}/g, (_, expression: string) => '{{' + reference(expression) + '}}')
+  return {
+    definition: {
+      ...definition,
+      Steps: steps.map((step, i) => ({
+        ...step,
+        ID: i === index ? to : step.ID,
+        Prompt: text(step.Prompt),
+        Args: step.Args && step.Args.map(text),
+        When: step.When && step.When.map(condition => ({ ...condition, Ref: reference(condition.Ref) })),
+        Target: named(step.Target),
+        Evidence: step.Evidence && step.Evidence.map(reference),
+      })),
+      Loops: definition.Loops && definition.Loops.map(loop => ({ ...loop, First: named(loop.First), Last: named(loop.Last) })),
+    },
+    drafts: drafts.map(text),
+  }
+}
+
 // Immediate guidance for edits. Go remains authoritative on validation and save.
 export function stepIssues(definition: Definition) {
   const steps = definition.Steps ?? []

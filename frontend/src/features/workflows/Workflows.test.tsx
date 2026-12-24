@@ -56,15 +56,32 @@ async function editor() {
   await screen.findByLabelText('Prompt')
 }
 
+// A typed ID reaches the draft on Enter, as on leaving the field.
+function rename(value: string) {
+  fill('Step ID', value)
+  fireEvent.keyDown(screen.getByLabelText('Step ID'), { key: 'Enter' })
+}
+const stepList = () => screen.getByRole('list', { name: 'Workflow steps' })
+const stepRows = () => [...stepList().querySelectorAll<HTMLElement>('[data-step]')]
+const move = (key: 'ArrowUp' | 'ArrowDown') => fireEvent.keyDown(stepList().querySelector('[aria-current="step"]')!, { altKey: true, key })
+const arrange = () => fireEvent.click(screen.getByLabelText('Edit steps'))
+async function add(type: 'Agent' | 'Command' | 'Approval') {
+  fireEvent.keyDown(screen.getByLabelText('Add step'), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: type }))
+}
+async function rowAction(id: string, item: string) {
+  fireEvent.keyDown(screen.getByLabelText('Actions for ' + id), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }))
+}
+
 const group = (n: number) => within(screen.getByRole('group', { name: 'Loop ' + n }))
 const choice = (n: number, name: string) => group(n).getByLabelText(name) as HTMLSelectElement
 const set = (n: number, name: string, value: string) => fireEvent.change(choice(n, name), { target: { value } })
 
 test.each([
-  ['renaming', () => fill('Step ID', 'renamed'), 'Step “plan” is not available. Choose another step.'],
   ['disabling', () => click('Disable'), 'Step “plan” is disabled. Enable it or choose another step.'],
-  ['deleting', () => click('Delete step'), 'Step “plan” is not available. Choose another step.'],
-  ['moving', () => click('↓'), 'The first step comes after the last step. Choose steps in workflow order.'],
+  ['deleting', () => click('Delete'), 'Step “plan” is not available. Choose another step.'],
+  ['moving', () => move('ArrowDown'), 'The first step comes after the last step. Choose steps in workflow order.'],
 ])('%s a loop boundary step keeps the loop and names the problem', async (_name, change, problem) => {
   const Loops = [{ ID: 'rounds', First: 'plan', Last: 'build', Until: { Output: 'verdict', NotEquals: 'CHANGES' }, MaxRounds: 3 }]
   // No template reference, so only the loop can be wrong and Validate stays enabled.
@@ -72,15 +89,29 @@ test.each([
   await editor()
   expect(screen.queryByText(/Repeat steps needs fixing/)).toBeNull()
   change()
-  expect(group(1).getByText(problem)).toBeTruthy()
   expect(screen.getByText(/Repeat steps needs fixing/)).toBeTruthy()
+  click('Workflow settings')
+  expect(group(1).getByText(problem)).toBeTruthy()
   expect(choice(1, 'First step').value).toBe('plan')
   expect(choice(1, 'Last step').value).toBe('build')
+  click('Done')
   api.ValidateWorkflow.mockRejectedValue(new Error('Choose existing loop endpoints in workflow order.'))
   click('Validate')
-  expect((await screen.findByText('Choose existing loop endpoints in workflow order.')).getAttribute('role')).toBe('alert')
+  expect((await screen.findByText('Choose existing loop endpoints in workflow order.')).closest('[role="alert"]')).toBeTruthy()
   expect(api.SaveWorkflow).not.toHaveBeenCalled()
+  click('Workflow settings')
   expect(choice(1, 'First step').value).toBe('plan')
+})
+
+test('renaming a loop boundary step takes the loop with it', async () => {
+  const Loops = [{ ID: 'rounds', First: 'plan', Last: 'build', Until: { Output: 'verdict', NotEquals: 'CHANGES' }, MaxRounds: 3 }]
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Loops, Steps: [{ ...plan, Timeout: 60e9 }, { ...build, Args: null, Timeout: 60e9 }] } })
+  await editor()
+  rename('renamed')
+  expect(screen.queryByText(/Repeat steps needs fixing/)).toBeNull()
+  click('Workflow settings')
+  expect(choice(1, 'First step').value).toBe('renamed')
+  expect(choice(1, 'Last step').value).toBe('build')
 })
 
 test('two loops survive the form, the YAML tab and the form again', async () => {
@@ -95,6 +126,7 @@ test('two loops survive the form, the YAML tab and the form again', async () => 
   await library()
   click('Release')
   await screen.findByLabelText('Step ID')
+  click('Workflow settings')
   for (const [n, id] of [[1, 'a'], [2, 'b']] as const) {
     click('+ Add loop')
     set(n, 'First step', id)
@@ -103,6 +135,7 @@ test('two loops survive the form, the YAML tab and the form again', async () => 
   }
   set(2, 'Stop rule', 'stop')
   set(2, 'Verdict value', 'PASS')
+  click('Done')
   click('YAML')
   expect(await screen.findByText('Save form changes before opening YAML.')).toBeTruthy()
 
@@ -124,6 +157,7 @@ test('two loops survive the form, the YAML tab and the form again', async () => 
   click('Save')
   await screen.findByText('Saved locally · Review before use')
   expect(stored.definition.Loops).toEqual(loops)
+  click('Workflow settings')
   expect(choice(1, 'Stop rule').value).toBe('repeat')
   expect(choice(1, 'Verdict value').value).toBe('CHANGES')
   expect(choice(2, 'Stop rule').value).toBe('stop')
@@ -134,7 +168,9 @@ test('two loops survive the form, the YAML tab and the form again', async () => 
 test('a changed loop or required output reloads the condition choices', async () => {
   await editor()
   await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(1))
+  click('Workflow settings')
   click('+ Add loop')
+  click('Done')
   await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(2))
   expect(api.ConditionReferences.mock.lastCall?.[0].Loops).toHaveLength(1)
   click('Outputs (1)')
@@ -205,13 +241,6 @@ test('form guidance rejects disabled previous producers and keeps self and requi
   expect(stepIssues({ ...enabled, Steps: [optional, enabled.Steps[1]] })[0]).toContain('Use a required previous output from the same loop.')
 })
 
-// A *ByRole query over the whole editor computes a role and name for every element.
-// Find the button by its label, then check its role and name among its siblings.
-function button(name: string) {
-  const parent = screen.getByLabelText(name, { selector: 'button' }).parentElement!
-  return within(parent).getByRole('button', { name })
-}
-
 test('condition drafts survive navigation and reorder for every step kind', async () => {
   api.ConditionReferences.mockImplementation(async (_definition, index) => index === 0 ? ['inputs.ticket'] : ['inputs.ticket', 'steps.plan.outputs.spec.content'])
   await editor()
@@ -230,9 +259,10 @@ test('condition drafts survive navigation and reorder for every step kind', asyn
   fill('Selected step', '0')
   expect((screen.getByLabelText('Value') as HTMLTextAreaElement).value).toBe('  {{literal}}\n雪  ')
   fill('Value', '')
-  fireEvent.click(button('Move down'))
+  move('ArrowDown')
+  expect(stepRows()[1].textContent).toContain('plan')
   expect((screen.getByLabelText('Value') as HTMLTextAreaElement).value).toBe('')
-  fireEvent.click(button('Move up'))
+  move('ArrowUp')
   fireEvent.click(screen.getByText('Validate'))
   await waitFor(() => expect(api.ValidateWorkflow).toHaveBeenCalled())
   expect(api.ValidateWorkflow.mock.lastCall?.[0].Steps[0].When).toEqual([{ Ref: 'inputs.ticket', Test: 'equals', Value: '' }])
@@ -315,9 +345,9 @@ test('coalesces automatic calls and avoids reference reloads for literal edits',
     await act(async () => { await vi.advanceTimersByTimeAsync(250) })
     expect(api.WorkflowWarnings).toHaveBeenCalledTimes(1)
     expect(api.ConditionReferences).not.toHaveBeenCalled()
-    fill('Step ID', 'one')
-    fill('Step ID', 'two')
-    fill('Step ID', 'three')
+    rename('one')
+    rename('two')
+    rename('three')
     await act(async () => { await vi.advanceTimersByTimeAsync(250) })
     expect(api.ConditionReferences).toHaveBeenCalledTimes(1)
     expect(api.WorkflowWarnings).toHaveBeenCalledTimes(2)
@@ -377,7 +407,7 @@ test('Insert variable uses the current draft, replaces the selection and returns
   expect(prompt.value).toBe('Before old after')
   click('Insert variable')
   fireEvent.click(await screen.findByRole('menuitem', { name: refs[1] }))
-  expect(api.PromptReferences).toHaveBeenCalledWith(expect.objectContaining({ Name: 'Release' }), 0, '')
+  expect(api.PromptReferences).toHaveBeenCalledWith(expect.objectContaining({ Name: 'Release' }), 0, 'existing')
   expect(prompt.value).toBe('Before ' + refs[1] + ' after')
   expect(document.activeElement).toBe(prompt)
   expect(prompt.selectionStart).toBe(7 + refs[1].length)
@@ -399,7 +429,7 @@ test('Copy variable preserves the prompt file path and confirms only successful 
     fill('Selected step', '1')
     click('Copy variable')
     fireEvent.click(await screen.findByRole('menuitem', { name: ref }))
-    expect(api.PromptReferences).toHaveBeenCalledWith(expect.objectContaining({ Steps: [plan, review] }), 1, '')
+    expect(api.PromptReferences).toHaveBeenCalledWith(expect.objectContaining({ Steps: [plan, review] }), 1, 'existing')
     await screen.findByText('Copied ' + ref + ' to the clipboard.')
     expect(writeText).toHaveBeenCalledWith(ref)
     click('Copy variable')
@@ -435,10 +465,10 @@ test('inline and file drafts survive source changes, step navigation and renamin
   fill('Project-relative path', 'draft.md')
   fill('Prompt source', 'inline')
   screen.getByDisplayValue('New unsaved work')
-  fill('Step ID', 'renamed')
+  rename('renamed')
   fill('Prompt source', 'file')
   screen.getByDisplayValue('draft.md')
-  fill('Step ID', 'plan')
+  rename('plan')
   click('Save')
   await screen.findByText('Saved locally')
   fill('Prompt source', 'inline')
@@ -461,13 +491,14 @@ test.each([0, 1])('dragging the unselected agent onto selected index %i follows 
   fill('Prompt source', 'file')
   fill('Project-relative path', 'inactive.md')
   fill('Prompt source', 'inline')
-  fill('Step ID', 'renamed')
+  rename('renamed')
   fill('Selected step', '1')
   fill('Prompt source', 'inline')
   fill('Prompt', 'Inactive text')
   fill('Prompt source', 'file')
   fill('Selected step', String(selected))
-  const rows = within(screen.getByRole('list', { name: 'Workflow steps' })).getAllByRole('button')
+  arrange()
+  const rows = stepRows()
   const dataTransfer = { setData: vi.fn(), effectAllowed: '' }
   fireEvent.dragStart(rows[1 - selected], { dataTransfer })
   fireEvent.dragOver(rows[selected], { dataTransfer })
@@ -492,13 +523,14 @@ test('create and edit a version with declared inputs, outputs and separate comma
   fill('Workflow name', 'Deliver')
   click('+ Add input')
   fill('Input name', 'task')
-  fill('Step ID', 'plan')
+  click('Done')
+  rename('plan')
   fill('Prompt', 'Write {{ inputs.task }}')
   click('Outputs (0)')
   click('+ Add output')
   fill('Output name', 'plan')
   fill('Artifact filename', 'plan.md')
-  fill('Add step', 'command')
+  await add('Command')
   fill('Executable', 'go')
   click('+ Add argument')
   fill('Argument 1', 'two words')
@@ -526,23 +558,24 @@ test('create and edit a version with declared inputs, outputs and separate comma
 
 test('drag and keyboard reorder report the affected dependency and block saving until fixed', async () => {
   await editor()
-  const list = within(screen.getByRole('list', { name: 'Workflow steps' }))
-  const rows = list.getAllByRole('button')
+  arrange()
+  const rows = stepRows()
   const dataTransfer = { setData: vi.fn(), effectAllowed: '' }
   fireEvent.dragStart(rows[0], { dataTransfer })
   fireEvent.dragOver(rows[1], { dataTransfer })
   fireEvent.drop(rows[1], { dataTransfer })
   expect(screen.getByRole('alert').textContent).toContain('Move “plan” before “approve”')
-  expect(list.getAllByRole('button')[0].textContent).toContain('supply “spec”')
+  expect(stepRows()[0].textContent).toContain('supply “spec”')
   click('Save')
   expect(api.SaveWorkflow).not.toHaveBeenCalled()
-  fireEvent.keyDown(list.getByRole('button', { current: 'step' }), { altKey: true, key: 'ArrowUp' })
+  move('ArrowUp')
+  screen.getByText('plan moved to 1 of 3')
   expect(screen.queryByRole('alert')).toBeNull()
   expect(document.activeElement).toBe(rows[0])
   fireEvent.keyDown(rows[0], { key: 'ArrowDown' })
-  fireEvent.click(screen.getByLabelText('Move down'))
+  move('ArrowDown')
   expect(screen.getByRole('alert').textContent).toContain('before its target “build”')
-  fireEvent.click(screen.getByLabelText('Move up'))
+  move('ArrowUp')
   fill('Reason', 'Check the plan')
   click('Save')
   await screen.findByText('Saved locally')
@@ -556,12 +589,14 @@ test('step changes expose invalid references immediately and preserve unsaved te
   click('Disable')
   expect(screen.getByRole('alert').textContent).toContain('Enable “plan”')
   click('Enable')
-  click('Duplicate step')
+  click('Duplicate')
   expect((screen.getByLabelText('Step ID') as HTMLInputElement).value).toBe('plan_copy')
-  click('Delete step')
-  fill('Step ID', 'renamed')
-  expect(screen.getByRole('alert').textContent).toContain('Restore “plan”')
-  fill('Step ID', 'plan')
+  click('Delete')
+  fill('Selected step', '1')
+  fill('Evidence 1', 'steps.gone.outputs.spec')
+  expect(screen.getByRole('alert').textContent).toContain('Restore “gone”')
+  fill('Evidence 1', 'steps.plan.outputs.spec')
+  fill('Selected step', '0')
   fill('Prompt source', 'file')
   fill('Project-relative path', 'prompts/plan.md')
   api.SaveWorkflow.mockRejectedValue(new Error('private details'))
@@ -979,4 +1014,216 @@ test('a missing workflow says so and leads back to the list', async () => {
   click('Back to workflows')
   await screen.findByText('Release')
   expect(hash()).toBe('#/workflows')
+})
+
+const stepID = () => screen.getByLabelText('Step ID') as HTMLInputElement
+const disabled = (text: string) => (screen.getByText(text) as HTMLButtonElement).disabled
+const focused = (target: () => Element) => waitFor(() => expect(document.activeElement).toBe(target()))
+
+test('a typed step ID is an unsaved edit at once, and the first click on Save stores it', async () => {
+  await editor()
+  expect(disabled('Save')).toBe(true)
+  stepID().focus()
+  fireEvent.change(stepID(), { target: { value: 'design' } })
+  // Enabled while still typing: the click that leaves the field must not be lost.
+  expect(disabled('Save')).toBe(false)
+  expect(disabled('Run…')).toBe(true)
+  screen.getByText('Unsaved')
+  expect(stepRows()[0].textContent).toContain('plan')
+  const save = screen.getByText('Save')
+  // As a press does: focus leaves the field first, then the click arrives.
+  act(() => save.focus())
+  fireEvent.click(save)
+  await screen.findByText('Saved locally')
+  const steps = api.SaveWorkflow.mock.lastCall![0].definition.Steps
+  expect(steps[0].ID).toBe('design')
+  expect(steps[1].Evidence).toEqual(['steps.design.outputs.spec'])
+  expect(steps[2].Args[0]).toBe('{{ steps.design.outputs.spec.path }}')
+  // No step read a prompt file at the rename, so a file added later calls for nothing.
+  fill('Prompt source', 'file')
+  fill('Project-relative path', 'later.md')
+  expect(screen.queryByText(/References in prompt files/)).toBeNull()
+})
+
+test('a refused step ID stays in its field with the reason, and Escape takes it back', async () => {
+  const shortcut = vi.fn()
+  await editor()
+  for (const [text, reason] of [
+    ['', 'Enter a step ID.'],
+    ['a b', 'Use letters, numbers, underscores or internal hyphens.'],
+    ['build', 'Another step already uses this ID.'],
+  ]) {
+    rename(text)
+    fireEvent.blur(stepID())
+    expect(screen.getByRole('alert').textContent).toBe(reason)
+    expect(stepID().value).toBe(text)
+    expect(stepRows()[0].textContent).toContain('plan')
+    expect([disabled('Save'), disabled('Validate'), disabled('Run…')]).toEqual([true, true, true])
+  }
+  window.addEventListener('keydown', shortcut)
+  try {
+    fireEvent.keyDown(stepID(), { key: 'Escape' })
+    expect(shortcut).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener('keydown', shortcut)
+  }
+  expect(stepID().value).toBe('plan')
+  expect(screen.queryByRole('alert')).toBeNull()
+  screen.getByText('Saved locally')
+  expect(disabled('Save')).toBe(true)
+})
+
+test('leaving with a typed step ID asks first, and leaving the screen puts it in the draft', async () => {
+  const view = render(<Workflows active />)
+  fireEvent.click(await screen.findByText('Release'))
+  await screen.findByLabelText('Prompt')
+  stepID().focus()
+  fireEvent.change(stepID(), { target: { value: 'design' } })
+  view.rerender(<Workflows active={false} />)
+  view.rerender(<Workflows active />)
+  expect(stepRows()[0].textContent).toContain('design')
+  fill('Step ID', 'draft')
+  click('Workflows')
+  await question()
+})
+
+test('a row menu acts on its own row, and focus follows what it did', async () => {
+  await editor()
+  await rowAction('build', 'Disable')
+  expect(stepRows()[2].textContent).toContain('Disabled')
+  expect(stepID().value).toBe('plan')
+  await rowAction('build', 'Enable')
+  await rowAction('approve', 'Duplicate')
+  expect(stepRows().map(row => row.querySelector('strong')!.textContent)).toEqual(['plan', 'approve', 'approve_copy', 'build'])
+  await focused(() => stepRows()[2])
+  await rowAction('approve_copy', 'Delete')
+  await focused(() => stepRows()[1])
+  // A row that is not selected goes, and the selection stays on its step.
+  fill('Selected step', '0')
+  await rowAction('build', 'Delete')
+  await focused(() => stepRows()[1])
+  expect(stepID().value).toBe('plan')
+  await rowAction('approve', 'Delete')
+  await rowAction('plan', 'Delete')
+  await focused(() => screen.getByLabelText('Add step'))
+  screen.getByText('Add a step to start editing.')
+
+  await add('Approval')
+  await focused(stepID)
+  expect([stepID().value, stepID().selectionStart, stepID().selectionEnd]).toEqual(['approval', 0, 8])
+  await add('Command')
+  await focused(stepID)
+  expect(stepRows().map(row => row.querySelector('strong')!.textContent)).toEqual(['approval', 'command'])
+  // The same from the step's own header.
+  click('Delete')
+  expect(document.activeElement).toBe(stepRows()[0])
+})
+
+test('rows are dragged only in edit mode, and Alt-arrows move them without it', async () => {
+  await editor()
+  const handles = () => stepRows().map(row => [row.getAttribute('draggable'), row.textContent!.includes('⠿')])
+  // Each row's menu button follows it, and Tab reaches the one of the current row.
+  const menus = () => stepRows().map(row => (row.nextElementSibling as HTMLElement).tabIndex)
+  expect(handles()).toEqual(Array(3).fill(['false', false]))
+  expect(menus()).toEqual([0, -1, -1])
+  move('ArrowDown')
+  screen.getByText('plan moved to 2 of 3')
+  expect(menus()).toEqual([-1, 0, -1])
+  expect(screen.getByLabelText('Edit steps').getAttribute('aria-pressed')).toBe('false')
+  arrange()
+  expect(screen.getByLabelText('Edit steps').getAttribute('aria-pressed')).toBe('true')
+  expect(handles()).toEqual(Array(3).fill(['true', true]))
+})
+
+test('the settings dialog keeps its edits, its keys and the focus that opened it', async () => {
+  const shortcut = vi.fn()
+  await editor()
+  const trigger = screen.getByText('Workflow settings').closest('button')!
+  trigger.focus()
+  fireEvent.click(trigger)
+  const dialog = screen.getByRole('dialog', { name: 'Workflow settings' })
+  window.addEventListener('keydown', shortcut)
+  try {
+    fireEvent.keyDown(screen.getByLabelText('Workflow name'), { key: '3', metaKey: true })
+    expect(shortcut).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener('keydown', shortcut)
+  }
+  fill('Workflow name', 'Deliver')
+  fill('Description', 'Ships one change.')
+  expect(screen.queryByText(/of 500 characters/)).toBeNull()
+  click('+ Add input')
+  click('+ Add input')
+  const second = () => screen.getAllByLabelText('Input name')[1] as HTMLInputElement
+  fireEvent.change(second(), { target: { value: 'input' } })
+  expect([second().value, screen.getByRole('alert').textContent]).toEqual(['input', 'This name is already used.'])
+  fireEvent.blur(second())
+  expect([second().value, screen.queryByRole('alert')]).toEqual(['input_2', null])
+  // Escape reaches a modal dialog as `cancel`.
+  fireEvent(dialog, new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(trigger)
+  screen.getByRole('heading', { name: 'Deliver' })
+  screen.getByTitle('Ships one change.')
+  screen.getByText('Unsaved')
+  expect(api.SaveWorkflow).not.toHaveBeenCalled()
+  click('Workflow settings')
+  fill('Description', 'x'.repeat(450))
+  screen.getByText('450 of 500 characters')
+  click('Done')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  click('Save')
+  await screen.findByText('Saved locally')
+  expect(api.SaveWorkflow.mock.lastCall![0].definition).toMatchObject({ Name: 'Deliver', Description: 'x'.repeat(450),
+    Inputs: { input: { Required: true }, input_2: { Required: true } } })
+})
+
+test('a new workflow has no YAML until it is saved', async () => {
+  await library()
+  click('+ New workflow')
+  const yaml = () => screen.getByText('YAML') as HTMLButtonElement
+  expect([yaml().disabled, yaml().title]).toEqual([true, 'Save the workflow first to open its YAML.'])
+  click('Save')
+  await screen.findByText('Saved locally')
+  expect(yaml().disabled).toBe(false)
+  expect(screen.getByText('Form').getAttribute('aria-pressed')).toBe('true')
+  // It now has the ID that project context is suggested for.
+  api.PromptReferences.mockResolvedValue([])
+  click('Insert variable')
+  await screen.findByText('No variables available for this step.')
+  expect(api.PromptReferences.mock.lastCall?.[2]).toBe('saved')
+})
+
+test('the inactive prompt follows a rename and stays through a move and a duplicate', async () => {
+  const review = { ...newStep(StepType.Agent), ID: 'review', Prompt: '{{ steps.plan.outputs.spec.content }}' }
+  api.GetWorkflow.mockResolvedValue({ ...saved, definition: { ...saved.definition, Steps: [plan, review] } })
+  await editor()
+  fill('Selected step', '1')
+  fill('Prompt source', 'file')
+  fill('Project-relative path', 'review.md')
+  fill('Selected step', '0')
+  rename('design')
+  screen.getByText('References in prompt files are not changed. Update them by hand.')
+  fill('Selected step', '1')
+  move('ArrowUp')
+  move('ArrowDown')
+  click('Duplicate')
+  expect(stepID().value).toBe('review_copy')
+  fill('Selected step', '1')
+  fill('Prompt source', 'inline')
+  screen.getByDisplayValue('{{ steps.design.outputs.spec.content }}')
+})
+
+test('profiles and condition references that fail to load say so and can be tried again', async () => {
+  api.ListProfiles.mockRejectedValueOnce(new Error('private details'))
+  api.ConditionReferences.mockRejectedValueOnce(new Error('private details'))
+  await editor()
+  for (const name of ['the agent profiles', 'condition references']) {
+    const failure = (await screen.findByText('Could not load ' + name + '.')).closest('[role="alert"]')!
+    fireEvent.click(within(failure.parentElement!).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText('Could not load ' + name + '.')).toBeNull())
+  }
+  screen.getByRole('option', { name: 'Quick' })
+  await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(2))
+  expect(screen.queryByText(/private details/)).toBeNull()
 })

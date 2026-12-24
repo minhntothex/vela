@@ -7,6 +7,7 @@ import { newStep, StepType } from './definition'
 const api = vi.hoisted(() => ({
   ListProjects: vi.fn(), ProjectLogo: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
   ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ListProfiles: vi.fn(),
+  ConditionReferences: vi.fn(),
   PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
@@ -33,6 +34,7 @@ beforeEach(() => {
   api.ListProjects.mockResolvedValue([project])
   api.ProjectLogo.mockResolvedValue('')
   api.ListProfiles.mockResolvedValue([])
+  api.ConditionReferences.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)
   api.ConfirmWorkflow.mockResolvedValue(undefined)
   api.PreviewRun.mockResolvedValue(preview)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConditionReferences, ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
-import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Button } from '../../components/ui/button'
+import { LoadFailed, useLoad } from '../../components/LoadState'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { Select } from '../../components/ui/select'
@@ -9,7 +9,7 @@ import { Textarea } from '../../components/ui/textarea'
 import { OutputSource, StepType, uniqueID, validID, type Definition, type Step, type Output } from './definition'
 import { PromptField } from './PromptField'
 import { Conditions } from './Conditions'
-import { loopProblem, RepeatSteps } from './RepeatSteps'
+import { RepeatSteps } from './RepeatSteps'
 
 const grid = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] items-start gap-x-4 gap-y-3'
 const line = 'flex flex-wrap items-end gap-2'
@@ -22,6 +22,8 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
   children?: (value: T, patch: (updates: Partial<T>) => void) => ReactNode
 }) {
   const entries = Object.entries(values ?? {}) as [string, T][]
+  // A name that another row holds is not taken over. The field keeps what was typed until it is left.
+  const [taken, setTaken] = useState<{ row: number; name: string }>()
   return <div className="flex flex-col gap-2">
     {entries.map(([name, value], i) => {
       function replace(key: string, next: T) {
@@ -33,15 +35,19 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
       return <fieldset key={i} className="min-w-0 rounded-md border border-border p-3">
         <div className="flex flex-col gap-2">
           <div className={line}>
-            <Label className="flex-1 basis-32">{title} name<Input value={name} onChange={e => {
-              const key = e.target.value
-              if (!Object.hasOwn(values!, key)) replace(key, value)
-            }} /></Label>
+            <Input aria-label={title + ' name'} placeholder={title + ' name'} className="w-auto flex-1 basis-32"
+              value={taken?.row === i ? taken.name : name} onBlur={() => setTaken(undefined)} onChange={e => {
+                const key = e.target.value
+                setTaken(key !== name && Object.hasOwn(values!, key) ? { row: i, name: key } : undefined)
+                if (!Object.hasOwn(values!, key)) replace(key, value)
+              }} />
             <label className="flex min-h-[30px] items-center gap-1.5"><input type="checkbox" className="m-0" checked={value.Required}
               onChange={e => replace(name, { ...value, Required: e.target.checked })} />Required</label>
             <Button variant="outline" onClick={() => change(Object.fromEntries(entries.filter((_, n) => n !== i)))}>Remove {title.toLowerCase()}</Button>
           </div>
-          {!validID(name) && <small className="text-destructive">Enter a unique identifier.</small>}
+          {taken?.row === i
+            ? <small role="alert" className="text-destructive">This name is already used.</small>
+            : !validID(name) && <small className="text-destructive">Enter a unique identifier.</small>}
           {children?.(value, patch)}
         </div>
       </fieldset>
@@ -52,17 +58,22 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
 }
 
 export function Settings({ definition, update }: { definition: Definition; update: (next: Definition) => void }) {
-  return <details className="wf-settings border-b border-border">
-    <summary className="py-3">Workflow settings{definition.Loops?.some(loop => loopProblem(loop, definition.Steps ?? [])) &&
-      <small className="text-destructive"> · Repeat steps needs fixing</small>}</summary>
-    <div className="flex flex-col gap-3 pb-4">
-      <Label>Workflow name<Input value={definition.Name} onChange={e => update({ ...definition, Name: e.target.value })} /></Label>
-      <NamedFields<{ Type: string; Required: boolean }> title="Input" values={definition.Inputs} create={() => ({ Type: 'string', Required: true })}
-        change={Inputs => update({ ...definition, Inputs })} />
-      <RepeatSteps definition={definition} update={update} />
+  const description = definition.Description ?? ''
+  return <div className="wf-settings flex flex-col gap-3">
+    <Label>Workflow name<Input value={definition.Name} onChange={e => update({ ...definition, Name: e.target.value })} /></Label>
+    <div className="flex flex-col gap-1">
+      <Label>Description<Textarea rows={3} maxLength={500} className="font-sans text-[13px]" value={description}
+        onChange={e => update({ ...definition, Description: e.target.value })} /></Label>
+      {description.length >= 450 && <small className="self-end">{description.length} of 500 characters</small>}
     </div>
-  </details>
+    <NamedFields<{ Type: string; Required: boolean }> title="Input" values={definition.Inputs} create={() => ({ Type: 'string', Required: true })}
+      change={Inputs => update({ ...definition, Inputs })} />
+    <RepeatSteps definition={definition} update={update} />
+  </div>
 }
+
+export const PROFILES_CHANGED = 'vela-profiles-changed'
+const readProfiles = async () => await ListProfiles() ?? []
 
 function Items({ label, values, change }: { label: string; values: string[] | null; change: (next: string[]) => void }) {
   const root = useRef<HTMLDivElement>(null)
@@ -82,25 +93,21 @@ function Items({ label, values, change }: { label: string; values: string[] | nu
   </div>
 }
 
-export const PROFILES_CHANGED = 'vela-profiles-changed'
-
 function ProfileField({ agent, value, change }: { agent: string; value: string; change: (next: string) => void }) {
-  const [profiles, set] = useState<Profile[]>()
-  useEffect(() => {
-    let current = true
-    const load = () => ListProfiles().then(v => { if (current) set(v ?? []) }, () => { if (current) set(undefined) })
-    load()
-    window.addEventListener(PROFILES_CHANGED, load)
-    return () => { current = false; window.removeEventListener(PROFILES_CHANGED, load) }
-  }, [])
-  const options = (profiles ?? []).filter(p => p.agent === agent)
+  const profiles = useLoad(readProfiles, PROFILES_CHANGED)
+  const select = useRef<HTMLSelectElement>(null)
+  const options = (profiles.data ?? []).filter(p => p.agent === agent)
   // A workflow may name a profile by name or ID, so the matching option keeps the stored form.
   const stored = options.some(p => p.name === value || p.id === value)
-  return <Label>Profile<Select value={value} onChange={e => change(e.target.value)}>
-    <option value="">Project default</option>
-    {options.map(p => <option key={p.id} value={p.id === value ? p.id : p.name}>{p.name}</option>)}
-    {value && !stored && <option value={value}>{value}{profiles && ' (not found)'}</option>}
-  </Select></Label>
+  return <div className="flex min-w-0 flex-col gap-1">
+    <Label>Profile<Select ref={select} value={value} onChange={e => change(e.target.value)}>
+      <option value="">Project default</option>
+      {options.map(p => <option key={p.id} value={p.id === value ? p.id : p.name}>{p.name}</option>)}
+      {value && !stored && <option value={value}>{value}{profiles.data && ' (not found)'}</option>}
+    </Select></Label>
+    {profiles.error !== undefined && <LoadFailed {...profiles} name="the agent profiles"
+      refresh={() => { select.current?.focus(); profiles.refresh() }} />}
+  </div>
 }
 
 export function Fields({ definition, index, step, patch, file, switchSource, active, workflowID = '' }: {
@@ -118,21 +125,22 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
   const source = agent ? OutputSource.FinalResponse : OutputSource.Stdout
   const choiceKey = JSON.stringify([Object.keys(definition.Inputs ?? {}), definition.Loops, definition.Steps?.map(s =>
     [s.ID, s.Type, s.Disabled, Object.entries(s.Outputs ?? {}).map(([name, output]) => [name, output?.Required])])])
-  const [choices, setChoices] = useState<{ key: string; index: number; refs?: string[] }>()
+  const [choices, setChoices] = useState<{ key: string; index: number; refs?: string[]; error?: unknown }>()
+  const [retries, retry] = useState(0)
+  const when = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!active) { setChoices(undefined); return }
     let current = true
     const timer = setTimeout(() => {
       Promise.resolve().then(() => ConditionReferences(definition, index, workflowID)).then(refs => {
         if (current) setChoices({ key: choiceKey, index, refs: refs ?? [] })
-      }, () => { if (current) setChoices({ key: choiceKey, index }) })
+      }, (error: unknown) => { if (current) setChoices({ key: choiceKey, index, error }) })
     }, 250)
     return () => { current = false; clearTimeout(timer) }
-  }, [active, choiceKey, index, workflowID])
+  }, [active, choiceKey, index, workflowID, retries])
   const currentChoices = choices?.key === choiceKey && choices.index === index ? choices : undefined
   return <>
     <div className={grid}>
-      <Label>Step ID<Input value={step.ID} onChange={e => patch({ ID: e.target.value })} /></Label>
       {agent && <>
         <Label>Agent<Select value={step.Agent} onChange={e => patch({ Agent: e.target.value })}>
           <option value="claude">Claude Code</option><option value="codex">Codex</option>
@@ -144,10 +152,15 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
       {step.Type === StepType.Approval && <Label>Target step ID<Input value={step.Target}
         onChange={e => patch({ Target: e.target.value })} /></Label>}
     </div>
-    <div className="flex flex-col gap-1">
+    <div ref={when} className="flex flex-col gap-1">
       <Conditions conditions={step.When} references={currentChoices?.refs ?? [...new Set(step.When?.map(c => c.Ref).filter(Boolean) ?? [])]}
         approval={step.Type === StepType.Approval} onChange={When => patch({ When })} />
-      {currentChoices && !currentChoices.refs && <small>Could not load condition references. Try editing again.</small>}
+      {currentChoices && !currentChoices.refs && <LoadFailed name="condition references" error={currentChoices.error} refresh={() => {
+        // The failure and its button go, so focus moves to the section's own button first.
+        when.current?.querySelector<HTMLButtonElement>('section > button')?.focus()
+        setChoices(undefined)
+        retry(n => n + 1)
+      }} />}
     </div>
     {agent && <PromptField key={String(file)} definition={definition} index={index} workflowID={workflowID} file={file}
       switchSource={switchSource} value={file ? step.PromptFile : step.Prompt}
