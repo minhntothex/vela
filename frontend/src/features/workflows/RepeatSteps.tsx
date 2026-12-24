@@ -44,11 +44,11 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
       ? null : total + (last - first + 1) * (loop.MaxRounds - 1) + 1
   }, steps.length)
 
-  return <section ref={section} aria-label="Repeat steps" className="wf-repeat flex flex-col gap-2">
+  return <section ref={section} aria-label="Repeat steps" className="wf-repeat flex flex-col gap-2 border-t border-border pt-3">
     <h3 className="text-[13px]">Repeat steps</h3>
     {loops.length > 0 && <small>{expanded === null ? 'Choose valid steps and rounds to count steps.' : `${expanded} of 100 expanded steps`}</small>}
     {loops.length > 0 && expanded !== null && expanded > 100 && <small className="text-destructive">Reduce loops to at most 100 expanded steps.</small>}
-    {loops.map((loop, index) => {
+    {loops.length > 0 && <div className="divide-y divide-border">{loops.map((loop, index) => {
       const last = steps.find(step => step.ID === loop.Last)
       const outputs = Object.entries(last?.Outputs ?? {}).filter(([, output]) => output?.Source === OutputSource.FinalLine)
       const choices = last?.Outputs?.[loop.Until.Output]?.Values ?? []
@@ -57,8 +57,9 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
       const until = (value: string, repeat = repeats) => replace(index, { ...loop,
         Until: repeat ? { Output: loop.Until.Output, NotEquals: value } : { Output: loop.Until.Output, Equals: value } })
       const problem = loopProblem(loop, steps)
-      return <fieldset key={index} data-loop={index} className="min-w-0 rounded-md border border-border p-3">
-        <legend className="px-1 text-xs font-medium whitespace-nowrap">Loop {index + 1}</legend>
+      // The hairline is on a box of its own: a legend would sit in a border of the fieldset.
+      return <div key={index} className="py-3 first:pt-0"><fieldset data-loop={index} className="min-w-0">
+        <legend className="mb-2 text-xs font-medium whitespace-nowrap">Loop {index + 1}</legend>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] items-start gap-3">
         <Label>Loop ID<Input value={loop.ID} onChange={e => replace(index, { ...loop, ID: e.target.value })} /></Label>
         {(!validID(loop.ID) || loops.some((other, i) => i !== index && other.ID === loop.ID)) &&
@@ -105,8 +106,8 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
           update({ ...definition, Loops: loops.filter((_, i) => i !== index) })
         }}>Remove</Button>
         </div>
-      </fieldset>
-    })}
+      </fieldset></div>
+    })}</div>}
     <Button type="button" variant="link" className="self-start" data-add-loop onClick={() => {
       focus.current = `[data-loop="${loops.length}"] input`
       update({ ...definition, Loops: [...loops, { ID: uniqueID('loop', loops.map(loop => loop.ID)), First: '', Last: '', Until: { Output: '', NotEquals: 'CHANGES' }, MaxRounds: 5 }] })

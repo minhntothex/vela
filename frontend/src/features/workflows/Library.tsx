@@ -10,10 +10,14 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
+import { cn } from '../../lib/utils'
 import { go } from '../../route'
-import { Section, useAction } from '../shared'
+import { skeletonInPanel } from '../executions/RunRow'
+import { useAction } from '../shared'
 import type { Workflow, WorkflowSummary } from './definition'
 import { safeBackendReason } from './safeBackendReason'
+
+const panel = 'overflow-hidden rounded-xl border border-border bg-card'
 
 // Opens a workflow that an action has just made.
 type Created = (workflow: Workflow, message?: string) => void
@@ -119,29 +123,33 @@ export function Library({ active, query, created }: { active: boolean; query: Lo
       <Button data-row="workflows/new" onClick={() => go('Workflows', 'new')}>+ New workflow</Button>
     </PageHeader>
     <section className="page scroll flex-1" aria-label="Workflow library">
-      <div className="max-w-[760px] text-[13px]">
-        <Section title="Local workflows">
+      <div className="text-[13px]">
+        <div className="mt-1 mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-3">
+          <h3 className="text-[14px]">Local workflows</h3>
           <Button variant="link" data-refresh disabled={query.loading} aria-busy={query.loading || undefined} onClick={query.refresh}>Refresh</Button>
-        </Section>
-        <LoadState query={query} name="local workflows" skeleton={<Skeleton />}
-          empty={list => !list.length && 'Create a workflow or import a YAML file to get started.'}>
-          {list => list.map(item => {
-            const act = (action: 'duplicate' | 'export' | 'delete') => (event: { currentTarget: Element }) =>
-              setOpen({ action, item, opener: event.currentTarget })
-            return <div className="flex min-h-[52px] flex-wrap items-center gap-x-2 border-b border-border px-1 hover:bg-muted" key={item.id}>
-              <button type="button" className="wf-open m-0 flex min-w-0 flex-1 basis-44 flex-col items-start justify-center gap-0 self-stretch rounded-sm border-transparent bg-transparent px-1 py-[7px] text-left text-foreground hover:enabled:bg-transparent"
-                data-row={'workflows/' + item.id} onClick={() => go('Workflows', item.id)}
-                aria-labelledby={'wf-name-' + item.id} aria-describedby={item.description ? 'wf-about-' + item.id : undefined}>
-                <strong id={'wf-name-' + item.id} className="max-w-full truncate font-medium" title={item.name}>{item.name}</strong>
-                {item.description && <small id={'wf-about-' + item.id} className="max-w-full truncate" title={item.description}>{item.description}</small>}
-              </button>
-              <div className="flex flex-wrap items-center gap-2 py-[7px]">
-                <Button variant="outline" onClick={act('duplicate')}>Duplicate</Button>
-                <Button variant="outline" onClick={act('export')}>Export</Button>
-                <Button variant="destructive" onClick={act('delete')}>Delete</Button>
+        </div>
+        {/* A failed refresh stands above the panel, so the empty message is drawn inside it here. */}
+        <LoadState query={query} name="local workflows" skeleton={<div className={cn(panel, skeletonInPanel)}><Skeleton /></div>}>
+          {list => <div className={panel}>
+            {!list.length && <p className="m-0 px-4 py-3.5 text-muted-foreground">Create a workflow or import a YAML file to get started.</p>}
+            {list.map(item => {
+              const act = (action: 'duplicate' | 'export' | 'delete') => (event: { currentTarget: Element }) =>
+                setOpen({ action, item, opener: event.currentTarget })
+              return <div className="flex min-h-[52px] flex-wrap items-center gap-x-2 border-b border-border pr-4 pl-3 last:border-b-0 hover:bg-foreground/4" key={item.id}>
+                <button type="button" className="wf-open m-0 flex min-w-0 flex-1 basis-44 flex-col items-start justify-center gap-0 self-stretch rounded-sm border-transparent bg-transparent px-1 py-[7px] text-left text-foreground hover:enabled:bg-transparent"
+                  data-row={'workflows/' + item.id} onClick={() => go('Workflows', item.id)}
+                  aria-labelledby={'wf-name-' + item.id} aria-describedby={item.description ? 'wf-about-' + item.id : undefined}>
+                  <strong id={'wf-name-' + item.id} className="max-w-full truncate text-[14px] font-medium" title={item.name}>{item.name}</strong>
+                  {item.description && <small id={'wf-about-' + item.id} className="max-w-full truncate" title={item.description}>{item.description}</small>}
+                </button>
+                <div className="flex flex-wrap items-center gap-2 py-[7px]">
+                  <Button variant="outline" onClick={act('duplicate')}>Duplicate</Button>
+                  <Button variant="outline" onClick={act('export')}>Export</Button>
+                  <Button variant="destructive" onClick={act('delete')}>Delete</Button>
+                </div>
               </div>
-            </div>
-          })}
+            })}
+          </div>}
         </LoadState>
       </div>
     </section>

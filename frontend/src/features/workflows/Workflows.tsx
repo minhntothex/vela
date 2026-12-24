@@ -9,6 +9,7 @@ import { ProjectIcon } from '../../components/ProjectIcon'
 import { SearchMenu } from '../../components/SearchMenu'
 import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
+import { segment, segments } from '../../components/ui/segments'
 import { Textarea } from '../../components/ui/textarea'
 import { at, go, useRoute } from '../../route'
 import { Library } from './Library'
@@ -22,11 +23,11 @@ import { newStep, stepIssues, StepType, type Definition, type Workflow } from '.
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import type { WorkflowWarning } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 type Panel = 'discard' | 'discardYaml'
-const alert = 'max-h-[24%] flex-none overflow-auto border-b border-border bg-warning/10 px-5 py-2 text-[13px] text-warning'
-const failureBar = 'max-h-[24%] flex-none overflow-auto border-b border-border px-5'
-// One half of the Form | YAML switch, which looks like the theme switch in Settings.
-const half = 'h-[26px] w-auto rounded-sm px-2.5 text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_-2px_0_var(--foreground)]'
-const muted = 'text-xs text-muted-foreground'
+const alert = 'mb-2 max-h-[24%] flex-none overflow-auto bg-warning/10 px-6 py-2 text-[13px] text-warning narrow:px-4'
+const failureBar = 'mb-2 max-h-[24%] flex-none overflow-auto bg-destructive/10 px-6 narrow:px-4'
+// One half of the Form | YAML switch.
+const choice = segment + ' disabled:cursor-default disabled:opacity-45'
+const muted = 'text-[13px] text-muted-foreground'
 
 const workflows = async () => await api.ListWorkflows() ?? []
 // What the Run menu offers. The folder tells apart two projects with the same name.
@@ -263,27 +264,25 @@ export function Workflows({ active, onOpenRun, unsaved }: {
   return <div ref={root} className="wf flex min-h-0 flex-1 flex-col wrap-anywhere" hidden={!active}>
     {run && draft && <RunDialog workflow={draft} project={run} close={() => { focusNext('[data-run]'); setRun(undefined) }} onStarted={onOpenRun} />}
     {(draft || opening) && <PageHeader>
-      {draft ? <>
-        <Button variant="link" data-opens="discard-" data-page-start disabled={busy} onClick={() => go('Workflows')}>Workflows</Button>
-        <Icon name="right" size={15} />
-        <span>Editor</span>
-      </> : <h2>Workflows</h2>}
+      {draft ? <Button variant="link" data-opens="discard-" data-page-start disabled={busy} onClick={() => go('Workflows')}>
+        <span><span aria-hidden="true">← </span>Workflows</span>
+      </Button> : <h2>Workflows</h2>}
     </PageHeader>}
-    {draft && <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-5 py-2">
+    {draft && <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 px-6 pt-1 pb-4 narrow:px-4 narrow:pb-3">
       <div className="min-w-0 flex-1 basis-40">
-        <h2 className="truncate text-[15px] tracking-[-.2px]" title={name}>{name}</h2>
+        <h2 className="truncate text-[22px] tracking-[-.02em]" title={name}>{name}</h2>
         {draft.definition.Description && <p className={'m-0 truncate ' + muted} title={draft.definition.Description}>{draft.definition.Description}</p>}
         <div className={muted}>
           {!yaml && <span>{steps} {steps === 1 ? 'step' : 'steps'} · </span>}
-          <small aria-live="polite">{notice || (changed ? 'Unsaved' : 'Saved locally')}</small>
+          <small className="text-[13px]" aria-live="polite">{notice || (changed ? 'Unsaved' : 'Saved locally')}</small>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <div className="inline-flex gap-0.5 rounded-md border border-border bg-card p-0.5" role="group" aria-label="View">
-          <Button variant="ghost" size="icon" className={half} data-opens="discardYaml-" aria-pressed={!yaml} disabled={!editing}
-            onClick={() => { if (yaml) switchView() }}>Form</Button>
-          <Button variant="ghost" size="icon" className={half} aria-pressed={!!yaml} disabled={!editing || !draft.id}
-            title={draft.id ? undefined : 'Save the workflow first to open its YAML.'} onClick={() => { if (!yaml) switchView() }}>YAML</Button>
+        <div className={segments} role="group" aria-label="View">
+          <button type="button" className={choice} data-opens="discardYaml-" aria-pressed={!yaml} disabled={!editing}
+            onClick={() => { if (yaml) switchView() }}>Form</button>
+          <button type="button" className={choice} aria-pressed={!!yaml} disabled={!editing || !draft.id}
+            title={draft.id ? undefined : 'Save the workflow first to open its YAML.'} onClick={() => { if (!yaml) switchView() }}>YAML</button>
         </div>
         <Button variant="outline" disabled={!editing || !!yaml} title={yaml ? 'Switch to Form to change settings.' : 'Workflow settings'}
           onClick={() => setSettings(true)}>
@@ -328,14 +327,17 @@ export function Workflows({ active, onOpenRun, unsaved }: {
         else back()
       }}>Discard changes</Button>
     </div>}
-    {draft ? <div className="min-h-0 flex-1" inert={!editing}>
-      {yaml && <section className="wf-yaml flex h-full flex-col gap-1.5 px-5 py-3 text-[13px]">
-        <label htmlFor="workflow-source" className="font-medium">Workflow YAML</label>
-        <small id="yaml-note" className={muted}>Comments and key order are not preserved. Saving creates a new version for review.</small>
-        {warnings.map((warning, i) => <p className="wf-warning m-0 text-warning" key={i}>
+    {draft ? <div className="flex min-h-0 flex-1 flex-col px-6 pb-6 narrow:px-4 narrow:pb-4" inert={!editing}>
+      {yaml && <section className="wf-yaml flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card text-[13px]">
+        <div className="flex flex-none flex-col gap-1 px-4 py-3">
+          <label htmlFor="workflow-source" className="font-medium">Workflow YAML</label>
+          <small id="yaml-note">Comments and key order are not preserved. Saving creates a new version for review.</small>
+        </div>
+        {warnings.map((warning, i) => <p className="wf-warning m-0 flex-none border-t border-border bg-warning/10 px-4 py-2 text-warning" key={i}>
           Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}
         </p>)}
-        <Textarea id="workflow-source" className="min-h-0 flex-1 resize-none [tab-size:2]" aria-describedby="yaml-note"
+        <Textarea id="workflow-source" aria-describedby="yaml-note"
+          className="min-h-0 flex-1 resize-none rounded-none border-0 border-t border-border px-4 py-3 [tab-size:2] focus-visible:-outline-offset-3"
           spellCheck={false} value={yaml.value}
           onChange={event => {
             clear()

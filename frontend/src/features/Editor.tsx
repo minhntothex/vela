@@ -180,7 +180,7 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
   const first = issues.findIndex(row => row.length > 0)
   // Up to 700 px the step list becomes one row above the form, and its divider is hidden. Edit mode
   // puts the list under that row.
-  return <div className="flex h-full max-[701px]:flex-col" hidden={hidden}>
+  return <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card max-[701px]:flex-col" hidden={hidden}>
     <div id="steps" style={{ flexBasis: width + '%' }}
       className="flex min-h-0 min-w-[222px] flex-none flex-col text-[13px] max-[701px]:min-w-0 max-[701px]:basis-auto! max-[701px]:border-b max-[701px]:border-border">
       <div className="flex flex-none items-center gap-1 py-2 pr-2 pl-4 max-[701px]:pl-3.5">
@@ -208,11 +208,12 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
         </DropdownMenu>
       </div>
       <ol ref={list} aria-label="Workflow steps"
-        className={cn('scroll flex-1 px-2 pb-4', arranging ? 'max-[701px]:max-h-[160px] max-[701px]:flex-none max-[701px]:pb-2' : 'max-[701px]:hidden')}>
-        {rows.map(({ item, view }, i) => <li key={view.key} className="flex items-center gap-0.5">
+        className={cn('scroll flex-1 border-t border-border', arranging ? 'max-[701px]:max-h-[160px] max-[701px]:flex-none' : 'max-[701px]:hidden')}>
+        {rows.map(({ item, view }, i) => <li key={view.key}
+          className={cn('flex items-center border-b border-border pr-2 max-[701px]:last:border-b-0', i === index ? 'bg-muted' : 'hover:bg-foreground/4')}>
           <button data-step draggable={arranging} aria-current={i === index ? 'step' : undefined} tabIndex={i === index ? 0 : -1}
-            className={cn('group m-0 min-h-[49px] min-w-0 flex-1 justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground hover:enabled:bg-foreground/8 aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground aria-[current=step]:hover:enabled:bg-accent aria-[current=step]:hover:enabled:text-accent-foreground',
-              arranging && 'cursor-grab [-webkit-user-drag:element]', over === i && 'outline-2 outline-primary outline-dashed')}
+            className={cn('group m-0 min-h-[50px] min-w-0 flex-1 justify-start gap-2 rounded-none px-3 py-1.5 text-left font-normal text-foreground hover:enabled:bg-transparent',
+              arranging && 'cursor-grab [-webkit-user-drag:element]', over === i && 'outline-2 -outline-offset-2 outline-primary outline-dashed')}
             onClick={() => select(i)}
             onDragStart={event => {
               if (!arranging) return
@@ -291,18 +292,18 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
           </div>
           {view.inactive && <small>Only the selected prompt source is saved. The other draft stays available until you close this workflow.</small>}
           {warnings.filter(warning => warning.consumer === step.ID).map((warning, i) =>
-            <p className="m-0 text-warning" key={i}>Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}</p>)}
+            <p className="m-0 rounded-md bg-warning/10 px-3 py-2 text-warning" key={i}>Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}</p>)}
           <Fields definition={definition} index={index} step={step} patch={patch} file={view.file} switchSource={switchSource}
             active={active} workflowID={workflowID} />
         </div> : <p>Add a step to start editing.</p>}
       </section>
       {/* A prompt file is read from the project, so a rename cannot reach into it. */}
       <div aria-live="polite">{renamed &&
-        <p className="m-0 border-t border-border px-5 py-1.5 text-[13px] text-warning">References in prompt files are not changed. Update them by hand.</p>}</div>
+        <p className="m-0 border-t border-border bg-warning/10 px-5 py-1.5 text-[13px] text-warning">References in prompt files are not changed. Update them by hand.</p>}</div>
       {open && <Divider panel="output-panel" label="Resize output" value={height} min={20} max={55} onChange={setHeight} />}
       <section id="output-panel" aria-label="Step output" style={{ flexBasis: open ? height + '%' : 'auto' }}
-        className={cn('flex min-h-0 flex-none flex-col bg-muted text-[13px]', open ? 'min-h-[90px]' : 'border-t border-border')}>
-        <button className="m-0 min-h-[42px] w-full flex-none justify-start gap-2 rounded-none px-5 text-foreground hover:enabled:bg-border"
+        className={cn('flex min-h-0 flex-none flex-col text-[13px]', open ? 'min-h-[90px]' : 'border-t border-border')}>
+        <button className="m-0 min-h-[42px] w-full flex-none justify-start gap-2 rounded-none px-5 text-foreground hover:enabled:bg-foreground/4"
           onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="output" aria-keyshortcuts="Meta+j Control+j">
           <Icon name="Command" size={15} />
           <span className="mr-auto flex items-baseline gap-2"><strong>Output</strong><small>Pending</small></span>

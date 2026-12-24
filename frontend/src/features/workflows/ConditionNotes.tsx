@@ -9,7 +9,7 @@ export function describeTests(tests?: ConditionTest[] | null): string {
 export function BypassWarning({ bypasses, children }: { bypasses?: ApprovalBypass[] | null; children?: ReactNode }) {
   if (!bypasses?.length) return null
   return <div role="group" aria-label="Approval bypass warning"
-    className="my-3 rounded-md border-2 border-warning bg-warning/10 px-3.5 py-3 text-[13px] text-foreground wrap-anywhere">
+    className="my-3 rounded-md bg-warning/10 px-3.5 py-3 text-[13px] text-foreground wrap-anywhere">
     <strong className="font-medium text-warning">Warning: approval can be bypassed</strong>
     <ul className="my-2 list-disc pl-[18px]">
       {bypasses.map(item => <li key={item.gateId}>
