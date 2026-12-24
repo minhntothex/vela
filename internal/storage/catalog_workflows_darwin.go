@@ -102,7 +102,7 @@ func (s *Store) Reviewed(ctx context.Context, k ReviewKey) (bool, error) {
 }
 
 // SaveReviewedSnapshot consumes the exact frozen prompts hashed by the
-// application. Fresh UI starts also require the same selection and catalog head.
+// application. Fresh UI starts also require the same catalog head.
 func (s *Store) SaveReviewedSnapshot(ctx context.Context, k ReviewKey, runID string, f workflow.Frozen) error {
 	if f.UIStart && !f.Managed || f.DefaultTimeout < 0 {
 		return ErrStale
@@ -113,8 +113,7 @@ func (s *Store) SaveReviewedSnapshot(ctx context.Context, k ReviewKey, runID str
 	}
 	return oneRequest(s.db.ExecContext(ctx, `INSERT INTO run_snapshots(run_id,workflow_version_id,frozen_json,project_id,review_digest)
  SELECT ?,r.version_id,?,r.project_id,r.digest`+reviewed+`
- AND (NOT ? OR (s.active_project=r.project_id
- AND EXISTS (SELECT 1 FROM workflow_catalog c WHERE c.id=? AND c.version_id=r.version_id)))`,
+ AND (NOT ? OR EXISTS (SELECT 1 FROM workflow_catalog c WHERE c.id=? AND c.version_id=r.version_id))`,
 		runID, data, k.ProjectID, k.VersionID, k.Digest, k.Generation, f.UIStart, k.WorkflowID))
 }
 

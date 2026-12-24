@@ -27,6 +27,9 @@ export const RemoveProject = serve((id: string): void => {
   if (world.active === id) world.active = ''
 })
 
+// The made-up projects have no folder, so none has a logo.
+export const ProjectLogo = serve((_id: string): string => '')
+
 export const ListProfiles = serve((): Profile[] => world.profiles)
 export const SaveProfile = serve((p: Profile): Profile => upsert(world.profiles, p, 'profile'))
 export const RemoveProfile = serve((id: string): void => {
@@ -82,9 +85,9 @@ function outputsBefore(d: Definition, index: number) {
 }
 const inputs = (d: Definition) => Object.keys(d.Inputs ?? {}).map(name => `inputs.${name}`)
 
-export const PromptReferences = serve((d: Definition, index: number): string[] =>
+export const PromptReferences = serve((d: Definition, index: number, _workflowID: string): string[] =>
   [...inputs(d), ...outputsBefore(d, index)].map(reference => `{{ ${reference} }}`))
-export const ConditionReferences = serve((d: Definition, index: number): string[] =>
+export const ConditionReferences = serve((d: Definition, index: number, _workflowID: string): string[] =>
   [...inputs(d), ...outputsBefore(d, index)])
 
 export const ReviewWorkflow = serve((projectID: string, id: string): Review => {

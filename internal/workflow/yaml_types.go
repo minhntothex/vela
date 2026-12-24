@@ -10,6 +10,9 @@ import (
 // or truncate a float to an integer. Leave field and shape errors to it.
 func checkYAMLTypes(root *yaml.Node) error {
 	return checkFields(root, func(key string, value *yaml.Node) error {
+		if key == "description" {
+			return checkString(key, value)
+		}
 		if key == "loops" {
 			if value.Kind != yaml.SequenceNode {
 				return fmt.Errorf("line %d: loops require a sequence", value.Line)

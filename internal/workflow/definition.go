@@ -12,14 +12,19 @@ import (
 )
 
 type Definition struct {
-	Version Version          `yaml:"version"`
-	Name    string           `yaml:"name"`
-	Inputs  map[string]Input `yaml:"inputs,omitempty"`
-	Steps   []Step           `yaml:"steps"`
-	Loops   []Loop           `yaml:"loops,omitempty" json:",omitempty"`
+	Version Version `yaml:"version"`
+	Name    string  `yaml:"name"`
+	// Omitted when empty, so stored versions keep their bytes and review digest.
+	Description string           `yaml:"description,omitempty" json:",omitempty"`
+	Inputs      map[string]Input `yaml:"inputs,omitempty"`
+	Steps       []Step           `yaml:"steps"`
+	Loops       []Loop           `yaml:"loops,omitempty" json:",omitempty"`
 
 	expanded *expansion // Set only by Expand, so no document can supply it.
 }
+
+// MaxDescriptionRunes is the longest description a workflow may have.
+const MaxDescriptionRunes = 500
 
 type Loop struct {
 	ID        string `yaml:"id"`

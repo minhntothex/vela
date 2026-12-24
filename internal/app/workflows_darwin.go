@@ -18,9 +18,10 @@ type Workflow struct {
 	Definition workflow.Definition `json:"definition"`
 }
 type WorkflowSummary struct {
-	ID        string `json:"id"`
-	VersionID string `json:"versionId"`
-	Name      string `json:"name"`
+	ID          string `json:"id"`
+	VersionID   string `json:"versionId"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
 }
 
 var stepError = regexp.MustCompile(`^step "([a-zA-Z0-9_-]+)":`)
@@ -70,6 +71,7 @@ func workflowProblem(err error, editing bool) error {
 		{"unsupported workflow version", "Use workflow version 1."},
 		{"workflow version must", "Set version to the integer 1."},
 		{"workflow requires", "Add a workflow name and at least one step."},
+		{"workflow description is too long", "Shorten the description to 500 characters or fewer."},
 		{"invalid input name", "Use letters, digits, underscores or non-leading hyphens for input names."},
 		{"requires type string", "Set the input type to string."},
 		{"invalid ID", "Use letters, digits, underscores or non-leading hyphens for step IDs."},
@@ -287,7 +289,7 @@ func (m *Management) ListWorkflows(ctx context.Context) ([]WorkflowSummary, erro
 		if err != nil {
 			return nil, errStore
 		}
-		list = append(list, WorkflowSummary{ID: v.WorkflowID, VersionID: v.ID, Name: v.Definition.Name})
+		list = append(list, WorkflowSummary{ID: v.WorkflowID, VersionID: v.ID, Name: v.Definition.Name, Description: v.Definition.Description})
 	}
 	return result(m, list, nil)
 }

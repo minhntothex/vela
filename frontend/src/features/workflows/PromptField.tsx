@@ -8,9 +8,10 @@ import { Select } from '../../components/ui/select'
 import { Textarea } from '../../components/ui/textarea'
 import type { Definition } from './definition'
 
-export function PromptField({ definition, index, file, switchSource, value, change }: {
+export function PromptField({ definition, index, workflowID, file, switchSource, value, change }: {
   definition: Definition
   index: number
+  workflowID: string
   file: boolean
   switchSource: (file: boolean) => void
   value: string
@@ -27,13 +28,13 @@ export function PromptField({ definition, index, file, switchSource, value, chan
     let current = true
     setItems([])
     setNotice('Loading variables…')
-    PromptReferences(definition, index).then(refs => {
+    PromptReferences(definition, index, workflowID).then(refs => {
       if (!current) return
       setItems(refs ?? [])
       setNotice(refs?.length ? '' : 'No variables available for this step.')
     }, () => { if (current) setNotice('Could not load variables. Try again.') })
     return () => { current = false }
-  }, [open, definition, index])
+  }, [open, definition, index, workflowID])
 
   function close() {
     setOpen(false)

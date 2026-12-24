@@ -385,18 +385,15 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		return out, nil
 	}
 	rerunFrom := ""
-	checkActiveProject := func() (string, error) {
+	checkProject := func() (string, error) {
 		if !snap.Frozen.Managed || detail.ProjectID == "" || detail.WorkflowID == "" {
 			return mapSafeError(ErrReviewRequired, errControlStale).Error(), nil
 		}
-		active, activeErr := r.m.ActiveProject(ctx)
-		if activeErr != nil {
-			return "", errStore
+		_, err := r.m.project(ctx, detail.ProjectID)
+		if errors.Is(err, ErrProjectRemoved) {
+			return err.Error(), nil
 		}
-		if active == "" || active != detail.ProjectID {
-			return mapSafeError(ErrProjectMismatch, errControlStale).Error(), nil
-		}
-		return "", nil
+		return "", err
 	}
 	checkReopened := func() string {
 		if !r.m.db.Reopened(c) {
@@ -428,7 +425,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Reason = errNotAtLimit.Error()
 			return out, nil
 		}
-		reason, projErr := checkActiveProject()
+		reason, projErr := checkProject()
 		if projErr != nil {
 			return ControlPreview{}, projErr
 		}
@@ -461,7 +458,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			return out, nil
 		}
 		if c.Status == storage.Paused {
-			reason, projErr := checkActiveProject()
+			reason, projErr := checkProject()
 			if projErr != nil {
 				return ControlPreview{}, projErr
 			}
@@ -488,7 +485,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			break
 		}
 		if r.canContinueApproved(ctx, runID, c) {
-			reason, projErr := checkActiveProject()
+			reason, projErr := checkProject()
 			if projErr != nil {
 				return ControlPreview{}, projErr
 			}
@@ -533,7 +530,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Reason = "Approval-protected steps require a linked rerun through the approval gate."
 			return out, nil
 		}
-		reason, projErr := checkActiveProject()
+		reason, projErr := checkProject()
 		if projErr != nil {
 			return ControlPreview{}, projErr
 		}
@@ -608,7 +605,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Reason = "This step cannot be rerun from the current checkpoint (earlier completed steps or approval rules apply)."
 			return out, nil
 		}
-		reason, projErr := checkActiveProject()
+		reason, projErr := checkProject()
 		if projErr != nil {
 			return ControlPreview{}, projErr
 		}
@@ -645,7 +642,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Reason = "Wait for or cancel this run before starting a fresh run."
 			return out, nil
 		}
-		reason, projErr := checkActiveProject()
+		reason, projErr := checkProject()
 		if projErr != nil {
 			return ControlPreview{}, projErr
 		}
@@ -807,7 +804,7 @@ func (r *Runs) ReopenApproval(ctx context.Context, runID, stepID string) (storag
 	}, nil
 }
 
-// planExisting enforces the same trust, active-project, version, and binary checks
+// planExisting enforces the same trust, project, version, and binary checks
 // as StartRun before any continuation, retry, linked rerun, approval dispatch, or run-again.
 func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAction) (*launchPlan, storage.RunDetail, storage.RunSnapshot, error) {
 	detail, err := r.m.db.LoadRunDetail(ctx, runID)
@@ -821,18 +818,11 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 	if !snap.Frozen.Managed || detail.ProjectID == "" || detail.WorkflowID == "" {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrReviewRequired
 	}
-	active, err := r.m.ActiveProject(ctx)
-	if err != nil {
-		return nil, storage.RunDetail{}, storage.RunSnapshot{}, errStore
-	}
-	if active == "" || active != detail.ProjectID {
-		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrProjectMismatch
-	}
 	var stored *workflow.Definition
 	if action.Kind != "run_again" {
 		stored = &snap.Version.Definition
 	}
-	v, err := r.m.prepareFrom(ctx, active, detail.WorkflowID, snap.Frozen.Inputs, false, stored)
+	v, err := r.m.prepareFrom(ctx, detail.ProjectID, detail.WorkflowID, snap.Frozen.Inputs, false, stored)
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, err
 	}
@@ -844,7 +834,7 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, mapSafeError(err, errStore)
 	}
 	l, err := r.planFrom(ctx, RunRequest{
-		ProjectID:  active,
+		ProjectID:  detail.ProjectID,
 		WorkflowID: detail.WorkflowID,
 		VersionID:  snap.Version.ID,
 		Digest:     v.key.Digest,
@@ -856,7 +846,7 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 	return l, detail, snap, nil
 }
 
-// runReviewed enforces trusted review, active project, native confirmation, unique worker
+// runReviewed enforces trusted review, an existing project, native confirmation, unique worker
 // reservation, workspace lease acquisition, and post-confirmation plan stability before
 // committing any state transition or launching execution asynchronously.
 // It returns once step dispatch has started (so UI controls stay usable and child runs
@@ -990,12 +980,8 @@ func (r *Runs) runReviewed(
 	if ctx.Err() != nil {
 		return RunResult{}, errStart
 	}
-	active, activeErr := r.m.ActiveProject(ctx)
-	if activeErr != nil {
-		return RunResult{}, errStore
-	}
-	if active == "" || active != detail.ProjectID {
-		return RunResult{}, mapSafeError(ErrProjectMismatch, errStart)
+	if _, err := r.m.project(ctx, detail.ProjectID); err != nil {
+		return RunResult{}, mapSafeError(err, errStart)
 	}
 	if lease.Check() != nil {
 		return RunResult{}, errStart
