@@ -56,7 +56,7 @@ go vet ./... && go test ./...
 cd frontend && pnpm typecheck && pnpm test
 ```
 
-To work on the interface, run `pnpm dev` in `frontend/`.
+To work on the interface, run `pnpm dev` in `frontend/`. The [browser preview](docs/design/ui-redesign/plan.md#browser-preview) shows the screens with invented data and no backend.
 
 Work follows one [step](docs/steps.md) at a time. Read the [team workflow](AGENTS.md) before you start.
 

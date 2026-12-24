@@ -3,7 +3,7 @@ import { PreviewArtifact } from '../../bindings/github.com/minhntothex/vela/inte
 import type { ArtifactSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { LoadState, useLoad } from '../../components/LoadState'
 import { Skeleton } from '../../components/Skeleton'
-import { Button } from '../../components/ui/button'
+import { Button, flush } from '../../components/ui/button'
 
 // What a run waiting at its loop limit needs before the user decides. The
 // buttons are with the other run controls.
@@ -22,6 +22,6 @@ export function LimitPanel({ loop, rounds, verdict, onShowReport }:
       {value => <p className="m-0">Last verdict: <b>{value || 'unavailable'}</b></p>}
     </LoadState>
     <p className="m-0">Continue with the last result, or cancel the run. Do not edit workspace files by hand now: that prevents continuing.</p>
-    <Button variant="link" onClick={onShowReport}>Show the last report</Button>
+    <Button variant="link" className={flush} onClick={onShowReport}>Show the last report</Button>
   </div>
 }

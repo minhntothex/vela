@@ -1,6 +1,6 @@
 # Vela for macOS
 
-Vela 1.0.0 targets macOS 14.0 or later. Each build contains one architecture.
+Vela targets macOS 14.0 or later. Each build contains one architecture.
 Build on an Intel Mac for x86_64 or on Apple silicon with native arm64 Go tools
 for arm64. Only the Intel package has been built and inspected here. Apple
 silicon and OS releases other than macOS 14.8.1 remain unverified.

@@ -1,4 +1,4 @@
-// What the Projects, Agents and Settings pages share.
+// What the pages share: panels, section titles, list rows and forms.
 import { useState, type ReactNode } from 'react'
 import { PickWorkspace } from '../bindings/github.com/minhntothex/vela/internal/desktop/service'
 import { Notice } from '../components/Notice'
@@ -28,7 +28,7 @@ export const seam = 'col-span-full -mx-4 border-border'
 export const actions = 'col-span-full -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-border px-4 py-3'
 export const note = 'm-0 text-xs text-muted-foreground'
 export const warning = 'rounded-md bg-warning/10 px-3 py-2'
-export const toggle = 'toggle flex-row items-center gap-2'
+export const toggle = 'flex-row items-center gap-2'
 export const box = 'm-0 size-3.5 flex-none accent-primary'
 // Under the label of its radio or checkbox: the box and the gap are 22px.
 export const explanation = 'mt-1 block pl-[22px]'
@@ -82,7 +82,7 @@ export function Environment({ names }: { names: string[] | null }) {
 export function Folder({ value, label, update }: { value: string; label: string; update: (s: string) => void }) {
   const { busy, run, notice } = useAction()
   return <div className="col-span-full flex min-w-0 flex-col items-start gap-1.5">
-    <Label className="w-full">{label}<Input value={value} onChange={e => update(e.target.value)} placeholder="/path/to/project" /></Label>
+    <Label className="w-full">{label}<Input className="font-mono text-xs" value={value} onChange={e => update(e.target.value)} placeholder="/path/to/project" /></Label>
     <Button type="button" variant="outline" disabled={busy} aria-busy={busy || undefined} onClick={() => run(async () => {
       const path = await PickWorkspace()
       if (path) update(path)

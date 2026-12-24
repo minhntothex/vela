@@ -24,7 +24,7 @@ export interface DecisionPanelProps {
 // The title, and under it what kind of decision it is. Narrow, they share lines.
 const headClass = 'flex flex-none flex-wrap items-baseline gap-x-2 gap-y-0.5 min-[701px]:flex-col min-[701px]:items-start'
 const metaClass = 'flex flex-wrap items-baseline gap-x-2'
-const kindClass = 'text-[11px] font-medium'
+const kindClass = 'text-xs font-medium'
 const actionsClass = 'mt-auto flex flex-none flex-wrap gap-2 pt-1'
 // A decision reads from left to right, and from top to bottom where the window is narrow.
 const rowClass = 'flex gap-5 max-[701px]:flex-col max-[701px]:gap-2'
@@ -307,7 +307,8 @@ export function DecisionPanel({
     />}
 
     {latestRejected && <section className={'em-decision-card em-decision-rejected text-[13px] ' + rowClass + fill} aria-label="Rejected approval">
-      <div className={askClass}>
+      {/* Long feedback scrolls here with nothing else that takes focus. */}
+      <div className={askClass} {...(latestRejected.feedback && { tabIndex: 0, role: 'region', 'aria-label': 'Rejection feedback' })}>
         <div className={headClass}>
           <strong className="text-[15px]">Approval rejected at {latestRejected.stepId}</strong>
           <div className={metaClass}>

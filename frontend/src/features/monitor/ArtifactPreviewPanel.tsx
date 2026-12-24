@@ -205,7 +205,8 @@ function Preview({ artifact }: { artifact: ArtifactSummary }) {
       <Button type="button" variant="outline" onClick={() => { focusNext('.em-artifact-preview [data-export]'); setSaveResult(null) }}>Dismiss</Button>
     </div>}
 
-    <div className="em-artifact-body scroll flex-1 px-3.5 py-3">
+    {/* It may hold nothing that takes focus, so the keyboard scrolls the area itself. */}
+    <div className="em-artifact-body scroll flex-1 px-3.5 py-3" role="region" aria-label="Artifact content" tabIndex={0}>
       <LoadState query={query} name="a verified artifact preview" skeleton={<Skeleton shape="lines" count={6} />}>
         {content => content.binary
           ? <div className="em-inline-note" role="status">

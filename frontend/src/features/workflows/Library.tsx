@@ -13,11 +13,9 @@ import { Textarea } from '../../components/ui/textarea'
 import { cn } from '../../lib/utils'
 import { go } from '../../route'
 import { skeletonInPanel } from '../executions/RunRow'
-import { useAction } from '../shared'
+import { firstTitle, panel, Section, useAction } from '../shared'
 import type { Workflow, WorkflowSummary } from './definition'
 import { safeBackendReason } from './safeBackendReason'
-
-const panel = 'overflow-hidden rounded-xl border border-border bg-card'
 
 // Opens a workflow that an action has just made.
 type Created = (workflow: Workflow, message?: string) => void
@@ -123,11 +121,10 @@ export function Library({ active, query, created }: { active: boolean; query: Lo
       <Button data-row="workflows/new" onClick={() => go('Workflows', 'new')}>+ New workflow</Button>
     </PageHeader>
     <section className="page scroll flex-1" aria-label="Workflow library">
-      <div className="text-[13px]">
-        <div className="mt-1 mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-3">
-          <h3 className="text-[14px]">Local workflows</h3>
+      <div className={cn('text-[13px]', firstTitle)}>
+        <Section title="Local workflows">
           <Button variant="link" data-refresh disabled={query.loading} aria-busy={query.loading || undefined} onClick={query.refresh}>Refresh</Button>
-        </div>
+        </Section>
         {/* A failed refresh stands above the panel, so the empty message is drawn inside it here. */}
         <LoadState query={query} name="local workflows" skeleton={<div className={cn(panel, skeletonInPanel)}><Skeleton /></div>}>
           {list => <div className={panel}>

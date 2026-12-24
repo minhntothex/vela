@@ -1,5 +1,7 @@
 # Vela desktop design studies
 
+**The app follows the [Console look](console.md)** and its [mockup](console.html). The studies below led to Harbor, the look that came before; they are kept as history.
+
 ## [Harbor 4](harbor-v4.html)
 
 Harbor 3 extended to every screen: Overview, Projects, Workflows library and editor, Executions history and live monitor, Agents and Settings. Tokens, palette A, the Mochi ink wordmark and the collapsible sidebar are unchanged. The comparison strip is gone. The sidebar navigates, holds the light, dark and system switch and shows the version.

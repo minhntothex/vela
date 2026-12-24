@@ -121,7 +121,6 @@
   --color-ring: var(--ring);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: var(--radius);
   /* Panels and dialogs. */
   --radius-xl: 10px;
 }

@@ -172,7 +172,8 @@ export function Settings({ theme, choose }: { theme: Theme; choose: (theme: Them
     {failed && <Notice>Theme changed for this session only.</Notice>}
     <Preferences theme={theme} />
     <Section title="Keyboard shortcuts" />
-    <dl className={cn(panel, facts)}>
+    {/* Sentences and key names, not what a machine wrote. */}
+    <dl className={cn(panel, facts, '[&_dd]:font-sans')}>
       {[['Switch screen', '⌘ 1–6'], ['Toggle sidebar', '⌘ B'], ['Select step', '↑ or ↓ in the step list'], ['Toggle output', '⌘ J'], ['Resize panel', 'Arrow keys on a divider']]
         .map(([name, keys]) => <div key={name}><dt>{name}</dt><dd>{keys}</dd></div>)}
     </dl>

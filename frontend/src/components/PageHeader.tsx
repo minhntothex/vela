@@ -1,8 +1,9 @@
 import type { ComponentProps } from 'react'
 import { cn } from '../lib/utils'
 
-// The way back: a quiet link whose text, not its box, starts at the side padding.
-const back = '[&_:is([data-back],[data-page-start])]:-ml-[5px] [&_:is([data-back],[data-page-start])]:text-muted-foreground [&_:is([data-back],[data-page-start])]:hover:text-foreground'
+// The way back: a quiet link whose text, not its box, starts at the side padding. Its row is low,
+// so its focus ring stands close: further out, the top of the page would cut it.
+const back = '[&_:is([data-back],[data-page-start])]:-ml-[5px] [&_:is([data-back],[data-page-start])]:focus-visible:outline-offset-0 [&_:is([data-back],[data-page-start])]:text-muted-foreground [&_:is([data-back],[data-page-start])]:hover:text-foreground'
 
 // The title belongs to the page, not to a bar. With only the way back, the header is one low row
 // above the title that follows it.

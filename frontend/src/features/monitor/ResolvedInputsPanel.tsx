@@ -32,11 +32,12 @@ export function ResolvedInputsPanel({ detail, step, refreshKey }: ResolvedInputs
     }
   }
 
-  return <div className="em-inputs scroll flex min-h-[160px] flex-[1_0_160px] flex-col gap-3 *:flex-none" role="region" aria-label="Resolved inputs">
+  // It takes focus itself: without a prompt to copy, nothing in it would let the keyboard scroll.
+  return <div className="em-inputs scroll flex min-h-[160px] flex-[1_0_160px] flex-col gap-3 *:flex-none" role="region" aria-label="Resolved inputs" tabIndex={0}>
     <div className="em-inputs-section">
       <div className="em-toolbar">
         <strong>Frozen run inputs</strong>
-        <small>Secrets redacted</small>
+        <small className="font-sans">Secrets redacted</small>
       </div>
       {entries.length ? <dl className="em-inputs-list">
         {entries.map(([key, value]) => <div key={key}>

@@ -58,6 +58,8 @@ The separate VelaE2E instance from the source tree of `f1a441a` was idle on exec
 
 ## Redesigned interface
 
+These passes ran before the [Console look](design/ui-redesign/console.md) replaced the first redesign, which changed fonts, colors and page layouts. They are not measurements of the current look.
+
 On 2026-12-24 the v2.0.0 interface at `bf2d73b` completed four passes of the [native harness](../cmd/desktop/PROFILE.md) on the same Intel Mac, with a load average near 5 and the Mac in use. Each pass had the same work as above.
 
 | Pass | Connected (ms) | Interaction p95 (ms) | Log p95 (ms) | Frame p95 / max (ms) | FPS |

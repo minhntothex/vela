@@ -6,7 +6,7 @@ import { LoadFailed, LoadState, useLoad } from '../components/LoadState'
 import { useFocusNext } from '../components/navigation'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Skeleton } from '../components/Skeleton'
-import { Button } from '../components/ui/button'
+import { Button, flush } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { Select } from '../components/ui/select'
@@ -20,7 +20,7 @@ async function projects() { return (await api.ListProjects()) ?? [] }
 
 // The last three on Overview, each opening its project. `open` leads to the list.
 export function RecentProjects({ projects, open }: { projects: Project[]; open: () => void }) {
-  if (!projects.length) return <Button type="button" variant="link" className="mx-4 my-2" onClick={open}>Manage projects</Button>
+  if (!projects.length) return <div className="flex px-4 py-2"><Button type="button" variant="link" className={flush} onClick={open}>Manage projects</Button></div>
   return projects.slice(-3).reverse().map(p =>
     <button type="button" key={p.id} onClick={() => go('Projects', p.id)}
       className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-4 py-2 text-left font-normal text-foreground last:border-b-0 hover:enabled:bg-foreground/4 focus-visible:-outline-offset-2">
@@ -60,7 +60,7 @@ function ProjectForm({ project, profiles, close }: { project: Project; profiles:
     <div className={formFields}>
       <Label className="col-span-full">Project name<Input required autoFocus name="name" defaultValue={project.name} /></Label>
       <Folder label="Project folder" value={root} update={setRoot} />
-      <Label>Working directory<Input name="dir" defaultValue={project.workingDirectory} /></Label>
+      <Label>Working directory<Input className="font-mono text-xs" name="dir" defaultValue={project.workingDirectory} /></Label>
       <Label>Default profile<Select name="profile" defaultValue={project.defaultProfileId}>
         <option value="">No default</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </Select></Label>

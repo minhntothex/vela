@@ -48,7 +48,9 @@ function Connection({ info }: { info: PromiseLike<Info> }) {
   }, [info])
 
   return <span role="status" title={status}
-    className={cn('px-[9px] text-xs text-muted-foreground before:flex-none rail:justify-center rail:px-0', status.startsWith('Desktop connected') && 'connected before:bg-success')}>
+    // In the rail only the dot is drawn, so its shape says it too: filled is connected, a ring is not.
+    className={cn('px-[9px] text-xs text-muted-foreground before:flex-none rail:justify-center rail:px-0', status.startsWith('Desktop connected')
+      ? 'connected before:bg-success' : 'before:border before:border-current before:bg-transparent')}>
     <span className="rail:sr-only">{status}</span>
   </span>
 }
@@ -168,7 +170,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
           </svg>
         </h1>
         {/* Beside the heading, not in it: the heading reads "Vela" alone. */}
-        <span className="min-w-0 truncate text-[11px] text-muted-foreground rail:hidden">{release}</span>
+        <span className="min-w-0 truncate text-xs text-muted-foreground rail:hidden">{release}</span>
       </div>
       <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
         {screens.map((name, index) => <button key={name}
@@ -221,7 +223,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     </div>
     {/* In the layout, not over it: on top of the page it would cover a control on one screen or another. */}
     {notifications.length > 0 && <div role="region" aria-label="Notifications" aria-live="polite"
-      className="toast-stack col-start-2 row-start-2 mx-6 mt-2 mb-3 max-h-[30vh] min-w-0 overflow-auto rounded-xl border border-border bg-card text-[13px] narrow:mx-4">
+      className="col-start-2 row-start-2 mx-6 mt-2 mb-3 max-h-[30vh] min-w-0 overflow-auto rounded-xl border border-border bg-card text-[13px] narrow:mx-4">
       {notifications.map(note => {
         const { icon, tone } = stateMarks[TOASTS[note.kind] ?? 'Pending']
         // The padding holds a focus ring, which the panel would clip. Amber marks what waits for the user.
@@ -231,7 +233,8 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
             <strong className={cn('flex-none', tone)}>{note.title}</strong>
             {note.body && <span className="truncate text-xs text-muted-foreground" title={note.body}>{note.body}</span>}
           </span>
-          <Button variant="outline" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
+          {/* The edge of other controls is below 3:1 on the amber tint in the dark theme. */}
+          <Button variant="outline" className="border-muted-foreground" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
           <Button variant="ghost" aria-label={'Dismiss ' + note.title} onClick={() => {
             focusNext(notifications.length > 1 ? '.toast [aria-label^="Dismiss "]' : 'nav [aria-current="page"]')
             dismissNotification(note.id)

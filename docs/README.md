@@ -1,8 +1,8 @@
 # Vela
 
-Vela is a local desktop app for developers on macOS and Windows. A developer can pass work between Codex and Claude Code, run a command such as a test suite, inspect the results, and decide whether to continue.
+Vela is a local desktop app for developers. It runs on macOS; Windows is deferred. A developer can pass work between Codex and Claude Code, run a command such as a test suite, inspect the results, and decide whether to continue.
 
-**Status** · Design only. The selected stack is Go, Wails v3, React, TypeScript, and SQLite.
+**Status** · Released, see the [changelog](../CHANGELOG.md). The stack is Go, Wails v3, React, TypeScript, and SQLite.
 
 ## Reading guide
 

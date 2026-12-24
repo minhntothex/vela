@@ -104,6 +104,9 @@ export function ExecutionControls({
   const leftByLoop = (id: string) => steps.some(step =>
     step.stepId === id && (step.round ?? 0) > 1 && step.skipReason !== 'condition')
 
+  // One amber button: while a confirmation is open, it is the one that confirms.
+  const next = pendingAction ? 'outline' : 'default'
+
   // Reset confirmation panel when switching runs.
   useEffect(() => {
     setPendingAction(null)
@@ -276,7 +279,7 @@ export function ExecutionControls({
     <div ref={toolbar} tabIndex={-1} className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2 max-[701px]:ml-0 max-[701px]:min-w-0 max-[701px]:flex-nowrap max-[701px]:[&>button]:block max-[701px]:[&>button]:min-w-0 max-[701px]:[&>button]:truncate max-[701px]:[&>button:not([title])]:shrink-0" role="toolbar" aria-label="Execution controls">
       {status === Status.Running && <>
         {approvedBoundaryWaiting && (
-          <Button type="button" {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
+          <Button type="button" variant={next} {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
             Continue
           </Button>
         )}
@@ -286,7 +289,7 @@ export function ExecutionControls({
         </Button>
       </>}
       {atLimit && <>
-        <Button type="button" {...at('continue_limit')} onClick={() => void requestPreview('continue_limit', activeStepId)}>
+        <Button type="button" variant={next} {...at('continue_limit')} onClick={() => void requestPreview('continue_limit', activeStepId)}>
           Continue with last result
         </Button>
         <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
@@ -294,7 +297,7 @@ export function ExecutionControls({
         </Button>
       </>}
       {status === Status.Paused && !atLimit && <>
-        <Button type="button" {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
+        <Button type="button" variant={next} {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
           Resume
         </Button>
         {activeStepId && !isLimit(activeStepId) && <Button type="button" variant="outline" title={'Skip ' + name(activeStepId)} {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
@@ -311,7 +314,7 @@ export function ExecutionControls({
       )}
       {status === Status.Failed && activeStepId && !isLimit(activeStepId) && <>
         {canRetry && (
-          <Button type="button" title={'Retry ' + name(activeStepId)} {...at('retry')} onClick={() => void requestPreview('retry', activeStepId)}>
+          <Button type="button" variant={next} title={'Retry ' + name(activeStepId)} {...at('retry')} onClick={() => void requestPreview('retry', activeStepId)}>
             Retry {name(activeStepId)}
           </Button>
         )}

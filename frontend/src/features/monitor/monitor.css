@@ -183,23 +183,17 @@
   }
 }
 
-.em-inline-note,
-.em-export-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  font-size: 12.5px;
-  border-bottom: 1px solid var(--border);
-}
-
 /* Statuses: inline beside their dot, with its gap. */
 .em-inline-note,
 .em-export-bar {
+  flex: none;
   display: inline-flex;
+  align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .em-inline-note {
@@ -309,7 +303,7 @@
   display: grid;
   grid-template-columns: minmax(110px, 28%) 1fr;
   gap: 6px 12px;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .em-inputs-list {

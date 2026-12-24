@@ -151,7 +151,8 @@ export function LiveLog({
 
   // Dark in both themes: `dark` gives every token inside its dark value.
   return <div className="em-log dark flex min-h-[192px] flex-[1_0_192px] flex-col overflow-hidden rounded-md bg-muted text-foreground">
-    <div className="em-toolbar em-log-controls max-[701px]:[&_button]:px-2">
+    {/* Narrow, the toolbar has 4px of padding: a ring further out would be cut off. */}
+    <div className="em-toolbar em-log-controls max-[701px]:[&_button]:px-2 max-[701px]:[&_button:focus-visible]:outline-offset-1">
       <label className="flex h-8 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-card px-2 text-muted-foreground focus-within:outline-2 focus-within:outline-ring max-[701px]:min-w-16 max-[701px]:flex-[1_1_64px]">
         <Icon name="search" size={14} />
         <input
@@ -212,7 +213,7 @@ export function LiveLog({
           ? 'Log export cancelled.'
           : `Saved ${savedExport.filename} (${(savedExport.lineCount ?? 0).toLocaleString('en-US')} lines · ${formatBytes(savedExport.bytes)}${savedExport.truncated ? ' · truncated to size limit' : ''})`}
       </span>
-      {savedExport.saved && savedExport.path && <small>{savedExport.path}</small>}
+      {savedExport.saved && savedExport.path && <small className="font-mono">{savedExport.path}</small>}
       <Button type="button" variant="outline" onClick={() => { focusNext('.em-log [data-export]'); setSavedExport(null) }}>Dismiss</Button>
     </div>}
 

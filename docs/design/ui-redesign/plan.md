@@ -6,6 +6,8 @@ v2.0.0 gives the existing React app a new look with Tailwind CSS and shadcn/ui. 
 
 ## Source of the design
 
+The app now follows [console.md](console.md) and its [mockup](console.html). This section records what the Harbor steps were built from.
+
 - Shell and live monitor: [harbor-v3.html](harbor-v3.html), approved.
 - Other screens: [harbor-v4.html](harbor-v4.html), approved provisionally on 2026-12-23. It is a static drawing with little interaction, so the user will ask for changes while previewing the real screens.
 - Colors: [shared tokens](README.md#shared-tokens) with [palette A](README.md#a--wave). Wordmark: Mochi ink.
@@ -30,16 +32,18 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 ## Foundation decisions
 
 - **Layers.** `theme.css` is imported first in `main.tsx`. It declares `@layer theme, base, components, utilities` and imports Tailwind with its reset. Element defaults sit in `base`. The only other stylesheet, `monitor.css`, sits in `components`, so utilities beat both.
-- **Tokens.** As in shadcn/ui, `--muted` and `--accent` are surface fills and `--primary` is the action color. `theme.test.ts` holds text at 4.5:1 and control borders at 3:1, so `--input` is `#888888` and `#7a7a7a`, stronger than the shared values.
+- **Tokens.** As in shadcn/ui, `--muted` and `--accent` are surface fills and `--primary` is the action color. `theme.test.ts` holds text at 4.5:1 and control borders at 3:1, so `--input` is stronger than the other hairlines. Its values are in the [Console tokens](console.md#tokens).
 - **Theme.** The tokens sit on `:root`, with the dark column under `.dark`. `main[data-theme]` stays, and the resolved theme is mirrored to the document element. System follows macOS while the app is open. Tailwind's `dark:` uses the same switch.
 - **Components** live in `frontend/src/components/ui`, with `components.json` for later additions.
 
 ## Layout decisions
 
-- **Shell.** Sidebar 172 px, rail 56 px. The panel button sits at the left of the page header. The version follows the wordmark, and the sidebar foot holds the connection status.
+The shell and the other screens are described as built. The Harbor values that came before are in [harbor-v3.html](harbor-v3.html).
+
+- **Shell.** Sidebar 196 px, rail 52 px. The panel button sits at the sidebar foot above the connection status; below 1000 px the sidebar is always the rail and the button is hidden. The version follows the wordmark.
 - **Monitor.** (Harbor. In the Console look the decision sits above the steps at every width.) Steps on the left, the inspector in the middle, a decision column on the right. The column appears only when an approval, a question, a permission request or a loop limit is waiting. Below 1000 px it stacks above the inspector, as it does now. Logs, Resolved inputs and Artifacts stay tabs. The drawing shows the log below the report; that would change behavior, so it waits for a change request.
 - **Workflows.** Steps on the left, the form in the middle, outputs in the existing resizable panel.
-- **Other screens.** One scrolling column with hairline rows, without cards.
+- **Other screens.** One scrolling column. Lists, forms and settings sit in panels, divided by hairlines.
 - **Log rows.** `LiveLog.tsx` draws only the visible rows from a fixed row height. The row height in CSS and the constant change together or not at all.
 
 ## Browser preview

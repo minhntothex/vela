@@ -1,5 +1,5 @@
 import { useFocusNext } from '../../components/navigation'
-import { Button } from '../../components/ui/button'
+import { Button, flush } from '../../components/ui/button'
 import { Label } from '../../components/ui/label'
 import { Select } from '../../components/ui/select'
 import { Textarea } from '../../components/ui/textarea'
@@ -53,6 +53,6 @@ export function Conditions({ conditions, references, approval, onChange }: {
         </fieldset></div>
       })}
     </div>}
-    <Button data-add="condition" type="button" variant="link" className="self-start" onClick={() => onChange([...rows, { Ref: '', Test: 'present', Value: null }])}>+ Add condition</Button>
+    <Button data-add="condition" type="button" variant="link" className={flush} onClick={() => onChange([...rows, { Ref: '', Test: 'present', Value: null }])}>+ Add condition</Button>
   </section>
 }

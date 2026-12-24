@@ -275,7 +275,8 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {first >= 0 && <div role="alert"
         className="flex max-h-[24%] flex-none flex-wrap items-center gap-2 overflow-auto border-b border-border bg-destructive/10 px-5 py-2 text-[13px] text-destructive">
-        <Button variant="outline" onClick={() => select(first)}>Step {first + 1}</Button>{issues[first][0]}
+        {/* The edge of other controls is below 3:1 on this tint in the dark theme. */}
+        <Button variant="outline" className="border-muted-foreground" onClick={() => select(first)}>Step {first + 1}</Button>{issues[first][0]}
       </div>}
       <section ref={config} className="scroll flex-1 px-5 pb-6 text-[13px]" aria-label="Step configuration">
         {step ? <div key={view.key} className="flex flex-col gap-4">

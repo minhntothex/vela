@@ -56,6 +56,10 @@ const text: Pairs = [
   [['warning'], ['warning/9 on background']],
   // A table row that waits for the user.
   [['foreground', 'muted-foreground', ...states], ['warning/9 on card']],
+  // A list row under the pointer, plain or waiting for the user: 4% of the foreground.
+  [['foreground', 'muted-foreground', ...states], ['foreground/4 on card', 'foreground/4 on warning/9 on card']],
+  // The bar that names a step to fix, in the workflow editor.
+  [['foreground', 'destructive'], ['destructive/10 on card']],
   // Step names on the cells of the run strip.
   [['foreground', 'muted-foreground'], strip.map(state => `${state}/13 on card`)],
   [['primary-foreground'], ['primary']],
@@ -83,6 +87,14 @@ const lines: Pairs = [
   ...strip.map((state): Pairs[number] => [[state], [`${state}/13 on card`]]),
   // The dot of a live connection.
   [['success'], ['sidebar']],
+  // Controls of a list row under the pointer.
+  [['input'], ['foreground/4 on card']],
+  // Buttons on the tint of the editor's bar and of a waiting notification: `input` is too faint
+  // there, so their edge is this one.
+  [['muted-foreground'], ['destructive/10 on card', 'warning/9 on card']],
+  [['ring'], ['destructive/10 on card', 'warning/9 on card', 'foreground/4 on warning/9 on card']],
+  // The dot without a connection.
+  [['muted-foreground'], ['sidebar']],
 ]
 
 // The log takes the dark tokens in both themes.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConditionReferences, ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
-import { Button } from '../../components/ui/button'
+import { Button, flush } from '../../components/ui/button'
 import { LoadFailed, useLoad } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
 import { Input } from '../../components/ui/input'
@@ -57,7 +57,7 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
         </fieldset>
       })}
     </div>}
-    <Button data-add={title} variant="link" className="self-start" onClick={() => change({ ...Object.fromEntries(entries),
+    <Button data-add={title} variant="link" className={flush} onClick={() => change({ ...Object.fromEntries(entries),
       [uniqueID(title.toLowerCase(), Object.keys(values ?? {}))]: create() })}>+ Add {title.toLowerCase()}</Button>
   </div>
 }
@@ -97,7 +97,7 @@ function Items({ label, values, change }: { label: string; values: string[] | nu
         change(values.map((item, n) => n === i ? e.target.value : item))} /></Label>
       <Button variant="outline" aria-label={'Remove ' + label + ' ' + (i + 1)} onClick={() => { focus.current = 'add'; change(values.filter((_, n) => n !== i)) }}>Remove</Button>
     </div>)}
-    <Button variant="link" className="self-start" data-add-item onClick={() => { focus.current = values?.length ?? 0; change([...(values ?? []), '']) }}>+ Add {label.toLowerCase()}</Button>
+    <Button variant="link" className={flush} data-add-item onClick={() => { focus.current = values?.length ?? 0; change([...(values ?? []), '']) }}>+ Add {label.toLowerCase()}</Button>
   </div>
 }
 
@@ -182,13 +182,13 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
             onChange={e => patch({ AcceptedExitCodes: step.AcceptedExitCodes!.map((c, n) => n === i ? Number(e.target.value) : c) })} /></Label>
           <Button variant="outline" onClick={() => { focusNext('[data-add="code"]'); patch({ AcceptedExitCodes: step.AcceptedExitCodes!.filter((_, n) => n !== i) }) }}>Remove code</Button>
         </div>)}
-        <Button data-add="code" variant="link" className="self-start" onClick={() => patch({ AcceptedExitCodes: [...step.AcceptedExitCodes ?? [], 0] })}>+ Add accepted exit code</Button>
+        <Button data-add="code" variant="link" className={flush} onClick={() => patch({ AcceptedExitCodes: [...step.AcceptedExitCodes ?? [], 0] })}>+ Add accepted exit code</Button>
         {!step.AcceptedExitCodes?.length && <small>Default is 0</small>}
       </div>
     </>}
     {step.Type === StepType.Approval ? <>
       <Label>Action<Input value={step.Action} onChange={e => patch({ Action: e.target.value })} /></Label>
-      <Label>Reason<Textarea rows={3} value={step.Reason} onChange={e => patch({ Reason: e.target.value })} /></Label>
+      <Label>Reason<Textarea rows={3} className="font-sans text-[13px]" value={step.Reason} onChange={e => patch({ Reason: e.target.value })} /></Label>
       <Items label="Evidence" values={step.Evidence} change={Evidence => patch({ Evidence })} />
     </> : <div>
       <details className="border-t border-border"><summary className="py-3">Outputs ({Object.keys(step.Outputs ?? {}).length})</summary>

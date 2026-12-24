@@ -25,6 +25,10 @@ const buttonVariants = cva(
   },
 )
 
+// For a link button that starts a line under text: its text, not its box with the 1px border and
+// 4px of padding, lines up with the text above. The box, and so the hit area and the ring, moves.
+export const flush = 'self-start -ml-[5px]'
+
 export function Button({ className, variant, size, ...props }: ComponentProps<'button'> & VariantProps<typeof buttonVariants>) {
   return <button data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />
 }

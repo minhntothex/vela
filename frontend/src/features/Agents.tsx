@@ -185,7 +185,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
       }} disabled={!!profile.id}>
         <option value="codex">Codex</option><option value="claude">Claude Code</option>
       </Select></Label>
-      <Label className="col-span-full">Executable path<Input value={path} onChange={e => setPath(e.target.value)} placeholder={'Search PATH for ' + agent} />
+      <Label className="col-span-full">Executable path<Input className="font-mono text-xs" value={path} onChange={e => setPath(e.target.value)} placeholder={'Search PATH for ' + agent} />
         <small>Use an absolute path if Finder cannot locate the CLI.</small></Label>
       <div className={'col-span-full [&>small]:order-last [&>small]:col-span-full ' + fields} key={agent}>
         <ModelFields agent={agent} model={profile.model} effort={profile.effort} />

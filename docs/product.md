@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Example workflow](workflow.md) · [Backlog](../backlogs/README.md)
 
-Vela helps a solo developer run a repeatable coding workflow in a local workspace. The developer chooses the agent for each step and can inspect the exact output that the next step will receive. v1.0.0 runs on macOS only; Windows is deferred. The user installs and authenticates the agent CLIs. Local storage does not imply offline model execution.
+Vela helps a solo developer run a repeatable coding workflow in a local workspace. The developer chooses the agent for each step and can inspect the exact output that the next step will receive. It runs on macOS only; Windows is deferred. The user installs and authenticates the agent CLIs. Local storage does not imply offline model execution.
 
 ## A typical run
 
@@ -18,12 +18,12 @@ The example assigns roles for illustration. Either supported agent can run any a
 
 | Screen | V1 behavior |
 |---|---|
-| Overview | Show active runs, pending decisions, recent failures, recent projects, and quick run actions. |
-| Projects | Add, edit, and remove workspaces. Use a native folder picker. Set context files, working directory, and default profile. Show each project's logo, or a briefcase icon. The logo is a `logo`, `icon`, `favicon` or `apple-touch-icon` image (SVG, PNG, ICO, JPEG or WebP, up to 256 KiB) in the project folder or in `public`, `static`, `assets`, `docs`, `src/assets`, `app`, `src/app`, `build` or `.github`; nothing is fetched from the network. Environment references can be stored but a run that uses them is refused in v1.0.x. Removing a project leaves its source files intact. |
-| Workflows | Create, edit, duplicate, delete, validate, import, export, and reuse workflows across projects. Show recent runs for each workflow. |
+| Overview | Show pending decisions, active runs, recent failures and recent projects. A row opens its run or its project. |
+| Projects | Add, edit, and remove workspaces. Use a native folder picker. Set context files, working directory, and default profile. Show each project's logo, or a briefcase icon. The logo is a `logo`, `icon`, `favicon` or `apple-touch-icon` image (SVG, PNG, ICO, JPEG or WebP, up to 256 KiB) in the project folder or in `public`, `static`, `assets`, `docs`, `src/assets`, `app`, `src/app`, `build` or `.github`; nothing is fetched from the network. Environment references can be stored, but a run that uses them is refused. Removing a project leaves its source files intact. |
+| Workflows | Create, edit, duplicate, delete, validate, import, export, and reuse workflows across projects. |
 | Executions | Filter paginated history by project, workflow, status, and time, and search it. The filters and paging stay in place while the table scrolls. Open the live monitor or revisit an earlier attempt and its saved inputs, outputs, logs, artifacts, and decisions. |
-| Agents | Detect Codex and Claude Code, override executable paths, inspect versions, test connectivity, and create named profiles. Show authentication as unknown when it cannot be verified. |
-| Settings | Configure appearance, default workspace, timeouts, concurrency, retention, storage usage, and confirmed cleanup. Shortcuts, notification settings, data location, retry defaults and trust settings are not configurable in v1.0.x. |
+| Agents | Detect Codex and Claude Code, override executable paths, inspect versions, test connectivity, and create named profiles. A profile sets the model, effort, permission level and what the agent may load. Show authentication as unknown when it cannot be verified. |
+| Settings | Configure appearance, default workspace, timeout, concurrent runs, retention and notifications. Show storage usage, confirm cleanup, and list the keyboard shortcuts. Shortcuts, data location, retry defaults and trust settings cannot be changed. |
 
 ## Workflow editor
 
@@ -31,16 +31,19 @@ Use an ordered step list with drag and drop, a configuration panel, and a collap
 
 | Step | Developer controls |
 |---|---|
-| Agent | Profile, model, effort, permission mode, inline or Markdown prompt, context, inputs, required outputs, working directory, environment, timeout, and retry policy. Hide unsupported options. |
-| Command | Executable, argument list, working directory, environment, timeout, accepted exit codes, and optional explicit shell mode. |
-| Approval | Action, target, reason, and evidence to inspect before continuing. Rejecting a request prevents the protected action. |
+| Agent | Agent, profile, conditions, inline or Markdown prompt, outputs, timeout and maximum attempts. Model and effort come from the profile and can be changed for one run; the permission level comes from the profile alone. |
+| Command | Executable, argument list, accepted exit codes, conditions, outputs, timeout and maximum attempts. There is no shell mode. |
+| Approval | Target step, action, reason, evidence and conditions. Rejecting a request prevents the protected action. |
+
+The working directory and context files belong to the project.
 
 ## Execution monitor
 
-- Show a progress bar with one segment per step in step order, colored by the state of the step, beside counts such as "2 of 3 steps completed · 1 skipped". Run lists count every step that has ended, skipped ones included, so they show how far a run got.
-- Show the current step, elapsed time, attempt number, profile, model, status, and failure reason. Preserve the selected attempt when new events arrive.
+- Show a run strip with one cell per step in step order, with the step name and the color of its state, and counts such as "2 of 3 steps completed · 1 skipped". The step list gives each state as an icon and a word. Run lists count every step that has ended, skipped ones included, so they show how far a run got.
+- Put a waiting approval, question, permission request or loop limit above the steps.
+- Show the current step, elapsed time, attempt number, profile, agent, status, and failure reason. Preserve the selected attempt when new events arrive.
 - Stream timestamped logs with stdout and stderr labels where available. Support search, auto-scroll, copy, and export. Load older portions on demand.
-- Show resolved inputs with secrets removed, final response, exit information, and artifacts. Preview Markdown, JSON, YAML, and text. Allow copying content or paths, exporting, opening in an editor, and revealing files in Finder or Explorer.
+- Show resolved inputs with secrets removed, final response, exit information, and artifacts. Preview Markdown, JSON, YAML, and text. Allow copying content or paths and exporting.
 - Offer pause at a step boundary, resume, cancel, retry, rerun from a selected step, skip when permitted, and run again. Explain which steps will run again before applying the action.
 - Distinguish workflow decisions from an agent asking to use a tool or asking a question. Only offer interactive responses when the adapter supports them.
 - Notify the developer on completion, failure, or a pending decision. Opening a notification should navigate to the matching run.

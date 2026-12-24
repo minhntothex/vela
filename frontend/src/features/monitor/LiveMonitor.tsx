@@ -699,7 +699,7 @@ export function LiveMonitor({
         {runFact(detail.runId)}
         {detail.projectName && <small className="inline-flex min-w-0 items-center gap-1">
           {detail.projectId && <ProjectIcon projectID={detail.projectId} size={14} />}
-          <span className="narrow:truncate">{detail.projectName}</span>
+          <span className="narrow:truncate" title={detail.projectName}>{detail.projectName}</span>
         </small>}
         {detail.parentRunId && (
           <Button variant="link" className="flex-none" onClick={() => handleOpenRun(detail.parentRunId!)}>
@@ -783,7 +783,7 @@ export function LiveMonitor({
             if (row.kind === 'result') {
               const result = loopResult(detail, row.step)
               return <li key={row.step.stepId} className={roundClass}>
-                <strong className="text-[13.5px]">Loop {row.step.loop} result</strong>
+                <strong className="text-[13px]">Loop {row.step.loop} result</strong>
                 <State value={result.state}>{result.text}</State>
               </li>
             }

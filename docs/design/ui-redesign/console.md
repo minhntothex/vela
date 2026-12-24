@@ -36,6 +36,8 @@ The values in `theme.css` stay hexadecimal, because `theme.test.ts` reads them.
 | `--success` | completed | `#1d6835` | `#61cb7c` |
 | `--destructive` | failed, dangerous | `#b32228` | `#f97770` |
 
+In the dark theme `--input` is below 3:1 on a red or amber tint, so the button of an error bar and the Open run button of a notification take `--muted-foreground` for their edge.
+
 The log is dark in both themes: its container has the class `dark`, the `--muted` fill and its own text color, so every token inside it takes its dark value. `--ring` is declared in `.dark` too, because a value that refers to another token is settled where it is declared.
 
 ## Type
@@ -68,7 +70,7 @@ The log is dark in both themes: its container has the class `dark`, the `--muted
 
 - **Executions:** a table with Workflow, Project, Step, Started, Time and Status. A failed row shows its reason under the workflow name, on one line, with the full text in its title. Below 1000 px: Workflow with project and start under it, Time, Status. Only the table scrolls.
 - **Run:** title with status and controls, facts, run strip, then the decision, then the step panel. The decision sits across the page above the steps at every width, in place of the column on the right: the question and evidence on the left, the answer on the right. It never takes more height than it does today in a narrow window, and scrolls inside with its buttons in view.
-- **Workflow:** as today after the first round of changes, in the new parts. The step list and form are one panel.
+- **Workflow:** as today after the first round of changes, in the new parts. The step list and form are one panel. In the form, the step ID stands below the line "Step x of y · Agent", as the user asked; this is the one small label above a heading. The way back reads "← Workflows", with the arrow drawn in CSS so that the button keeps its text.
 - **Overview, Workflows, Projects, Agents, Settings:** the same tables, panels and fields. The layout stays.
 
 In a narrow window the pages keep what they do today: the rail below 1000 px, and the step select where there is one.

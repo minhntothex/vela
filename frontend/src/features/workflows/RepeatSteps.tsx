@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Button } from '../../components/ui/button'
+import { Button, flush } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { Select } from '../../components/ui/select'
@@ -108,7 +108,7 @@ export function RepeatSteps({ definition, update }: { definition: Definition; up
         </div>
       </fieldset></div>
     })}</div>}
-    <Button type="button" variant="link" className="self-start" data-add-loop onClick={() => {
+    <Button type="button" variant="link" className={flush} data-add-loop onClick={() => {
       focus.current = `[data-loop="${loops.length}"] input`
       update({ ...definition, Loops: [...loops, { ID: uniqueID('loop', loops.map(loop => loop.ID)), First: '', Last: '', Until: { Output: '', NotEquals: 'CHANGES' }, MaxRounds: 5 }] })
     }}>+ Add loop</Button>

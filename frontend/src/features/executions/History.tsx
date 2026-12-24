@@ -260,9 +260,10 @@ export function History({
 
     {/* The outer box takes the room left; the panel ends after its last row and scrolls when there are more. */}
     <div className="flex min-h-[156px] flex-1 basis-0 flex-col">
-      {/* The scroll padding keeps a row focused by keyboard out from under the column heads. */}
+      {/* The scroll padding keeps a row focused by keyboard out from under the column heads, which
+          would also hide an inset focus ring, so this one is drawn outside. */}
       <div ref={scroller} role="region" aria-label="Run history" tabIndex={0}
-        className={cn('scroll min-h-0 flex-initial', listed && 'scroll-pt-10 rounded-xl border border-border bg-card')}>
+        className={cn('scroll min-h-0 flex-initial focus-visible:outline-offset-0', listed && 'scroll-pt-10 rounded-xl border border-border bg-card')}>
         {listed && <RunList head label="Runs" items={rows} empty="No matching executions." onOpenRun={openRun} />}
       </div>
     </div>
