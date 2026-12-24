@@ -115,14 +115,14 @@ export function ArtifactPreviewPanel({ artifacts, selectedKey, onSelect }: Artif
 
   const activeKey = artifactKey(active)
 
-  // The columns follow the width of the inspector, not of the window: the decision column narrows it.
+  // The columns follow the width of the inspector, not of the window: the step list narrows it.
   return <div className="em-artifacts grid min-h-[180px] flex-[1_0_180px] grid-cols-[minmax(160px,220px)_minmax(0,1fr)] gap-3 overflow-hidden @max-[560px]:min-h-[352px] @max-[560px]:grid-cols-1 @max-[560px]:grid-rows-[auto_minmax(180px,1fr)]">
     <ul className="flex flex-col gap-px overflow-auto @max-[560px]:max-h-40" aria-label="Attempt artifacts">
       {artifacts.map(item => {
         const key = artifactKey(item)
         return <li key={key}>
           <button type="button" aria-pressed={key === activeKey} onClick={() => onSelect(key)}
-            className="w-full flex-col items-start gap-0.5 rounded px-2.5 py-2 text-left text-xs text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">
+            className="w-full flex-col items-start gap-0.5 rounded px-2.5 py-2 text-left text-xs text-foreground aria-pressed:bg-muted aria-pressed:text-accent-foreground">
             <span className="flex min-w-0 items-center gap-1.5 self-stretch">
               <Icon name="file" size={14} />
               <strong className="min-w-0">{item.filename}</strong>
@@ -174,7 +174,7 @@ function Preview({ artifact }: { artifact: ArtifactSummary }) {
     }
   }
 
-  return <div className="em-artifact-preview flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border" role="region" aria-label="Artifact preview">
+  return <div className="em-artifact-preview flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-border @max-[560px]:border-t @max-[560px]:border-l-0" role="region" aria-label="Artifact preview">
     <div className="em-toolbar">
       <strong>{artifact.filename}</strong>
       <small>

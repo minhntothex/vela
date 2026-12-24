@@ -150,9 +150,9 @@ export function LiveLog({
   }
 
   // Dark in both themes: `dark` gives every token inside its dark value.
-  return <div className="em-log dark flex min-h-[180px] flex-[1_0_180px] flex-col overflow-hidden rounded-xl border border-border bg-muted text-foreground">
-    <div className="em-toolbar em-log-controls">
-      <label className="flex h-8 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-card px-2 text-muted-foreground focus-within:outline-2 focus-within:outline-ring">
+  return <div className="em-log dark flex min-h-[192px] flex-[1_0_192px] flex-col overflow-hidden rounded-md bg-muted text-foreground">
+    <div className="em-toolbar em-log-controls max-[701px]:[&_button]:px-2">
+      <label className="flex h-8 min-w-[140px] flex-[1_1_180px] items-center gap-1.5 rounded-md border border-input bg-card px-2 text-muted-foreground focus-within:outline-2 focus-within:outline-ring max-[701px]:min-w-16 max-[701px]:flex-[1_1_64px]">
         <Icon name="search" size={14} />
         <input
           type="search"
@@ -174,7 +174,8 @@ export function LiveLog({
         <option value="stderr">stderr</option>
         <option value="system">system</option>
       </Select>
-      <small>
+      {/* Narrow, the controls keep one row, so that six log lines stay in view. */}
+      <small className="max-[701px]:sr-only">
         {count
           ? `${(first + 1).toLocaleString('en-US')}–${last.toLocaleString('en-US')} of ${count.toLocaleString('en-US')}`
           : loading || failure ? '' : '0 of 0'}

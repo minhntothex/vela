@@ -18,6 +18,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { ProjectIcon } from '../../components/ProjectIcon'
 import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
+import { segment, segments } from '../../components/ui/segments'
 import { Select } from '../../components/ui/select'
 import { stateMarks } from '../../components/ui/state-mark'
 import { ArtifactPreviewPanel } from './ArtifactPreviewPanel'
@@ -53,10 +54,12 @@ import './monitor.css'
 
 const batchEventName = 'vela:execution:batch'
 
-const detailClass = 'em-detail @container flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-[22px] py-[18px] [scrollbar-width:thin] max-[701px]:p-3.5'
-const roundClass = 'em-round flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 pt-2.5 pb-1 text-xs text-muted-foreground'
+// `relative` keeps hidden text inside the scrolling pane.
+const detailClass = 'em-detail @container relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-3 [scrollbar-width:thin] max-[701px]:gap-1 max-[701px]:px-3 max-[701px]:py-1.5'
+const roundClass = 'em-round flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border px-3 pt-2.5 pb-1.5 text-xs text-muted-foreground'
 
-const runIdClass = 'run-id [font:12px_var(--font-mono)]'
+// Shortened in a narrow window, where the facts keep one line; its title has it whole.
+const runIdClass = 'run-id flex-none [font:12px_var(--font-mono)] narrow:max-w-[11ch] narrow:truncate'
 
 function State({ value, children }: { value: string; children: ReactNode }) {
   const mark = stateMarks[value]
@@ -640,26 +643,27 @@ export function LiveMonitor({
   }, [updateSelection])
 
   // The page header keeps the way back; the bar under it names the run.
-  const header = (title: string, details: ReactNode, actions?: ReactNode) => (
-    <div className="em-header flex-none border-b border-border">
+  const header = (title: string, details: ReactNode, actions?: ReactNode, children?: ReactNode) => (
+    <div className="em-header flex-none">
       <PageHeader>
         <Button variant="link" data-back onClick={onBack}>← Executions</Button>
       </PageHeader>
-      <div className="em-bar flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 max-[701px]:px-3.5">
-        <div className="min-w-60 flex-1">
-          <h2 className="text-xl tracking-[-.35px]">{title}</h2>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">{details}</div>
-        </div>
+      <div className="em-bar px-6 pt-1 pb-3 narrow:px-4 narrow:pb-2">
+        <h2 className="min-w-0 text-[22px] leading-7 tracking-[-.35px]">{title}</h2>
+        <div className="em-facts flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground narrow:-m-[5px] narrow:flex-nowrap narrow:gap-x-2 narrow:overflow-hidden narrow:p-[5px] narrow:text-xs narrow:whitespace-nowrap">{details}</div>
         {actions}
       </div>
+      {children}
     </div>
   )
+  const runFact = (id: string) => <span className={runIdClass} title={id}>{id}</span>
+  const bodyClass = 'min-h-0 flex-1 overflow-auto px-6 py-3 narrow:px-4'
 
   // The failure comes first: it stays, with its button busy, while the read is tried again.
   if (!detail && loadError?.runId === runId) {
     return <section className="em" aria-label={`Run ${runId}`}>
-      {header('Execution unavailable', <span className={runIdClass}>{runId}</span>)}
-      <div className={detailClass}>
+      {header('Execution unavailable', runFact(runId))}
+      <div className={bodyClass}>
         <LoadFailed name="a verified record of this execution" error={loadError.error} loading={loading} refresh={() => setReload(n => n + 1)} />
       </div>
     </section>
@@ -667,8 +671,8 @@ export function LiveMonitor({
 
   if (loading && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
-      {header('Execution', <span className={runIdClass}>{runId}</span>)}
-      <div className={detailClass}><Skeleton shape="lines" count={6} /></div>
+      {header('Execution', runFact(runId))}
+      <div className={bodyClass}><Skeleton shape="lines" count={6} /></div>
     </section>
   }
 
@@ -684,31 +688,31 @@ export function LiveMonitor({
     ['inputs', 'Resolved inputs'],
     ['artifacts', `Artifacts (${currentArtifacts.length})`],
   ]
+  const currentStep = detail.status !== Status.Completed
+    ? `Current step: ${progress.current ? stepName(progress.current) : '—'}`
+    : progress.completed === progress.total ? 'All steps completed' : 'Run completed'
 
   return <section className="em" aria-label={`Run ${detail.runId}`}>
     {header(
       detail.workflowName,
       <>
-        <span className={runIdClass}>{detail.runId}</span>
-        {detail.projectName && <small className="inline-flex items-center gap-1">
-          {detail.projectId && <ProjectIcon projectID={detail.projectId} size={14} />}{detail.projectName}
+        {runFact(detail.runId)}
+        {detail.projectName && <small className="inline-flex min-w-0 items-center gap-1">
+          {detail.projectId && <ProjectIcon projectID={detail.projectId} size={14} />}
+          <span className="narrow:truncate">{detail.projectName}</span>
         </small>}
         {detail.parentRunId && (
-          <Button variant="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
+          <Button variant="link" className="flex-none" onClick={() => handleOpenRun(detail.parentRunId!)}>
             Parent run #{detail.parentRunId.slice(0, 8)}
           </Button>
         )}
-        <small className="em-elapsed inline-flex items-center gap-1">
+        <small className="em-elapsed inline-flex flex-none items-center gap-1 font-mono">
           <Icon name="clock" size={13} />
           {formatElapsed(detail.startedAt, finishedAt, nowMs)}
         </small>
-        <span>{progress.text}</span>
-        <StepProgress steps={progress.counted} settled={progress.settled} text={progress.text} />
-        <small>
-          {detail.status !== Status.Completed
-            ? `Current step: ${progress.current ? stepName(progress.current) : '—'}`
-            : progress.completed === progress.total ? 'All steps completed' : 'Run completed'}
-        </small>
+        <span className="flex-none">{progress.text}</span>
+        {/* The first fact to be cut short. */}
+        <small className="min-w-0 shrink-[100] narrow:truncate" title={currentStep}>{currentStep}</small>
       </>,
       <>
         <State value={statusClass(detail.status)}>{statusLabel(detail.status)}</State>
@@ -720,10 +724,14 @@ export function LiveMonitor({
           onOpenRun={handleOpenRun}
         />
       </>,
+      <div className="px-6 pb-3 narrow:px-4 narrow:pb-2">
+        <StepProgress steps={progress.counted} current={detail.status !== Status.Completed ? progress.current : undefined}
+          settled={progress.settled} text={progress.text} />
+      </div>,
     )}
 
     {progress.failedIndex >= 0 && progress.failedIndex !== activeStepIndex && (
-      <div className="em-banner flex flex-none flex-wrap items-center justify-between gap-2.5 border-b border-border bg-destructive/10 px-5 py-2 text-[13px] text-destructive before:hidden" role="status">
+      <div className="em-banner mx-6 mb-3 flex flex-none flex-wrap items-center justify-between gap-2.5 rounded-md bg-destructive/10 px-3 py-2 text-[13px] text-destructive before:hidden narrow:mx-4 narrow:mb-2" role="status">
         <span>Run failed at step {numbered.indexOf(allSteps[progress.failedIndex]) + 1}: {stepName(allSteps[progress.failedIndex])}</span>
         {/* The banner goes away with the click: the tabs of the step it opens are next. */}
         <Button variant="link" onClick={() => {
@@ -735,7 +743,7 @@ export function LiveMonitor({
       </div>
     )}
 
-    {stale && <div className="flex-none border-b border-border px-5 py-1 max-[701px]:px-3.5">
+    {stale && <div className="flex-none px-6 pb-2 narrow:px-4">
       <LoadFailed name="the latest run state" error={stale.error} loading={stale.busy} refresh={() => {
         setStale(current => current && { ...current, busy: true })
         void refreshTriggerRef.current()
@@ -743,7 +751,7 @@ export function LiveMonitor({
     </div>}
 
     <div className="em-body" style={{ '--em-steps': width + '%' } as CSSProperties}>
-      <div className="em-side flex min-h-0 flex-col overflow-auto empty:hidden">
+      <div className="em-side mx-6 mb-3 flex min-h-0 flex-col overflow-auto rounded-xl border border-border bg-card empty:hidden narrow:mx-4 narrow:mb-2">
         <DecisionPanel
           detail={detail}
           onRunChanged={handleRunChanged}
@@ -761,13 +769,14 @@ export function LiveMonitor({
         )}
       </div>
 
+      <div className="em-work mx-6 mb-3 overflow-hidden rounded-xl border border-border bg-card narrow:mx-4 narrow:mb-2">
       {/* Up to 700 px, where the grid stacks, the list is a select. */}
-      <div className="em-steps flex min-h-0 min-w-0 flex-col overflow-hidden max-[701px]:border-b max-[701px]:border-border max-[701px]:px-3.5 max-[701px]:py-[9px]" id="em-live-steps">
-        <div className="flex min-h-[42px] items-center gap-2 px-3 max-[701px]:hidden">
+      <div className="em-steps flex min-h-0 min-w-0 flex-col overflow-hidden max-[701px]:border-b max-[701px]:border-border max-[701px]:px-3 max-[701px]:py-1" id="em-live-steps">
+        <div className="flex min-h-[42px] flex-none items-center gap-2 border-b border-border px-3 max-[701px]:hidden">
           <h3 className="text-[13px]">Steps</h3>
-          <small className="rounded bg-foreground/8 px-1.5 font-medium">{progress.completed}/{progress.total}</small>
+          <small className="rounded-sm bg-foreground/8 px-1.5 font-medium">{progress.completed}/{progress.total}</small>
         </div>
-        <ol ref={listRef} className="scroll flex-1 px-2 pb-4 max-[701px]:hidden" aria-label="Execution steps">
+        <ol ref={listRef} className="scroll flex-1 max-[701px]:hidden" aria-label="Execution steps">
           {rows.map(row => {
             if (row.kind === 'heading') return <li key={row.key} className={roundClass}>{row.text}</li>
             if (row.kind === 'unneeded') return <li key={row.key} className={roundClass}>{row.text}</li>
@@ -783,8 +792,8 @@ export function LiveMonitor({
             const state = statusClass(item.status)
             const mark = stateMarks[state]
             // `relative` keeps the hidden text of a row inside the scrolling list.
-            return <li key={item.stepId} className="relative mt-px">
-              <button type="button" className="group min-h-[49px] w-full items-center justify-start gap-[9px] rounded px-2 py-1.5 text-left text-foreground aria-[current]:bg-accent aria-[current]:hover:enabled:bg-accent"
+            return <li key={item.stepId} className="relative border-b border-border">
+              <button type="button" className="group min-h-[49px] w-full items-center justify-start gap-[9px] rounded-none px-3 py-1.5 text-left text-foreground focus-visible:-outline-offset-2 aria-[current]:bg-muted aria-[current]:hover:enabled:bg-muted"
                 aria-current={item.stepId === activeStep?.stepId ? 'step' : undefined}
                 tabIndex={item.stepId === activeStep?.stepId ? 0 : -1}
                 onClick={() => selectStep(item)}
@@ -830,39 +839,28 @@ export function LiveMonitor({
       <Divider panel="em-live-steps" label="Resize execution steps" vertical value={width} min={16} max={46} onChange={setWidth} />
 
       {activeStep && <div className={detailClass}>
-        <div className="flex flex-none flex-col gap-2">
-          <div className="step-heading flex items-center gap-3">
-            <div className="mr-auto min-w-0">
-              <small>Step {activeNumber} of {numbered.length} · {activeStep.agent || activeStep.kind}</small>
-              <h3 className="text-xl tracking-[-.3px]">{stepName(activeStep)}</h3>
-            </div>
-            <State value={statusClass(activeState)}>{statusLabel(activeState)}</State>
+        <div className="step-heading flex flex-none flex-wrap items-center gap-x-3">
+          <h3 className="mr-auto min-w-0 text-[19px] leading-7 tracking-[-.3px] max-[701px]:leading-6">{stepName(activeStep)}</h3>
+          <State value={statusClass(activeState)}>{statusLabel(activeState)}</State>
+          <div className="flex basis-full flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
+            {/* Narrow, the select above has the number and name, and the log needs the line. */}
+            <small className="max-[701px]:sr-only">Step {activeNumber} of {numbered.length} · {activeStep.agent || activeStep.kind}</small>
+            <dl className="em-meta flex flex-wrap gap-x-3 gap-y-0.5 [&>div]:flex [&>div]:gap-1.5" aria-label="Step details">
+              <div>
+                <dt>Attempt</dt>
+                <dd>{activeAttempt ? `${activeAttemptIndex + 1} of ${(activeStep.attempts ?? []).length}` : 'None'}</dd>
+              </div>
+              <div>
+                <dt>Elapsed</dt>
+                <dd>{activeAttempt ? formatElapsed(activeAttempt.startedAt, activeAttempt.finishedAt, nowMs) : '—'}</dd>
+              </div>
+              {activeStep.profile && <div><dt>Profile</dt><dd>{activeStep.profile}</dd></div>}
+              {activeStep.agent && <div><dt>Agent</dt><dd>{activeStep.agent}</dd></div>}
+              <div><dt>Kind</dt><dd>{activeStep.kind}</dd></div>
+              {activeStep.reusedFrom && <div><dt>Reused from</dt><dd>{activeStep.reusedFrom.runId}</dd></div>}
+            </dl>
           </div>
-          <dl className="em-meta flex flex-wrap gap-x-5 gap-y-1 text-xs [&>div]:flex [&>div]:gap-1.5" aria-label="Step details">
-            <div>
-              <dt>Attempt</dt>
-              <dd>{activeAttempt ? `${activeAttemptIndex + 1} of ${(activeStep.attempts ?? []).length}` : 'None'}</dd>
-            </div>
-            <div>
-              <dt>Elapsed</dt>
-              <dd>{activeAttempt ? formatElapsed(activeAttempt.startedAt, activeAttempt.finishedAt, nowMs) : '—'}</dd>
-            </div>
-            {activeStep.profile && <div><dt>Profile</dt><dd>{activeStep.profile}</dd></div>}
-            {activeStep.agent && <div><dt>Agent</dt><dd>{activeStep.agent}</dd></div>}
-            <div><dt>Kind</dt><dd>{activeStep.kind}</dd></div>
-            {activeStep.reusedFrom && <div><dt>Reused from</dt><dd>{activeStep.reusedFrom.runId}</dd></div>}
-          </dl>
         </div>
-
-        {(activeStep.attempts?.length ?? 0) > 0 && <div className="em-attempts flex flex-none flex-wrap gap-2" role="group" aria-label="Attempts">
-          {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button"
-            className="gap-2 border border-input bg-card px-2.5 py-1 text-xs text-foreground hover:enabled:bg-muted aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
-            aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
-            <strong>Attempt {item.number || i + 1}</strong>
-            <State value={statusClass(item.status)}>{statusLabel(item.status)}</State>
-            <small>{formatElapsed(item.startedAt, item.finishedAt, nowMs)}</small>
-          </button>)}
-        </div>}
 
         {activeAttempt?.reason && <Notice className="flex-none">
           <strong className="block">Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
@@ -878,12 +876,22 @@ export function LiveMonitor({
           <span>{skip.explanation}</span>
         </div>}
 
-        <div className="em-tabs flex flex-none gap-5 border-b border-border" role="tablist" aria-label="Inspector views">
-          {tabs.map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
-            className="rounded-none border-b-2 border-transparent py-2 text-xs hover:enabled:bg-transparent aria-selected:border-foreground aria-selected:text-foreground"
-            onClick={() => updateSelection({ tab })}>
-            {label}
-          </button>)}
+        {/* One row while both fit, so that the content under it keeps its height. */}
+        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5">
+          {(activeStep.attempts?.length ?? 0) > 0 && <div className={'em-attempts max-w-full flex-wrap ' + segments} role="group" aria-label="Attempts">
+            {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button" className={segment + ' gap-2'}
+              aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
+              <strong>Attempt {item.number || i + 1}</strong>
+              <State value={statusClass(item.status)}>{statusLabel(item.status)}</State>
+              <small className="max-[701px]:sr-only">{formatElapsed(item.startedAt, item.finishedAt, nowMs)}</small>
+            </button>)}
+          </div>}
+          <div className={'em-tabs ' + segments} role="tablist" aria-label="Inspector views">
+            {tabs.map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
+              className={segment} onClick={() => updateSelection({ tab })}>
+              {label}
+            </button>)}
+          </div>
         </div>
 
         {activeTab === 'logs' && (activeAttempt
@@ -946,6 +954,7 @@ export function LiveMonitor({
           />
         )}
       </div>}
+      </div>
     </div>
   </section>
 }

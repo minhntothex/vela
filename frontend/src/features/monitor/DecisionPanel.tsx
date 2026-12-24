@@ -21,10 +21,17 @@ export interface DecisionPanelProps {
   onRequestRerunWithFeedback: (stepId: string, feedback: string) => void
 }
 
-// In the decision column the head stacks; above the body it stays on few lines.
-const headClass = 'flex flex-none flex-wrap items-baseline gap-x-2 gap-y-1 min-[1001px]:flex-col min-[1001px]:items-start'
+// The title, and under it what kind of decision it is. Narrow, they share lines.
+const headClass = 'flex flex-none flex-wrap items-baseline gap-x-2 gap-y-0.5 min-[701px]:flex-col min-[701px]:items-start'
+const metaClass = 'flex flex-wrap items-baseline gap-x-2'
 const kindClass = 'text-[11px] font-medium'
 const actionsClass = 'mt-auto flex flex-none flex-wrap gap-2 pt-1'
+// A decision reads from left to right, and from top to bottom where the window is narrow.
+const rowClass = 'flex gap-5 max-[701px]:flex-col max-[701px]:gap-2'
+// What is read scrolls; the answers stay in view. The padding, taken back by the margin,
+// leaves room for the focus rings that this box would clip.
+const askClass = '-m-[5px] flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-[5px]'
+const answerClass = 'flex w-2/5 max-w-[380px] flex-none flex-col gap-2 max-[701px]:w-full max-[701px]:max-w-none'
 
 function defaultRerunTargetForGate(detail: RunDetail, gateStepId: string): string {
   const steps = detail.steps ?? []
@@ -76,16 +83,17 @@ function PendingApproval({
     }
   }
 
-  return <section className={'em-decision-card flex flex-col gap-2.5 text-[13px]' + fill} aria-label="Workflow approval">
-    <div className={headClass}>
-      <span className={kindClass + ' text-warning'}>Workflow decision</span>
-      <strong className="text-[15px]">{approval.action || `Approve ${approval.target}`}</strong>
-      <small>Step {approval.stepId} · Target {approval.target} · Evidence {approval.evidenceVersion.slice(0, 12)}</small>
-    </div>
+  return <section className={'em-decision-card text-[13px] ' + rowClass + fill} aria-label="Workflow approval">
+    {/* An error takes its room from what is read, not from the answers. */}
+    <div className={askClass + (decisionError ? '' : ' max-[701px]:min-h-12')}>
+      <div className={headClass}>
+        <strong className="text-[15px]">{approval.action || `Approve ${approval.target}`}</strong>
+        <div className={metaClass}>
+          <span className={kindClass + ' text-warning'}>Workflow decision</span>
+          <small>Step {approval.stepId} · Target {approval.target} · Evidence {approval.evidenceVersion.slice(0, 12)}</small>
+        </div>
+      </div>
 
-    {/* What is read scrolls; the answers below stay in view. The padding, taken back by the
-        margin, leaves room for the focus rings that this box would clip. */}
-    <div className="-m-[5px] flex min-h-16 flex-auto flex-col gap-2.5 overflow-auto p-[5px]">
       {(approval.evidence?.length ?? 0) > 0 && <div className="flex flex-wrap items-center gap-1.5">
         <small>Evidence:</small>
         {(approval.evidence as ArtifactSummary[]).map(art => (
@@ -98,10 +106,13 @@ function PendingApproval({
           </Button>
         ))}
       </div>}
+    </div>
 
+    <div className={answerClass}>
       <label className="em-feedback-field">
         <span>Feedback (optional, non-secret)</span>
         <textarea
+          className="max-h-28 max-[701px]:h-9 max-[701px]:resize-none"
           aria-label="Approval feedback"
           rows={2}
           placeholder="Add review notes or requested changes"
@@ -109,17 +120,17 @@ function PendingApproval({
           onChange={e => setFeedback(e.target.value)}
         />
       </label>
-    </div>
 
-    {decisionError && <Notice className="flex-none">{decisionError}</Notice>}
+      {decisionError && <Notice className="flex-none">{decisionError}</Notice>}
 
-    <div className={actionsClass}>
-      <Button type="button" className="flex-1" disabled={!!submitting} aria-busy={submitting === 'approved' || undefined} onClick={() => void submitApproval('approved')}>
-        Approve and continue
-      </Button>
-      <Button type="button" variant="destructive" disabled={!!submitting} aria-busy={submitting === 'rejected' || undefined} onClick={() => void submitApproval('rejected')}>
-        Reject
-      </Button>
+      <div className={actionsClass}>
+        <Button type="button" className="flex-1" disabled={!!submitting} aria-busy={submitting === 'approved' || undefined} onClick={() => void submitApproval('approved')}>
+          Approve and continue
+        </Button>
+        <Button type="button" variant="destructive" disabled={!!submitting} aria-busy={submitting === 'rejected' || undefined} onClick={() => void submitApproval('rejected')}>
+          Reject
+        </Button>
+      </div>
     </div>
   </section>
 }
@@ -264,18 +275,24 @@ export function DecisionPanel({
   const alone = permissions.length + [pendingApproval, awaitingStep, latestRejected].filter(Boolean).length === 1
   const fill = alone ? ' min-h-0 flex-auto' : ' flex-none'
 
-  return <div className="em-decisions flex min-h-0 flex-auto flex-col gap-3 overflow-auto overscroll-contain px-[18px] py-3 [scrollbar-width:thin]">
-    {awaitingStep && <section className="em-decision-card flex flex-auto flex-col gap-2.5 text-[13px]" aria-label="Workflow approval">
-      <div className={headClass}>
-        <span className={kindClass + ' text-warning'}>Workflow decision</span>
-        <strong className="text-[15px]">Approval review expired at {awaitingStep.stepId}</strong>
-        <small>Re-verify evidence to open a fresh approval request</small>
+  return <div className="em-decisions flex min-h-0 flex-auto flex-col gap-3 overflow-auto overscroll-contain px-4 py-3 [scrollbar-width:thin] max-[701px]:py-2">
+    {awaitingStep && <section className={'em-decision-card text-[13px] ' + rowClass + fill} aria-label="Workflow approval">
+      <div className={askClass}>
+        <div className={headClass}>
+          <strong className="text-[15px]">Approval review expired at {awaitingStep.stepId}</strong>
+          <div className={metaClass}>
+            <span className={kindClass + ' text-warning'}>Workflow decision</span>
+            <small>Re-verify evidence to open a fresh approval request</small>
+          </div>
+        </div>
       </div>
-      {decisionError && <Notice className="flex-none">{decisionError}</Notice>}
-      <div className={actionsClass}>
-        <Button type="button" className="flex-1" disabled={reopening} aria-busy={reopening || undefined} onClick={() => void handleReopenApproval()}>
-          Reopen approval review
-        </Button>
+      <div className={answerClass}>
+        {decisionError && <Notice className="flex-none">{decisionError}</Notice>}
+        <div className={actionsClass}>
+          <Button type="button" className="flex-1" disabled={reopening} aria-busy={reopening || undefined} onClick={() => void handleReopenApproval()}>
+            Reopen approval review
+          </Button>
+        </div>
       </div>
     </section>}
 
@@ -289,56 +306,71 @@ export function DecisionPanel({
       onAnswer={answered}
     />}
 
-    {latestRejected && <section className="em-decision-card em-decision-rejected flex flex-none flex-col items-start gap-2 text-[13px]" aria-label="Rejected approval">
-      <div className={headClass}>
-        <span className={kindClass + ' text-destructive'}>Workflow decision</span>
-        <strong className="text-[15px]">Approval rejected at {latestRejected.stepId}</strong>
-        <small>Target {latestRejected.target} remained blocked</small>
+    {latestRejected && <section className={'em-decision-card em-decision-rejected text-[13px] ' + rowClass + fill} aria-label="Rejected approval">
+      <div className={askClass}>
+        <div className={headClass}>
+          <strong className="text-[15px]">Approval rejected at {latestRejected.stepId}</strong>
+          <div className={metaClass}>
+            <span className={kindClass + ' text-destructive'}>Workflow decision</span>
+            <small>Target {latestRejected.target} remained blocked</small>
+          </div>
+        </div>
+        {latestRejected.feedback && <p className="m-0">Feedback: {latestRejected.feedback}</p>}
       </div>
-      {latestRejected.feedback && <p className="m-0">Feedback: {latestRejected.feedback}</p>}
-      <Button
-        type="button"
-        onClick={() => {
-          const targetStep = defaultRerunTargetForGate(detail, latestRejected.stepId)
-          if (targetStep) onRequestRerunWithFeedback(targetStep, latestRejected.feedback ?? '')
-        }}
-      >
-        Rerun with feedback
-      </Button>
+      <div className={answerClass}>
+        <div className={actionsClass}>
+          <Button
+            type="button"
+            className="flex-1"
+            onClick={() => {
+              const targetStep = defaultRerunTargetForGate(detail, latestRejected.stepId)
+              if (targetStep) onRequestRerunWithFeedback(targetStep, latestRejected.feedback ?? '')
+            }}
+          >
+            Rerun with feedback
+          </Button>
+        </div>
+      </div>
     </section>}
 
     {unchecked && <Notice className="flex-none">Could not check for tool requests.</Notice>}
 
     {permissions.length > 0 && <section className={'em-tool-card flex flex-col gap-2.5 text-[13px]' + fill} aria-label="Agent tool requests">
       <div className={headClass}>
-        <span className={kindClass + ' text-primary'}>Agent tool request</span>
         <strong className="text-[15px]">Runtime permission request ({permissions.length})</strong>
-        <small>Separate from workflow approval gates</small>
+        <div className={metaClass}>
+          <span className={kindClass + ' text-primary'}>Agent tool request</span>
+          <small>Separate from workflow approval gates</small>
+        </div>
       </div>
 
       {permError && <Notice className="flex-none">{permError}</Notice>}
 
       <ul className={'flex flex-col gap-3' + fill}>
         {permissions.map(item => <li key={item.id}
-          className={'flex flex-col gap-2' + fill + (permissions.length === 1 ? '' : ' border-t border-border pt-3')}>
-          <div className="flex flex-none flex-wrap items-center gap-x-2">
-            <strong>{item.provider}</strong>
-            <small>Step {stepNameById(detail.steps, item.stepId)} · Attempt {item.attemptId} · Request {item.requestId}</small>
+          className={rowClass + fill + (permissions.length === 1 ? '' : ' border-t border-border pt-3')}>
+          <div className={askClass + (item.interactive ? ' max-[701px]:min-h-28' : '')}>
+            <div className="flex flex-none flex-wrap items-center gap-x-2">
+              <strong>{item.provider}</strong>
+              <small>Step {stepNameById(detail.steps, item.stepId)} · Attempt {item.attemptId} · Request {item.requestId}</small>
+            </div>
+            {item.interactive && <Question text={item.reason ?? ''} capped={!alone}
+              label={`${item.provider} request for step ${stepNameById(detail.steps, item.stepId)}`} />}
           </div>
-          {item.interactive && <Question text={item.reason ?? ''} capped={!alone}
-            label={`${item.provider} request for step ${stepNameById(detail.steps, item.stepId)}`} />}
-          {item.interactive ? <div className={actionsClass}>
-            <Button type="button" className="flex-1" disabled={permBusy?.id === item.id} aria-busy={(permBusy?.id === item.id && permBusy.allow) || undefined}
-              onClick={() => void handlePermissionReply(item, true)}>
-              Allow tool
-            </Button>
-            <Button type="button" variant="destructive" disabled={permBusy?.id === item.id} aria-busy={(permBusy?.id === item.id && !permBusy.allow) || undefined}
-              onClick={() => void handlePermissionReply(item, false)}>
-              Deny tool
-            </Button>
-          </div> : <small>
-            {item.reason || 'Interactive tool permission responses are not supported by this adapter session.'}
-          </small>}
+          <div className={answerClass}>
+            {item.interactive ? <div className={actionsClass}>
+              <Button type="button" className="flex-1" disabled={permBusy?.id === item.id} aria-busy={(permBusy?.id === item.id && permBusy.allow) || undefined}
+                onClick={() => void handlePermissionReply(item, true)}>
+                Allow tool
+              </Button>
+              <Button type="button" variant="destructive" disabled={permBusy?.id === item.id} aria-busy={(permBusy?.id === item.id && !permBusy.allow) || undefined}
+                onClick={() => void handlePermissionReply(item, false)}>
+                Deny tool
+              </Button>
+            </div> : <small>
+              {item.reason || 'Interactive tool permission responses are not supported by this adapter session.'}
+            </small>}
+          </div>
         </li>)}
       </ul>
     </section>}

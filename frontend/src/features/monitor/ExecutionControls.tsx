@@ -333,7 +333,7 @@ export function ExecutionControls({
     {notice && <div className="em-inline-note basis-full rounded-md" role="status">{notice}</div>}
     {error && <Notice className="basis-full">{error}</Notice>}
 
-    {pendingAction && <div className="em-confirm flex max-h-[45vh] basis-full flex-col gap-2.5 overflow-auto rounded-md border border-border bg-muted p-3 text-[13px]" role="region" aria-label="Confirm execution action">
+    {pendingAction && <div className="em-confirm flex max-h-[45vh] basis-full flex-col gap-2.5 overflow-auto rounded-xl border border-border bg-card p-3 text-[13px]" role="region" aria-label="Confirm execution action">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong>{actionHeading(pendingAction.action, name(pendingDisplayStepId))}</strong>
         <Button type="button" variant="ghost" onClick={dismiss}>Dismiss</Button>

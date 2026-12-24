@@ -16,12 +16,16 @@ export function LimitPanel({ loop, rounds, verdict, onShowReport }:
   }, [verdict?.runId, verdict?.stepId, verdict?.attemptId, verdict?.name])
   const query = useLoad(read)
 
-  return <div className="em-limit flex flex-none flex-col items-start gap-2 px-[18px] py-3 text-[13px] before:hidden" role="status">
-    <strong className="text-[15px] text-warning">Loop {loop} used all {rounds} rounds</strong>
-    <LoadState query={query} name="the last verdict" skeleton={<div className="w-full"><Skeleton shape="lines" count={1} /></div>}>
-      {value => <p className="m-0">Last verdict: <b>{value || 'unavailable'}</b></p>}
-    </LoadState>
-    <p className="m-0">Continue with the last result, or cancel the run. Do not edit workspace files by hand now: that prevents continuing.</p>
-    <Button variant="link" onClick={onShowReport}>Show the last report</Button>
+  return <div className="em-limit flex flex-none items-stretch gap-5 px-4 py-3 text-[13px] before:hidden max-[701px]:flex-col max-[701px]:gap-2 max-[701px]:py-2" role="status">
+    <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+      <strong className="text-[15px] text-warning">Loop {loop} used all {rounds} rounds</strong>
+      <LoadState query={query} name="the last verdict" skeleton={<div className="w-full"><Skeleton shape="lines" count={1} /></div>}>
+        {value => <p className="m-0">Last verdict: <b>{value || 'unavailable'}</b></p>}
+      </LoadState>
+      <p className="m-0">Continue with the last result, or cancel the run. Do not edit workspace files by hand now: that prevents continuing.</p>
+    </div>
+    <div className="flex w-2/5 max-w-[380px] flex-none items-end max-[701px]:w-full">
+      <Button variant="link" onClick={onShowReport}>Show the last report</Button>
+    </div>
   </div>
 }

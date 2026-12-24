@@ -1,5 +1,5 @@
-/* What utilities cannot say well: where the decision goes, blocks that several
-   components repeat, log rows, and text generated from Markdown. */
+/* What utilities cannot say well: the run's head and strip, where its panels go,
+   blocks that several components repeat, log rows, and text generated from Markdown. */
 @layer components {
 .em {
   flex: 1;
@@ -10,14 +10,95 @@
   overflow-wrap: anywhere;
 }
 
-/* The decision comes first in the DOM, so keyboard and VoiceOver reach it first.
-   Only the grid moves it. Every child has its own area, because an empty decision
-   is not displayed and must not shift the others. */
+/* The title, with the status and the controls on its right, and the facts under them
+   across the page, so that they keep to one line. What the controls open takes a row
+   of its own. */
+.em-bar {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) auto auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+}
+
+.em-bar > h2 { grid-area: 1 / 1 }
+.em-facts { grid-area: 2 / 1 / 3 / -1 }
+.em-bar > .state { grid-area: 1 / 2 }
+.em-bar .em-controls { grid-area: 1 / 3 }
+.em-bar .basis-full { grid-column: 1 / -1 }
+
+/* The run strip. It never scrolls, so a cell has no padding, border or gap that
+   would keep it from shrinking: its seam and its foot line are drawn inside. */
+.em-strip {
+  display: flex;
+  height: 32px;
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.em-strip > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 30px;
+  background: color-mix(in srgb, var(--state, var(--card)) 13%, var(--card));
+  box-shadow: inset 0 -2px 0 var(--line, var(--state, transparent)), inset var(--seam, 0) 0 0 var(--border);
+}
+
+.em-strip > span + span { --seam: 1px }
+.em-strip > [data-state=Completed] { --state: var(--success) }
+.em-strip > [data-state=Running] { --state: var(--running) }
+.em-strip > :is([data-state=Awaiting], [data-state=Paused]) { --state: var(--warning) }
+.em-strip > :is([data-state=Failed], [data-state=Interrupted]) { --state: var(--destructive) }
+/* A gray line for skipped, stripes as well for cancelled, so the two are not confused. */
+.em-strip > :is([data-state=Skipped], [data-state=Cancelled]) { --line: var(--input) }
+
+/* Fixed to the window, so that the stripes run across neighbours: a cell narrower
+   than a stripe would otherwise be solid. */
+.em-strip > [data-state=Cancelled] {
+  background: repeating-linear-gradient(135deg, var(--border) 0 2px, transparent 2px 4px) fixed;
+}
+
+/* The current step keeps room for its name. */
+.em-strip > [data-current] {
+  min-width: min(9rem, 40%);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.em-strip > span > span {
+  display: block;
+  padding: 0 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.em-strip > span > span::before { content: attr(data-name) }
+
+/* Too narrow for a name: the color says it, and the name is in the title. */
+@container (max-width: 4rem) {
+  .em-strip > span > span { display: none }
+}
+
+@media (max-width: 1000px) {
+  .em-strip { height: 26px }
+  .em-strip > span { font-size: 12px; line-height: 22px }
+  .em-strip > span > span { padding: 0 8px }
+}
+
+/* The decision comes first, in the DOM and on the page. Its row is as high as its
+   content, up to this share of the height. */
 .em-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(190px, var(--em-steps)) 1px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: fit-content(60%) minmax(0, 1fr);
   overflow: hidden;
 }
@@ -25,39 +106,24 @@
 /* A question needs more room than the other decisions. */
 .em-body:has(.em-question) { grid-template-rows: fit-content(75%) minmax(0, 1fr) }
 
-.em-side { grid-area: 1 / 1 / 2 / -1; border-bottom: 1px solid var(--border) }
-.em-body > .em-steps { grid-area: 2 / 1 }
-.em-body > .divider { grid-area: 2 / 2 }
-.em-body > .em-detail { grid-area: 2 / 3 }
+.em-side { grid-row: 1 }
+.em-side > * + * { border-top: 1px solid var(--border) }
 
-/* A column of its own, only while something waits for the user. */
-@media (min-width: 1001px) {
-  .em-body:has(.em-decision-card:not(.em-decision-rejected), .em-tool-card, .em-limit) {
-    grid-template-columns: minmax(190px, var(--em-steps)) 1px minmax(0, 1fr) 300px;
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  .em-body:has(.em-decision-card:not(.em-decision-rejected), .em-tool-card, .em-limit) > .em-side {
-    grid-area: 1 / 4;
-    border-bottom: 0;
-    border-left: 1px solid var(--border);
-  }
-
-  .em-body:has(.em-decision-card:not(.em-decision-rejected), .em-tool-card, .em-limit) > :is(.em-steps, .divider, .em-detail) {
-    grid-row: 1;
-  }
+/* The steps and the chosen one, with a seam to drag between them. */
+.em-work {
+  grid-row: 2;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(190px, var(--em-steps)) 1px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
-/* The step list is a select here. */
+/* The step list is a select here, and the seam is not drawn. */
 @media (max-width: 700px) {
-  .em-body {
+  .em-work {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: fit-content(60%) auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
-
-  .em-body:has(.em-question) { grid-template-rows: fit-content(75%) auto minmax(0, 1fr) }
-  .em-body > .em-steps { grid-area: 2 / 1 }
-  .em-body > .em-detail { grid-area: 3 / 1 }
 }
 
 .em-empty p {
@@ -68,8 +134,8 @@
   flex: 1;
   min-height: 160px;
   padding: 24px;
-  border: 1px dashed var(--border);
   border-radius: 6px;
+  background: var(--muted);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -99,6 +165,14 @@
   font-family: var(--font-mono);
 }
 
+/* One row of controls in the narrowest window, so that the log keeps its lines. */
+@media (max-width: 700px) {
+  .em-log-controls {
+    gap: 6px;
+    padding: 4px 6px;
+  }
+}
+
 .em-inline-note,
 .em-export-bar {
   flex: none;
@@ -119,8 +193,15 @@
 }
 
 .em-inline-note {
+  border: 0;
+  border-radius: 6px;
   color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 9%, var(--background));
+  background: color-mix(in srgb, var(--warning) 9%, var(--card));
+}
+
+/* In the log a note is a strip from edge to edge. */
+.em-log > .em-inline-note {
+  border-radius: 0;
 }
 
 .em-export-bar span {
@@ -203,11 +284,14 @@
   resize: vertical;
 }
 
+/* A part of the resolved inputs: a heading over a well, inside the run's panel. */
 .em-inputs-section {
   flex: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
+}
+
+.em-inputs-section .em-toolbar {
+  padding-inline: 0;
+  border-bottom: 0;
 }
 
 .em-inputs-list,
@@ -220,6 +304,8 @@
 
 .em-inputs-list {
   padding: 12px;
+  border-radius: 6px;
+  background: var(--muted);
 }
 
 .em-inputs-list > div,
@@ -243,6 +329,7 @@
 .em-inputs-code {
   margin: 0;
   padding: 12px;
+  border-radius: 6px;
   background: var(--muted);
   font: 12px/1.75 var(--font-mono);
 }
@@ -288,7 +375,6 @@
   padding: 10px;
   border-radius: 6px;
   background: var(--muted);
-  border: 1px solid var(--border);
 }
 
 .em-markdown pre code {
