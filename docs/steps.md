@@ -246,9 +246,9 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U15 | C3 | U11, U12 | Projects, Agents and Settings follow the requests. | Accepted in `b8feab0` |
 | U16 | C3 | U13, U15 | Executions, Overview and the run page follow the requests. | Accepted in `fbadec5` |
 | U17 | C4 | U14, U16 | The project selection is gone, documentation matches, and all checks of U9 pass again, with the performance profile. | Accepted in `bf2d73b` |
-| U18 | C3 | U17 | The Console colors, fonts and shared controls are in place in both themes, a running state no longer shares its color with the primary button, and every page works. | Assigned |
-| U19 | C4 | U18 | The sidebar, rail, page header, notifications, loading, failure and empty states follow the Console look. | Planned |
-| U20 | C3 | U18 | The run page follows the Console look: run strip with step names, decision above the steps, log in reach at 640×520, log budgets kept. | Planned |
+| U18 | C3 | U17 | The Console colors, fonts and shared controls are in place in both themes, a running state no longer shares its color with the primary button, and every page works. | Accepted in `5c12f30` |
+| U19 | C4 | U18 | The sidebar, rail, page header, notifications, loading, failure and empty states follow the Console look. | Assigned |
+| U20 | C3 | U18 | The run page follows the Console look: run strip with step names, decision above the steps, log in reach at 640×520, log budgets kept. | Assigned |
 | U21 | C4 | U19 | Executions and Overview show runs in columns that line up, with the reason of a failed run. | Planned |
 | U22 | C4 | U21 | The workflow list, editor, YAML view and Run dialog follow the Console look. | Planned |
 | U23 | C3 | U20 | Projects, Agents and Settings follow the Console look. | Planned |
