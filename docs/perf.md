@@ -56,6 +56,19 @@ Five production-tagged passes at `0641572` used the same Intel Mac and the comma
 
 The separate VelaE2E instance from the source tree of `f1a441a` was idle on execution history for seven samples spaced ten seconds apart. Summed RSS in KiB was 128336, 128336, 128348, 128348, 128348, 128444 and 128384. The WebContent, Networking and GPU helpers were attributed by matching launch times within one second, without verified process ownership. The profiling harness was active separately. Repeat with verified ownership and no concurrent profiling for release sign-off.
 
+## Redesigned interface
+
+On 2026-12-24 the v2.0.0 interface at `bf2d73b` completed four passes of the [native harness](../cmd/desktop/PROFILE.md) on the same Intel Mac, with a load average near 5 and the Mac in use. Each pass had the same work as above.
+
+| Pass | Connected (ms) | Interaction p95 (ms) | Log p95 (ms) | Frame p95 / max (ms) | FPS |
+|---|---:|---:|---:|---:|---:|
+| 1 | 1038 | 34 | 43 | 18 / 128 | 58.62 |
+| 2 | 975 | 36 | 43 | 18 / 106 | 59.19 |
+| 3 | 1196 | 48 | 43 | 18 / 103 | 59.20 |
+| 4 | 1285 | 36 | 43 | 18 / 93 | 59.30 |
+
+Earlier passes found a fault: the log stopped following its tail when its area grew, for example after **Load older** went away. It is fixed in `bf2d73b`. Before the four passes, four others gave no result within their time limit. The cause is not confirmed; WebKit stops drawing a covered window, and the Mac was in use. For the four passes the harness had a temporary shorter limit and a fallback report of the window's state, which was never needed. Pass 1 also counted frames.
+
 ## Headless measurements
 
 ### 1. Release bundle and binary size
