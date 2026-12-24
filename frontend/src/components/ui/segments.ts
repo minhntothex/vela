@@ -1,0 +1,3 @@
+// A choice between views: joined cells in one frame. The cell in use is `aria-pressed` or `aria-selected`.
+export const segments = 'inline-flex w-fit flex-none overflow-hidden rounded-md border border-border bg-card'
+export const segment = 'm-0 h-8 w-auto rounded-none border-0 border-l border-border bg-transparent px-3 text-[13px] font-medium whitespace-nowrap text-muted-foreground first:border-l-0 hover:enabled:bg-foreground/8 hover:enabled:text-foreground focus-visible:-outline-offset-2 aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_-2px_0_var(--foreground)] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-[inset_0_-2px_0_var(--foreground)]'
