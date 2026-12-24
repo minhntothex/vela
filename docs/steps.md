@@ -244,5 +244,5 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U13 | C4 | U10, U11 | The workflow list uses dialogs, and Run asks for the project. | Accepted in `16bc779` |
 | U14 | C4 | U13 | The workflow page follows the requests, and a changed step ID keeps its references. | Accepted in `e6d6c7b` |
 | U15 | C3 | U11, U12 | Projects, Agents and Settings follow the requests. | Accepted in `b8feab0` |
-| U16 | C3 | U13, U15 | Executions, Overview and the run page follow the requests. | Assigned |
-| U17 | C4 | U14, U16 | The project selection is gone, documentation matches, and all checks of U9 pass again, with the performance profile. | Planned |
+| U16 | C3 | U13, U15 | Executions, Overview and the run page follow the requests. | Accepted in `fbadec5` |
+| U17 | C4 | U14, U16 | The project selection is gone, documentation matches, and all checks of U9 pass again, with the performance profile. | Assigned |
