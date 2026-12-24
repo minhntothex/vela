@@ -55,6 +55,18 @@ test('follows the tail until the user scrolls up, and scrolls by keyboard', () =
   screen.getByText('1,009–1,020 of 1,020')
 })
 
+test('keeps following when the log grows taller and the browser scrolls before it is measured', () => {
+  render(log(1000))
+  const viewport = screen.getByRole('region', { name: 'Attempt logs' })
+  Object.defineProperty(viewport, 'clientHeight', { value: 480 })
+  viewport.scrollTop = 1000 * 24 - 480
+  fireEvent.scroll(viewport)
+  expect(screen.getByRole('button', { name: 'Follow tail' }).getAttribute('aria-pressed')).toBe('true')
+  viewport.scrollTop -= 24
+  fireEvent.scroll(viewport)
+  expect(screen.getByRole('button', { name: 'Follow tail' }).getAttribute('aria-pressed')).toBe('false')
+})
+
 test('draws more rows when the log grows taller', () => {
   let resize = () => {}
   vi.stubGlobal('ResizeObserver', class {

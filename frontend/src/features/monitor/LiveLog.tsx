@@ -216,10 +216,12 @@ export function LiveLog({
 
     <div className="em-viewport" role="region" ref={viewport} tabIndex={0}
       aria-label="Attempt logs" onScroll={event => {
-        const value = Math.max(0, Math.min(bottom, event.currentTarget.scrollTop))
+        // A viewport that just grew scrolls before its new height is measured. That is not the reader.
+        const end = Math.max(0, count * rowHeight - (event.currentTarget.clientHeight || height))
+        const value = Math.max(0, Math.min(end, event.currentTarget.scrollTop))
         if (value === offset) return
         setTop(value)
-        setFollow(value >= bottom - 1)
+        setFollow(value >= end - 1)
       }} onKeyDown={event => {
         const keys = new Map([
           ['Home', 0], ['End', bottom], ['PageUp', offset - height], ['PageDown', offset + height],
