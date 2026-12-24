@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { Dialog } from './Dialog'
 import { LoadState, useLoad } from './LoadState'
+import { useFocusNext } from './navigation'
 import { SearchMenu } from './SearchMenu'
 import { Skeleton } from './Skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu'
@@ -94,15 +95,18 @@ test('a dismissed file picker does not close the dialog around it', () => {
   expect(onClose).not.toHaveBeenCalled()
 })
 
-test('a search menu narrows its list, moves with the arrows and picks with Enter', async () => {
+test('a search menu loads when it opens, narrows its list, moves with the arrows and picks with Enter', async () => {
   const onPick = vi.fn()
+  const load = vi.fn(async () => [{ id: 'a', name: 'Atlas' }, { id: 'b', name: 'Beacon' }])
   render(<SearchMenu label="Projects" trigger={<button type="button">All projects</button>} onPick={onPick}
-    items={[{ id: 'a', name: 'Atlas' }, { id: 'b', name: 'Beacon' }]} />)
+    load={load} empty="No project yet." />)
   const trigger = screen.getByRole('button', { name: 'All projects' })
+  expect(load).not.toHaveBeenCalled()
   fireEvent.click(trigger)
   const popup = await screen.findByRole('dialog', { name: 'Projects' })
   const field = within(popup).getByRole('searchbox', { name: 'Search projects' })
   await waitFor(() => expect(document.activeElement).toBe(field))
+  await within(popup).findByRole('button', { name: 'Atlas' })
   fireEvent.keyDown(field, { key: 'ArrowDown' })
   expect(document.activeElement).toBe(within(popup).getByRole('button', { name: 'Atlas' }))
   fireEvent.change(field, { target: { value: 'zzz' } })
@@ -110,7 +114,28 @@ test('a search menu narrows its list, moves with the arrows and picks with Enter
   fireEvent.change(field, { target: { value: 'bea' } })
   expect(within(popup).queryByRole('button', { name: 'Atlas' })).toBeNull()
   fireEvent.keyDown(field, { key: 'Enter' })
-  expect(onPick).toHaveBeenCalledWith('b')
+  expect(onPick).toHaveBeenCalledWith({ id: 'b', name: 'Beacon' })
   expect(screen.queryByRole('dialog')).toBeNull()
   await waitFor(() => expect(document.activeElement).toBe(trigger))
+})
+
+function Swap() {
+  const focusNext = useFocusNext()
+  const [done, set] = useState(false)
+  return done ? <p tabIndex={0}>Done</p>
+    : <button type="button" onClick={() => { focusNext('p'); setTimeout(() => set(true)) }}>Go</button>
+}
+
+// Moved later, a check of focus races the drawing on a busy machine, and so can a key press.
+test('focus moves in the same change that removes the used control', async () => {
+  render(<Swap />)
+  const focused: (Element | null)[] = []
+  const observer = new MutationObserver(() => { focused.push(document.activeElement) })
+  observer.observe(document.body, { subtree: true, childList: true })
+  const button = screen.getByRole('button', { name: 'Go' })
+  button.focus()
+  fireEvent.click(button)
+  const done = await screen.findByText('Done')
+  observer.disconnect()
+  expect(focused[0]).toBe(done)
 })

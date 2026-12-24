@@ -71,7 +71,8 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
     await screen.findByText(/exit status 1: TestCacheExpiry/)
   },
   loading: async () => {
-    await screen.findByText('Loading')
+    // The hidden workflow list loads too.
+    await waitFor(() => expect(screen.getAllByText('Loading').some(el => !el.closest('[hidden]'))).toBe(true))
     expect(screen.queryByRole('button', { name: 'Add project' })).toBeNull()
   },
 }
@@ -134,6 +135,7 @@ test('a run starts from its dialog', async () => {
   open('library')
   fireEvent.click(await screen.findByRole('button', { name: 'Feature review' }))
   await press('Run…')
+  await press(/^atlas ?~/)
   fireEvent.change(await screen.findByRole('textbox', { name: 'task' }), { target: { value: 'Add a cache' } })
   await press('Preview run')
   await press('Start run')

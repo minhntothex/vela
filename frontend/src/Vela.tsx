@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as wailsRuntime from '@wailsio/runtime'
 import mochi from '../../build/appicon.png'
 import version from '../../build/version.txt?raw'
@@ -14,7 +14,7 @@ import { Screens, type HistoryPreset } from './features/Screens'
 import { useAppearance } from './features/Settings'
 import { EXECUTIONS_UPDATED_EVENT, type DesktopNotification } from './features/executions/runFormat'
 import { cn } from './lib/utils'
-import { go, screens, useRoute, useRouteFocus, type Screen } from './route'
+import { go, parseRoute, screens, useRoute, useRouteFocus, type Screen } from './route'
 
 // The version follows the wordmark. A longer one goes without the prefix.
 const release = version.trim().length > 5 ? version.trim() : 'v' + version.trim()
@@ -64,9 +64,14 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
   const focusNext = useFocusNext()
   useRouteFocus(route)
 
+  // The address of an unsaved workflow, while there is one.
+  const unsaved = useRef<string>(undefined)
   const navigate = useCallback((next: Screen) => {
     if (next === 'Executions') setHistoryPreset({})
-    go(next)
+    // From another screen an unsaved workflow is returned to. From the editor itself the list is
+    // meant, which asks first.
+    const back = next === 'Workflows' && parseRoute(window.location.hash).screen !== 'Workflows'
+    go(next, back ? unsaved.current : undefined)
   }, [])
 
   const openHistory = useCallback((preset: HistoryPreset = {}) => {
@@ -192,7 +197,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     </aside>
     <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
       {/* Stays mounted, so that an unsaved workflow survives a visit to another screen. */}
-      <Workflows active={screen === 'Workflows'} onOpenRun={openRun} />
+      <Workflows active={screen === 'Workflows'} onOpenRun={openRun} unsaved={unsaved} />
       {runId ? (
         <LiveMonitor key={runId} runId={runId} onBack={() => go('Executions')} onOpenRun={openRun} />
       ) : screen !== 'Workflows' && <>

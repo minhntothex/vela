@@ -89,8 +89,8 @@ test('does not offer Retry for a failed approval-protected step and names the re
   })
 })
 
-test('shows fixed safe project-mismatch refusal reason in preview and execution errors', async () => {
-  const mismatchReason = 'This run belongs to another project. Select the run\'s project before continuing.'
+test('shows fixed safe removed-project refusal reason in preview and execution errors', async () => {
+  const mismatchReason = 'This project was removed from Vela, so nothing can start in it.'
   runsApi.PreviewControl.mockResolvedValueOnce({
     action: 'rerun',
     allowed: false,

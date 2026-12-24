@@ -3,23 +3,29 @@ import { Icon } from '../../components/Icon'
 import { LoadFailed, useLoad } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
 import { PageHeader } from '../../components/PageHeader'
+import { ProjectIcon } from '../../components/ProjectIcon'
+import { SearchMenu } from '../../components/SearchMenu'
 import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
-import { Input } from '../../components/ui/input'
-import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
 import { at, go, useRoute } from '../../route'
+import { Library } from './Library'
 import { RunDialog } from './RunDialog'
 import { safeBackendReason } from './safeBackendReason'
 import { Editor } from '../Editor'
-import { newStep, stepIssues, StepType, type Workflow, type WorkflowSummary } from './definition'
+import { newStep, stepIssues, StepType, type Workflow } from './definition'
 
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import type { WorkflowWarning } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
-type Panel = 'import' | 'export' | 'duplicate' | 'delete' | 'discard' | 'discardYaml'
-const unavailable = 'Could not load local workflows. Check the desktop connection and refresh.'
+type Panel = 'discard' | 'discardYaml'
 const alert = 'max-h-[24%] flex-none overflow-auto border-b border-border bg-warning/10 px-5 py-2 text-[13px] text-warning'
 const muted = 'text-xs text-muted-foreground'
+
+const workflows = async () => await api.ListWorkflows() ?? []
+// What the Run menu offers. The folder tells apart two projects with the same name.
+const projects = async () => (await api.ListProjects() ?? []).map(project => ({
+  id: project.id, name: project.name, detail: project.root, icon: <ProjectIcon projectID={project.id} />,
+}))
 
 // The workflow that the address names, until it is loaded into the editor.
 function Opening({ id, open }: { id: string; open: (workflow: Workflow) => void }) {
@@ -31,23 +37,26 @@ function Opening({ id, open }: { id: string; open: (workflow: Workflow) => void 
   </section>
 }
 
-export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: (runId: string) => void }) {
-  const [list, setList] = useState<WorkflowSummary[]>([])
+export function Workflows({ active, onOpenRun, unsaved }: {
+  active: boolean
+  onOpenRun?: (runId: string) => void
+  // Holds the address of the draft while it has unsaved edits.
+  unsaved?: { current: string | undefined }
+}) {
+  const list = useLoad(workflows)
   const [draft, setDraft] = useState<Workflow>()
   const [dirty, setDirty] = useState(false)
   const [yaml, setYaml] = useState<{ original: string; value: string }>()
   const [panel, setPanel] = useState<Panel>()
-  const [selected, setSelected] = useState<WorkflowSummary>()
-  const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
-  const asked = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   // A panel and the control that opened it replace each other, so focus is sent after them.
   const focusNext = useFocusNext()
-  const [run, setRun] = useState(false)
+  // The project picked for a run, while its dialog is open.
+  const [run, setRun] = useState<{ id: string; name: string }>()
   const [advice, setAdvice] = useState<{ definition: Workflow['definition']; source?: string; warnings: WorkflowWarning[] }>()
   const [summary, setSummary] = useState<{ definition: Workflow['definition']; warnings: WorkflowWarning[]; unavailable?: boolean }>()
   const adviceVersion = useRef(0)
@@ -55,8 +64,8 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
   // The page of this screen that the address names while it is shown, and the one the draft stands for.
   const page = active && route.screen === 'Workflows' ? route.id ?? '' : undefined
   const held = draft ? draft.id || 'new' : ''
-  const opening = !draft && page !== 'new' ? page : undefined
-  const discarding = panel === 'discard' || panel === 'discardYaml'
+  const opening = draft ? undefined : page
+  const discarding = panel !== undefined
   const editing = !run && active && !busy && !discarding
 
   useEffect(() => {
@@ -78,8 +87,10 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
   useEffect(() => {
     const focused = document.activeElement
     if (!active && focused instanceof HTMLElement && root.current?.contains(focused)) focused.blur()
-    if (!active && run) setRun(false)
+    if (!active && run) setRun(undefined)
   }, [active, run])
+
+  useEffect(() => { if (unsaved) unsaved.current = dirty ? held : undefined }, [dirty, held, unsaved])
 
   const issues = draft ? stepIssues(draft.definition) : []
   const invalid = !yaml && issues.some(row => row.length)
@@ -87,9 +98,8 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
   const steps = draft?.definition.Steps?.length ?? 0
 
   function clear() {
-    setRun(false)
+    setRun(undefined)
     setPanel(undefined)
-    setText('')
     setError('')
     setNotice('')
     setSummary(undefined)
@@ -104,21 +114,12 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
     try {
       await operation()
     } catch (err) {
-      setError(safeBackendReason(err, yaml || panel === 'import' ? 'yaml' : draft?.definition.Steps) ?? failure)
+      setError(safeBackendReason(err, yaml ? 'yaml' : draft?.definition.Steps) ?? failure)
     } finally {
       pending.current = false
       setBusy(false)
     }
   }
-
-  function refresh() {
-    asked.current = true
-    return request(unavailable, async () => setList(await api.ListWorkflows() ?? []))
-  }
-  // First read when the list is shown: until it ends, an editor opened by its address could not be used.
-  useEffect(() => {
-    if (!asked.current && !draft && !opening && page !== 'new') void refresh()
-  }, [draft, opening, page])
 
   function edit(workflow: Workflow, message = '') {
     clear()
@@ -137,8 +138,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
 
   function back() {
     close()
-    setList([])
-    void refresh()
+    list.refresh()
   }
 
   // A workflow made from the list takes its own address, unless the user has left the list.
@@ -207,16 +207,14 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
     })
   }
 
-  // Back to the control that opened the panel or the discard bar.
+  // Back to the control that opened the discard bar.
   function cancelPanel() {
-    focusNext(`[data-opens="${panel}-${selected?.id ?? ''}"]`)
+    focusNext(`[data-opens="${panel}-"]`)
     clear()
   }
 
-  function show(action: Panel, item?: WorkflowSummary) {
+  function show(action: Panel) {
     clear()
-    setSelected(item)
-    if (action === 'duplicate') setText(item!.name + ' copy')
     setPanel(action)
   }
 
@@ -238,29 +236,15 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
     }
   }, [page, held, dirty, busy, panel])
 
-  function readFile(file: File) {
-    void request('Choose a UTF-8 YAML file up to 8 MiB.', async () => {
-      setText('')
-      if (file.size > 8 * 1024 * 1024) throw new Error()
-      setText(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()))
-    })
-  }
-
   return <div ref={root} className="wf flex min-h-0 flex-1 flex-col wrap-anywhere" hidden={!active}>
-    {run && draft && <RunDialog workflow={draft} close={() => { focusNext('[data-run]'); setRun(false) }} onStarted={onOpenRun} />}
-    <PageHeader>
+    {run && draft && <RunDialog workflow={draft} project={run} close={() => { focusNext('[data-run]'); setRun(undefined) }} onStarted={onOpenRun} />}
+    {(draft || opening) && <PageHeader>
       {draft ? <>
         <Button variant="link" data-opens="discard-" data-page-start disabled={busy} onClick={() => go('Workflows')}>Workflows</Button>
         <Icon name="right" size={15} />
         <span>Editor</span>
-      </> : <>
-        <h2>Workflows</h2>
-        {!opening && <>
-          <Button variant="link" data-opens="import-" disabled={busy} onClick={() => show('import')}>Import YAML</Button>
-          <Button data-row="workflows/new" disabled={busy} onClick={() => go('Workflows', 'new')}>+ New workflow</Button>
-        </>}
-      </>}
-    </PageHeader>
+      </> : <h2>Workflows</h2>}
+    </PageHeader>}
     {draft && <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-5 py-2">
       <div className="min-w-0 flex-1 basis-48">
         <h2 className="truncate text-[15px] tracking-[-.2px]" title={name}>{name}</h2>
@@ -272,8 +256,11 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
       {draft.id && <Button variant="link" data-opens="discardYaml-" disabled={!editing} onClick={switchView}>{yaml ? 'Form' : 'YAML'}</Button>}
       <Button variant="outline" disabled={!editing || invalid} onClick={() => check(false)}>Validate</Button>
       <Button variant="outline" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</Button>
-      <Button data-run disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}
-        onClick={() => setRun(true)}>Run…</Button>
+      {/* The menu is outside this hidden screen in the page, so it leaves with the screen. */}
+      {active && <SearchMenu label="Projects" load={projects}
+        empty={<>No project yet. <a className="text-primary underline" href="#/projects/new">Add a project</a></>}
+        onPick={project => setRun({ id: project.id, name: project.name })}
+        trigger={<Button data-run disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}>Run…</Button>} />}
     </header>}
     {error && <div className={alert} role="alert">{error}</div>}
     {!yaml && summary && draft && summary.definition === draft.definition && (summary.unavailable || summary.warnings.length > 0) &&
@@ -320,79 +307,7 @@ export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: 
         setDraft({ ...draft, definition })
         setDirty(true)
       }} />
-    </div> : opening ? <Opening key={opening} id={opening} open={edit} /> : <section className="page scroll flex-1" aria-label="Workflow library">
-      <div className="max-w-[760px] text-[13px]">
-        <div className="mt-[22px] flex min-h-[34px] items-center justify-between gap-3 border-b border-border pb-1.5">
-          <h3 className="text-[13px]">Local workflows</h3>
-          <Button variant="link" data-refresh disabled={busy} onClick={() => { clear(); void refresh() }}>Refresh</Button>
-        </div>
-        {panel && <fieldset disabled={busy} className="min-w-0">
-          <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border py-3">
-            {panel === 'import' && <>
-              <h3 className="w-full text-[13px]">Import a workflow</h3>
-              <p className={'m-0 w-full ' + muted}>Import saves a new local copy. It does not grant trust, open referenced files or run steps.</p>
-              <input type="file" className="m-0 w-full text-xs" aria-label="Choose YAML file" accept=".yaml,.yml"
-                onChange={e => {
-                  const file = e.target.files?.[0]
-                  if (file) readFile(file)
-                  e.target.value = ''
-                }} />
-              <Label className="w-full">Workflow YAML<Textarea rows={10} value={text} onChange={e => setText(e.target.value)} /></Label>
-              <Button disabled={!text.trim()} onClick={() => {
-                focusNext('[data-opens="discard-"]')
-                void request('Import failed. Check the V1 YAML, step order and required fields.',
-                  async () => created(await api.ImportWorkflow(text), 'Imported locally · Review before use'))
-              }}>Import copy</Button>
-            </>}
-            {panel === 'export' && <>
-              <Label className="w-full">Exported YAML<Textarea data-first rows={12} readOnly value={text} onFocus={e => e.target.select()} /></Label>
-              <a className="mr-auto text-primary underline" download="workflow.yaml"
-                href={'data:text/yaml;charset=utf-8,' + encodeURIComponent(text)}>Download YAML</a>
-            </>}
-            {panel === 'duplicate' && selected && <>
-              <Label className="w-full">Copy name<Input data-first value={text} onChange={e => setText(e.target.value)} /></Label>
-              <Button disabled={!text.trim()} onClick={() => {
-                focusNext('[data-opens="discard-"]')
-                void request('Could not duplicate. Refresh the library and try again.',
-                  async () => created(await api.DuplicateWorkflow(selected.id, text)))
-              }}>Create copy</Button>
-            </>}
-            {panel === 'delete' && selected && <>
-              <p className="m-0 w-full">Remove “{selected.name}” from the library? Existing run snapshots will be kept.</p>
-              <Button variant="destructive" onClick={() => {
-                focusNext('[data-refresh]')
-                void request('Could not delete this version. Refresh the library and try again.', async () => {
-                  await api.RemoveWorkflow(selected.id, selected.versionId)
-                  setList(list.filter(item => item.id !== selected.id))
-                  clear()
-                })
-              }}>Confirm deletion</Button>
-            </>}
-            <Button variant="outline" data-first={panel === 'delete' || undefined} onClick={cancelPanel}>{panel === 'export' ? 'Close' : 'Cancel'}</Button>
-          </div>
-        </fieldset>}
-        {!panel && !list.length && !error && <p className="m-0 border-b border-border px-1 py-3.5 text-muted-foreground">
-          {busy ? 'Loading…' : 'Create a workflow or import a YAML file to get started.'}
-        </p>}
-        {!panel && list.map(item => <div className="flex min-h-[52px] flex-wrap items-center gap-2 border-b border-border px-1 py-[7px]" key={item.id}>
-          <button type="button" className="wf-open m-0 min-w-0 flex-1 basis-44 justify-start rounded-sm px-1 py-1 text-left font-[550] text-foreground hover:enabled:bg-muted"
-            data-row={'workflows/' + item.id} disabled={busy} onClick={() => go('Workflows', item.id)}>
-            <strong className="min-w-0 truncate font-[550]" title={item.name}>{item.name}</strong>
-          </button>
-          <Button variant="outline" data-opens={'duplicate-' + item.id} disabled={busy}
-            onClick={() => { focusNext('[data-first]'); show('duplicate', item) }}>Duplicate</Button>
-          <Button variant="outline" data-opens={'export-' + item.id} disabled={busy} onClick={() => {
-            focusNext('[data-first]')
-            void request('Could not export. Refresh the library and try again.', async () => {
-              const yaml = await api.ExportWorkflow(item.id)
-              show('export', item)
-              setText(yaml)
-            })
-          }}>Export</Button>
-          <Button variant="outline" data-opens={'delete-' + item.id} disabled={busy}
-            onClick={() => { focusNext('[data-first]'); show('delete', item) }}>Delete</Button>
-        </div>)}
-      </div>
-    </section>}
+    </div> : opening ? opening !== 'new' && <Opening key={opening} id={opening} open={edit} />
+      : <Library active={active} query={list} created={created} />}
   </div>
 }

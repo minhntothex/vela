@@ -47,14 +47,14 @@ vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', ()
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => runsApi)
 const workflowApi = vi.hoisted(() => ({
   ListWorkflows: vi.fn(async (): Promise<unknown[]> => []),
-  ActiveProject: vi.fn(async () => ''),
+  ListProjects: vi.fn(async (): Promise<unknown[]> => []),
   GetWorkflow: vi.fn(),
   ReviewWorkflow: vi.fn(),
 }))
 
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
   ...workflowApi,
-  ListProjects: async () => [],
+  ProjectLogo: async () => '',
   ListProfiles: async () => [],
   Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0, notifications: false }),
 }))
@@ -746,8 +746,8 @@ test('enables Pause immediately while a retried run is still executing and opens
   await waitFor(() => expect(runsApi.PauseRun).toHaveBeenCalledWith('run-live-child'))
 })
 
-test('shows safe project-mismatch error on approval decision instead of generic stale message', async () => {
-  const mismatchReason = 'This run belongs to another project. Select the run\'s project before continuing.'
+test('shows safe removed-project error on approval decision instead of generic stale message', async () => {
+  const mismatchReason = 'This project was removed from Vela, so nothing can start in it.'
   const detail: RunDetail = {
     runId: 'run-proj-mismatch',
     projectId: 'proj-a',
@@ -888,7 +888,9 @@ test('an answered approval leaves focus on the run controls, not on another answ
 test('a run started from its dialog puts focus on the way back', async () => {
   const workflow = { id: 'flow', versionId: 'one', definition: { Version: 1, Name: 'Deliver', Inputs: null, Steps: [] } }
   workflowApi.ListWorkflows.mockResolvedValue([{ id: 'flow', versionId: 'one', name: 'Deliver' }])
-  workflowApi.ActiveProject.mockResolvedValue('p')
+  workflowApi.ListProjects.mockResolvedValue([{ id: 'p', name: 'Demo', root: '/demo' }])
+  // jsdom has no layout, and the project menu measures its button.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   workflowApi.GetWorkflow.mockResolvedValue(workflow)
   workflowApi.ReviewWorkflow.mockResolvedValue({ workflow, project: { id: 'p', name: 'Demo', contextFiles: {} },
     workspace: '/demo', digest: 'digest', trusted: true })
@@ -906,6 +908,7 @@ test('a run started from its dialog puts focus on the way back', async () => {
   fireEvent.click(screen.getByText('Workflows', { selector: 'nav button *, nav button' }))
   fireEvent.click(await screen.findByText('Deliver'))
   await press('Run…')
+  fireEvent.click(await screen.findByRole('button', { name: /^Demo/ }))
   await press('Preview run')
   await press('Start run')
   await waitFor(() => expect(document.activeElement).toBe(screen.getByText('← Executions')))

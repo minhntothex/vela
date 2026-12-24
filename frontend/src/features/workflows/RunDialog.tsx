@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { LoadState, useLoad } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
+import { ProjectIcon } from '../../components/ProjectIcon'
+import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
@@ -135,12 +139,27 @@ function Preview({ preview, acknowledged, onAcknowledge }:
   </>
 }
 
-export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; close: () => void; onStarted?: (runId: string) => void }) {
+export function RunDialog({ workflow, project, close, onStarted }: {
+  workflow: Workflow
+  project: { id: string; name: string }
+  close: () => void
+  onStarted?: (runId: string) => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const mounted = useRef(true)
   const focusNext = useFocusNext()
-  const [review, setReview] = useState<Review>()
+  const read = useCallback(async () => {
+    const value = await api.ReviewWorkflow(project.id, workflow.id)
+    if (value.project.id !== project.id) throw new Error()
+    if (value.workflow.id !== workflow.id || value.workflow.versionId !== workflow.versionId) throw new Error('The workflow version changed. Reopen the saved workflow.')
+    return value
+  }, [project.id, workflow])
+  const request = useLoad(read)
+  const review = request.data
+  // The digest confirmed in this dialog; the review was read before that.
+  const [confirmed, setConfirmed] = useState('')
+  const trusted = review !== undefined && (review.trusted || confirmed === review.digest)
   // null when they could not be loaded.
   const [profiles, setProfiles] = useState<Profile[] | null>()
   const [choices, setChoices] = useState<ModelChoices>({})
@@ -164,19 +183,10 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
     if (el.showModal) el.showModal()
     else el.open = true
     let current = true
-    async function load() {
-      const project = await api.ActiveProject()
-      if (!project) throw new Error('Select a project before previewing a run.')
-      const value = await api.ReviewWorkflow(project, workflow.id)
-      if (value.project.id !== project) throw new Error('The active project changed. Reopen the run dialog.')
-      if (value.workflow.id !== workflow.id || value.workflow.versionId !== workflow.versionId) throw new Error('The workflow version changed. Reopen the saved workflow.')
-      if (current) setReview(value)
-    }
-    load().catch(err => { if (current) setError(safeBackendReason(err) ?? 'Select a project, check its files and reopen the saved workflow.') })
     // Only the model and effort controls need the profiles.
     api.ListProfiles().then(list => { if (current) setProfiles(list ?? []) }, () => { if (current) setProfiles(null) })
     return () => { current = false; mounted.current = false; el.close?.() }
-  }, [workflow])
+  }, [])
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0 }, [preview, result, running])
 
   function dismiss() {
@@ -198,13 +208,11 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
     setBusy(true)
     setError('')
     try {
-      const project = await api.ActiveProject()
-      if (project !== review.project.id) throw new Error('The active project changed. Reopen the run dialog.')
-      if (!review.trusted) {
-        await api.ConfirmWorkflow(project, workflow.id, workflow.versionId, review.digest)
-        setReview({ ...review, trusted: true })
+      if (!trusted) {
+        await api.ConfirmWorkflow(project.id, workflow.id, workflow.versionId, review.digest)
+        setConfirmed(review.digest)
       }
-      const next = await runs.PreviewRun({ projectId: project, workflowId: workflow.id,
+      const next = await runs.PreviewRun({ projectId: project.id, workflowId: workflow.id,
         versionId: workflow.versionId, digest: review.digest, inputs,
         modelChoices: Object.keys(choices).length ? choices : undefined })
       if (!next.token || next.workspace !== review.workspace) throw new Error()
@@ -248,19 +256,26 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
     className="wf-run m-auto max-h-[90vh] w-[min(680px,94vw)] flex-col overflow-hidden rounded-[10px] border border-border bg-background p-0 text-[13px] text-foreground wrap-anywhere open:flex backdrop:bg-[#10142675]"
     onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); dismiss() }}>
     <div className="flex-none border-b border-border px-6 py-3 max-[701px]:px-3">
-      <small>{review?.project.name || 'Selected project'}</small>
+      <small className="flex items-center gap-1.5">
+        <ProjectIcon projectID={project.id} size={14} />
+        <span className="truncate" title={project.name}>{project.name}</span>
+      </small>
       <h2 id="run-title" className="truncate text-[15px] tracking-[-.2px]" title={workflow.definition.Name}>{workflow.definition.Name}</h2>
     </div>
     {/* A long preview may hold nothing that takes focus, so the keyboard scrolls the area itself. */}
-    <div className="scroll flex-auto px-6 py-4 max-[701px]:px-3" ref={scroll}
+    <div className="scroll flex-auto px-6 py-4 max-[701px]:px-3" ref={scroll} aria-busy={running || undefined}
       {...(preview && !result && !running && { role: 'region', 'aria-label': 'Run preview steps', tabIndex: 0 })}>
       {result ? <>
         <h3 className={heading}>{result.cleanupUncertain ? 'Cleanup unverified' : result.status === 'awaiting_approval' ? 'Awaiting approval' : 'Run ' + result.status}</h3>
         <p className={note}>Run {result.id} {result.step && ' · Step ' + result.step}</p>
         {result.cleanupUncertain && <p className="m-0 text-warning">The workspace is reserved until cleanup can be verified.</p>}
-      </> : running ? <p className="m-0" aria-live="polite">{cancelling ? 'Waiting for cleanup…' : 'Confirming and starting run…'}</p>
+      </> : running ? <p className="m-0" aria-live="polite">{cancelling ? 'Waiting for cleanup' : 'Confirming and starting run'}</p>
         : preview ? <Preview preview={preview} acknowledged={acknowledged === preview}
-          onAcknowledge={checked => setAcknowledged(checked ? preview : undefined)} /> : review ? <>
+          onAcknowledge={checked => setAcknowledged(checked ? preview : undefined)} />
+        : <LoadState name="the run review" skeleton={<Skeleton shape="lines" />} query={{ ...request, refresh: () => {
+          focusNext('.wf-run textarea, .wf-run summary, .wf-run [data-preview]')
+          request.refresh()
+        } }}>{review => <>
           <h3 className={heading}>Run inputs</h3>
           <p className={note}>Use nonsecret values. Vela stores them with this run.</p>
           {missing && <p className="m-0 mb-2 text-warning">Fill in every required run input.</p>}
@@ -270,11 +285,11 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
           {agentSteps.length > 0 && profiles !== undefined && <StepModels steps={agentSteps} project={review.project}
             profiles={profiles} choices={choices} disabled={busy} onChange={setChoices} />}
           <Scope review={review} />
-        </> : !error && <p className="m-0">Checking project and workflow…</p>}
+        </>}</LoadState>}
     </div>
-    {error && <p role="alert" className="m-0 max-h-24 flex-none overflow-auto border-t border-border px-6 py-2 text-warning max-[701px]:px-3">{error}</p>}
+    {error && <div className="max-h-24 flex-none overflow-auto border-t border-border px-6 max-[701px]:px-3"><Notice>{error}</Notice></div>}
     <div className="flex flex-none flex-wrap items-center justify-end gap-3 border-t border-border px-6 py-3 max-[701px]:px-3">
-      {running ? <Button variant="destructive" disabled={cancelling} onClick={cancel}>Cancel run</Button> : <>
+      {running ? <Button variant="destructive" disabled={cancelling} aria-busy={cancelling || undefined} onClick={cancel}>Cancel run</Button> : <>
         <Button variant="outline" className="mr-auto" disabled={busy} onClick={dismiss}>{result ? 'Done' : 'Close'}</Button>
         {!result && preview && <Button variant="outline" onClick={() => {
           focusNext('.wf-run textarea, .wf-run summary, .wf-run [data-preview]')
@@ -286,8 +301,9 @@ export function RunDialog({ workflow, close, onStarted }: { workflow: Workflow; 
             {blocked && <small id="run-blocked" className="text-warning">Acknowledge the approval warning to start.</small>}
             <Button disabled={blocked} aria-describedby={blocked ? 'run-blocked' : undefined} onClick={start}>Start run</Button>
           </>
-          : <Button data-preview disabled={busy || missing} onClick={() => { focusNext('.wf-run [role="region"]'); void prepare() }}>
-            {review.trusted ? 'Preview run' : 'Trust this version and preview'}
+          : <Button data-preview disabled={busy || missing} aria-busy={busy || undefined}
+            onClick={() => { focusNext('.wf-run [role="region"]'); void prepare() }}>
+            {trusted ? 'Preview run' : 'Trust this version and preview'}
           </Button>)}
       </>}
     </div>

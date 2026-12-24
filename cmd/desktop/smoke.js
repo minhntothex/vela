@@ -34,6 +34,12 @@ async function click(name, scope) {
     return found && !found.matches(':disabled') && found
   }), name)
 }
+// Run… opens a menu of the projects, which stands outside the screen in the page.
+async function openRun() {
+  await click('Run…')
+  await press(await wait('project', () => all('[data-slot="search-menu"] li button')
+    .find(el => el.textContent.startsWith('Synthetic'))), 'project')
+}
 async function set(el, value) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value)
   el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
@@ -117,7 +123,7 @@ async function exercise(sample) {
   await fill('Workflow YAML', yaml)
   await click('Import copy')
   await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
-  await click('Run…')
+  await openRun()
   await wait('review', () => button('Trust this version and preview')?.disabled)
   await fill('task', 'synthetic')
   await click('Trust this version and preview')
@@ -164,7 +170,7 @@ async function exerciseLoops(yaml) {
   await click('Workflow settings')
 
   const start = async (mode, preview) => {
-    await click('Run…')
+    await openRun()
     await fill('mode', mode)
     await click(preview)
     const summary = await shown('loop preview', '.wf-run [aria-label="Loops"]', 'Loop rounds · fix to review · up to 3 rounds')
@@ -217,7 +223,7 @@ async function exerciseConditions(yaml, literal) {
   await click('Import copy')
   await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
   await headings('.wf legend')
-  await click('Run…')
+  await openRun()
   await click('Trust this version and preview')
   await expect('skipped step', '.wf-run', 'Will be skipped · Depends on inputs.ticket (test: present)')
   await expect('unchecked row', '.wf-run', 'Command not checked.')
@@ -276,7 +282,7 @@ async function exerciseQuestion(yaml) {
   await fill('Workflow YAML', yaml)
   await click('Import copy')
   await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
-  await click('Run…')
+  await openRun()
   const summary = await wait('model control', () => one('.wf-run details summary'))
   if (summary.parentElement.open || !summary.textContent.includes('Model: sonnet · Effort: low'))
     throw new Error('closed model control shows ' + summary.textContent)

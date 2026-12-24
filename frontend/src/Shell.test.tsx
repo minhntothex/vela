@@ -79,9 +79,6 @@ test('hidden workflow drafts release focus and ignore editor shortcuts on Overvi
   expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull()
   expect(fireEvent.keyDown(window, { key: 'j', metaKey: true })).toBe(true)
   fireEvent.keyDown(window, { key: '3', metaKey: true })
-  // ⌘3 goes to the list, which an unsaved draft only leaves after a question.
-  screen.getByText('Discard unsaved edits?')
-  fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
   expect(window.location.hash).toBe('#/workflows/new')
   screen.getByDisplayValue('Keep this draft')
   screen.getByText('Unsaved')
@@ -89,6 +86,9 @@ test('hidden workflow drafts release focus and ignore editor shortcuts on Overvi
   expect(toggle.getAttribute('aria-expanded')).toBe('true')
   fireEvent.keyDown(window, { key: 'j', metaKey: true })
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  // From the editor itself ⌘3 means the list, which an unsaved draft only leaves after a question.
+  fireEvent.keyDown(window, { key: '3', metaKey: true })
+  screen.getByText('Discard unsaved edits?')
 })
 
 test('both dividers clamp sizes and output restores its size after collapse', async () => {
