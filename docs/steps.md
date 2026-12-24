@@ -238,9 +238,9 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U7 | C3 | U4 | Projects, Agents and Settings follow Harbor. | Accepted in `82f7a38` |
 | U8 | C4, C3 | U6, U7 | The old stylesheet and tokens are gone, and no screen changes. | Accepted in `d5e6f00` and `f0b1ba5` |
 | U9 | C4 | U8 | All tests, the window smokes, keyboard use and the performance budgets pass on the combined result. | Go tests, 217 interface tests, the four window smokes and the keyboard and contrast review pass, merged at `ca9626a`. The performance profile moves to the end of U17, after the changes the user asked for. |
-| U10 | C3 | U9 | A run belongs to its own project, without a selected one. Trust stays per project. Projects have a logo and workflows a description. | Assigned |
+| U10 | C3 | U9 | A run belongs to its own project, without a selected one. Trust stays per project. Projects have a logo and workflows a description. | Accepted in `008a4b8` |
 | U11 | C4 | U9 | Every page has an address, the shell follows the requests, and loading, failure and empty states share one component. | Assigned |
-| U12 | C3 | U10 | MCP servers are allowed one by one for both agents and verified at start. Existing profiles and runs keep their meaning. | Planned |
+| U12 | C3 | U10 | MCP servers are allowed one by one for both agents and verified at start. Existing profiles and runs keep their meaning. | Assigned |
 | U13 | C4 | U10, U11 | The workflow list uses dialogs, and Run asks for the project. | Planned |
 | U14 | C4 | U13 | The workflow page follows the requests, and a changed step ID keeps its references. | Planned |
 | U15 | C3 | U11, U12 | Projects, Agents and Settings follow the requests. | Planned |
