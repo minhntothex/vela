@@ -37,6 +37,8 @@ beforeEach(() => {
       case 'StorageUsage': return { artifactBytes: 512, artifactCount: 1, databaseBytes: 4096 }
       case 'PreviewCleanup': return { token: 'ticket', versions: 2, retentionDays: 7, bytes: 350 }
       case 'ConfirmCleanup': return
+      // Overview shows its projects with its runs, from one load.
+      case 'ListRuns': return { items: [], nextCursor: '', hasMore: false }
       default: throw Error(method)
     }
   })

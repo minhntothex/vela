@@ -17,18 +17,15 @@ import { actions, column, Environment, Folder, formFields, grow, note, PROJECTS_
 async function projects() { return (await api.ListProjects()) ?? [] }
 
 // The last three on Overview, each opening its project. `open` leads to the list.
-export function RecentProjects({ open }: { open: () => void }) {
-  const query = useLoad(projects, PROJECTS_CHANGED)
-  return <LoadState query={query} name="recent projects" skeleton={<Skeleton />}>
-    {list => list.length ? list.slice(-3).reverse().map(p =>
-      <button type="button" key={p.id} onClick={() => go('Projects', p.id)}
-        className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-1 py-[7px] text-left font-normal text-foreground hover:enabled:bg-muted">
-        <ProjectIcon projectID={p.id} />
-        <strong className="block min-w-0 flex-1 truncate font-[550]" title={p.name}>{p.name}</strong>
-        <small className="block max-w-[55%] truncate" title={p.workingDirectory}>{p.workingDirectory}</small>
-        <Icon name="right" size={14} /></button>) :
-      <Button type="button" variant="link" className="mt-2" onClick={open}>Manage projects</Button>}
-  </LoadState>
+export function RecentProjects({ projects, open }: { projects: Project[]; open: () => void }) {
+  if (!projects.length) return <Button type="button" variant="link" className="mt-2" onClick={open}>Manage projects</Button>
+  return projects.slice(-3).reverse().map(p =>
+    <button type="button" key={p.id} onClick={() => go('Projects', p.id)}
+      className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-1 py-[7px] text-left font-normal text-foreground hover:enabled:bg-muted">
+      <ProjectIcon projectID={p.id} />
+      <strong className="block min-w-0 flex-1 truncate font-[550]" title={p.name}>{p.name}</strong>
+      <small className="block max-w-[55%] truncate" title={p.workingDirectory}>{p.workingDirectory}</small>
+      <Icon name="right" size={14} /></button>)
 }
 
 const blankProject: Project = { id: '', name: '', root: '', workingDirectory: '.', defaultProfileId: '', environmentRefs: [], contextFiles: {} }

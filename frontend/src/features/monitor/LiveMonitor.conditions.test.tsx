@@ -145,8 +145,8 @@ test('keeps the usual text without a decision, and the run reads as completed', 
   expect(item('plain').textContent).toContain('Not started')
   expect(screen.getByText('Step has not started')).toBeTruthy()
 
-  expect(screen.getByText('All steps completed')).toBeTruthy()
-  expect(screen.getByText('6 of 6 steps completed')).toBeTruthy()
+  expect(screen.getByText('Run completed')).toBeTruthy()
+  expect(screen.getByText('1 of 6 steps completed · 5 skipped')).toBeTruthy()
 })
 
 test('keeps the selected step and its reason across a history reload', async () => {
@@ -188,6 +188,6 @@ test('reports an unverifiable record instead of loading forever', async () => {
   api.GetRunSnapshot.mockRejectedValue(new Error('record unavailable, changed or in use'))
   render(<LiveMonitor runId="run-when" onBack={() => {}} />)
   const alert = await screen.findByRole('alert')
-  expect(alert.textContent).toBe('Unable to load execution snapshot. The run record may be unavailable or could not be verified.')
-  expect(screen.queryByText('Loading execution snapshot…')).toBeNull()
+  expect(alert.textContent).toBe('Could not load a verified record of this execution. The saved record is unavailable. Refresh and try again.')
+  expect(screen.queryByText('Loading')).toBeNull()
 })

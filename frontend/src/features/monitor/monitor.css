@@ -60,17 +60,6 @@
   .em-body > .em-detail { grid-area: 3 / 1 }
 }
 
-.em-error {
-  flex: none;
-  padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--destructive) 42%, var(--border));
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--destructive) 8%, var(--background));
-  color: var(--destructive);
-  font-size: 13px;
-}
-
-.em-error p,
 .em-empty p {
   margin: 4px 0 0;
 }
@@ -111,7 +100,6 @@
 }
 
 .em-inline-note,
-.em-inline-error,
 .em-export-bar {
   flex: none;
   display: flex;
@@ -123,7 +111,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* These two are statuses: inline beside their dot, with its gap. */
+/* Statuses: inline beside their dot, with its gap. */
 .em-inline-note,
 .em-export-bar {
   display: inline-flex;
@@ -133,11 +121,6 @@
 .em-inline-note {
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 9%, var(--background));
-}
-
-.em-inline-error {
-  color: var(--destructive);
-  background: color-mix(in srgb, var(--destructive) 9%, var(--background));
 }
 
 .em-export-bar span {
@@ -199,12 +182,6 @@
 
 .em-line[data-stream=system] b {
   color: var(--warning);
-}
-
-.em-log-empty {
-  margin: 0;
-  padding: 16px 12px;
-  color: var(--muted-foreground);
 }
 
 .em-feedback-field {

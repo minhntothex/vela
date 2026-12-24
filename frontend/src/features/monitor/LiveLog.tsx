@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Icon } from '../../components/Icon'
+import { LoadFailed } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
+import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { Select } from '../../components/ui/select'
 import { formatBytes, formatTimestamp } from './liveState'
@@ -16,7 +19,8 @@ export interface LiveLogProps {
   loadingOlder: boolean
   hasOlder: boolean
   truncated?: boolean
-  error?: string
+  // The last read that failed; `loading` marks a retry under way.
+  failure?: { name: string; error: unknown; loading?: boolean; refresh: () => void }
   query: string
   stream: string
   onQueryChange: (value: string) => void
@@ -34,7 +38,7 @@ async function copyText(text: string): Promise<boolean> {
       return true
     }
   } catch {
-    // Fall through.
+    // Silent: the caller says that the clipboard is unavailable.
   }
   return false
 }
@@ -45,7 +49,7 @@ export function LiveLog({
   loadingOlder,
   hasOlder,
   truncated,
-  error,
+  failure,
   query,
   stream,
   onQueryChange,
@@ -118,6 +122,7 @@ export function LiveLog({
   async function handleCopy() {
     const text = entries.map(item => `${formatTimestamp(item.timestamp)} [${item.stream}] ${item.text}`).join('\n')
     const ok = await copyText(text)
+    setExportError(ok ? '' : 'Clipboard unavailable.')
     if (ok) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
@@ -170,16 +175,16 @@ export function LiveLog({
       <small>
         {count
           ? `${(first + 1).toLocaleString('en-US')}–${last.toLocaleString('en-US')} of ${count.toLocaleString('en-US')}`
-          : loading ? 'Loading…' : '0 of 0'}
+          : loading || failure ? '' : '0 of 0'}
       </small>
-      {hasOlder && <Button type="button" variant="outline" disabled={loadingOlder} onClick={onLoadOlder}>
-        {loadingOlder ? 'Loading older…' : 'Load older'}
+      {hasOlder && <Button type="button" variant="outline" disabled={loadingOlder} aria-busy={loadingOlder || undefined} onClick={onLoadOlder}>
+        Load older
       </Button>}
       <Button type="button" variant="outline" disabled={!count} onClick={handleCopy}>
         {copied ? 'Copied' : 'Copy'}
       </Button>
-      <Button type="button" variant="outline" data-export disabled={exporting} onClick={() => handleExport('text')}>
-        {exporting ? 'Exporting…' : 'Export'}
+      <Button type="button" variant="outline" data-export disabled={exporting} aria-busy={exporting || undefined} onClick={() => handleExport('text')}>
+        Export
       </Button>
       <Button type="button" variant="outline" aria-pressed={follow}
         className="gap-1 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:hover:enabled:bg-accent"
@@ -191,8 +196,8 @@ export function LiveLog({
         }}><Icon name="down" size={14} />Follow tail</Button>
     </div>
 
-    {error && <div className="em-inline-error" role="alert">{error}</div>}
-    {exportError && <div className="em-inline-error" role="alert">{exportError}</div>}
+    {failure && <div className="flex-none px-3 py-1"><LoadFailed {...failure} /></div>}
+    {exportError && <Notice className="flex-none px-3">{exportError}</Notice>}
     {truncated && <div className="em-inline-note" role="status">
       Scan limit reached for this page. Use Load older to search earlier log records.
     </div>}
@@ -237,9 +242,10 @@ export function LiveLog({
             </div>
           })}
         </div>
-      </div> : <p className="em-log-empty">
-        {loading ? 'Loading attempt logs…' : (query.trim() || stream ? 'No matching log lines.' : 'No log lines yet.')}
-      </p>}
+      </div> : failure ? null : loading ? <div className="px-3 py-3"><Skeleton shape="lines" count={6} /></div>
+        : <p className="m-0 px-3 py-4 text-muted-foreground">
+          {query.trim() || stream ? 'No matching log lines.' : 'No log lines yet.'}
+        </p>}
     </div>
   </div>
 }

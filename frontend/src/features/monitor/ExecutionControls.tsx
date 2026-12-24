@@ -13,6 +13,7 @@ import {
 import type { ControlPreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
 import { BypassWarning } from '../workflows/ConditionNotes'
 import { safeBackendReason } from '../workflows/safeBackendReason'
@@ -67,7 +68,9 @@ export function ExecutionControls({
   onRunChanged,
   onOpenRun,
 }: ExecutionControlsProps) {
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<ControlAction | 'confirm' | ''>('')
+  // Every control waits for the one at work, which says so itself.
+  const at = (action: ControlAction) => ({ disabled: busy !== '', 'aria-busy': busy === action || undefined })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [pendingAction, setPendingAction] = useState<{ action: ControlAction; stepId: string; preview: ControlPreview } | null>(null)
@@ -111,7 +114,7 @@ export function ExecutionControls({
 
   async function requestPreview(action: ControlAction, stepId: string, initialFeedback = '') {
     opener.current = document.activeElement as HTMLElement | null
-    setBusy(true)
+    setBusy(action)
     setError('')
     setNotice('')
     try {
@@ -121,7 +124,7 @@ export function ExecutionControls({
     } catch (err) {
       setError(safeBackendReason(err) ?? 'Unable to check step impact for this action.')
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -133,7 +136,7 @@ export function ExecutionControls({
   }, [rerunTrigger?.version])
 
   async function handlePause() {
-    setBusy(true)
+    setBusy('pause')
     setError('')
     setNotice('')
     try {
@@ -143,7 +146,7 @@ export function ExecutionControls({
     } catch {
       setError('Unable to pause execution. It may have already changed state.')
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -158,7 +161,7 @@ export function ExecutionControls({
       if (used !== document.body) toolbar.current?.focus()
       onOpenRun(id)
     }
-    setBusy(true)
+    setBusy('confirm')
     setError('')
     setNotice('')
     try {
@@ -229,7 +232,7 @@ export function ExecutionControls({
       // The decision is stored before the run resumes, so the state may have changed.
       if (action === 'continue_limit') onRunChanged()
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -270,63 +273,63 @@ export function ExecutionControls({
     <div ref={toolbar} tabIndex={-1} className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2" role="toolbar" aria-label="Execution controls">
       {status === Status.Running && <>
         {approvedBoundaryWaiting && (
-          <Button type="button" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
+          <Button type="button" {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
             Continue
           </Button>
         )}
-        <Button type="button" variant="outline" disabled={busy} onClick={handlePause}>Pause</Button>
-        <Button type="button" variant="destructive" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        <Button type="button" variant="outline" {...at('pause')} onClick={handlePause}>Pause</Button>
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel
         </Button>
       </>}
       {atLimit && <>
-        <Button type="button" disabled={busy} onClick={() => void requestPreview('continue_limit', activeStepId)}>
+        <Button type="button" {...at('continue_limit')} onClick={() => void requestPreview('continue_limit', activeStepId)}>
           Continue with last result
         </Button>
-        <Button type="button" variant="destructive" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel run
         </Button>
       </>}
       {status === Status.Paused && !atLimit && <>
-        <Button type="button" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
+        <Button type="button" {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
           Resume
         </Button>
-        {activeStepId && !isLimit(activeStepId) && <Button type="button" variant="outline" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
+        {activeStepId && !isLimit(activeStepId) && <Button type="button" variant="outline" {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
           Skip {name(activeStepId)}
         </Button>}
-        <Button type="button" variant="destructive" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel
         </Button>
       </>}
       {status === Status.AwaitingApproval && (
-        <Button type="button" variant="destructive" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel run
         </Button>
       )}
       {status === Status.Failed && activeStepId && !isLimit(activeStepId) && <>
         {canRetry && (
-          <Button type="button" disabled={busy} onClick={() => void requestPreview('retry', activeStepId)}>
+          <Button type="button" {...at('retry')} onClick={() => void requestPreview('retry', activeStepId)}>
             Retry {name(activeStepId)}
           </Button>
         )}
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
+        <Button type="button" variant="outline" {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
           Skip {name(activeStepId)}
         </Button>
       </>}
       {canRerun && requestedRerunStepId && !isLimit(requestedRerunStepId) && (
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
+        <Button type="button" variant="outline" {...at('rerun')} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
           Rerun from {name(rerunStartStepId)}
         </Button>
       )}
       {canRunAgain && (
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void requestPreview('run_again', '')}>
+        <Button type="button" variant="outline" {...at('run_again')} onClick={() => void requestPreview('run_again', '')}>
           Run again
         </Button>
       )}
     </div>
 
     {notice && <div className="em-inline-note basis-full rounded-md" role="status">{notice}</div>}
-    {error && <div className="em-inline-error basis-full rounded-md" role="alert">{error}</div>}
+    {error && <Notice className="basis-full">{error}</Notice>}
 
     {pendingAction && <div className="em-confirm flex max-h-[45vh] basis-full flex-col gap-2.5 overflow-auto rounded-md border border-border bg-muted p-3 text-[13px]" role="region" aria-label="Confirm execution action">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -380,12 +383,13 @@ export function ExecutionControls({
         <Button
           type="button"
           variant={pendingAction.action === 'cancel' ? 'destructive' : 'default'}
-          disabled={busy || !pendingAction.preview.allowed}
+          disabled={busy !== '' || !pendingAction.preview.allowed}
+          aria-busy={busy === 'confirm' || undefined}
           onClick={handleConfirm}
         >
-          {busy ? 'Applying…' : 'Confirm'}
+          Confirm
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={busy !== ''} onClick={dismiss}>Cancel</Button>
       </div>
     </div>}
   </div>

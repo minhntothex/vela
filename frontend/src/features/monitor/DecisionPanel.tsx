@@ -8,6 +8,7 @@ import {
 import type { PermissionInteraction } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type ApprovalSummary, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
 import { artifactKey } from './liveState'
 import { safeBackendReason } from './ExecutionControls'
@@ -50,12 +51,12 @@ function PendingApproval({
   onAnswer: () => void
 }) {
   const [feedback, setFeedback] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const [submitting, setSubmitting] = useState<'approved' | 'rejected'>()
   const [decisionError, setDecisionError] = useState('')
 
   async function submitApproval(decision: 'approved' | 'rejected') {
     onAnswer()
-    setSubmitting(true)
+    setSubmitting(decision)
     setDecisionError('')
     try {
       await DecideApproval({
@@ -71,7 +72,7 @@ function PendingApproval({
       const reason = safeBackendReason(err)
       setDecisionError(reason ?? 'Decision was rejected because the approval gate is stale, expired, or evidence changed.')
     } finally {
-      setSubmitting(false)
+      setSubmitting(undefined)
     }
   }
 
@@ -110,13 +111,13 @@ function PendingApproval({
       </label>
     </div>
 
-    {decisionError && <div className="em-inline-error" role="alert">{decisionError}</div>}
+    {decisionError && <Notice className="flex-none">{decisionError}</Notice>}
 
     <div className={actionsClass}>
-      <Button type="button" className="flex-1" disabled={submitting} onClick={() => void submitApproval('approved')}>
-        {submitting ? 'Submitting…' : 'Approve and continue'}
+      <Button type="button" className="flex-1" disabled={!!submitting} aria-busy={submitting === 'approved' || undefined} onClick={() => void submitApproval('approved')}>
+        Approve and continue
       </Button>
-      <Button type="button" variant="destructive" disabled={submitting} onClick={() => void submitApproval('rejected')}>
+      <Button type="button" variant="destructive" disabled={!!submitting} aria-busy={submitting === 'rejected' || undefined} onClick={() => void submitApproval('rejected')}>
         Reject
       </Button>
     </div>
@@ -159,8 +160,10 @@ export function DecisionPanel({
   const [decisionError, setDecisionError] = useState('')
 
   const [permissions, setPermissions] = useState<PermissionInteraction[]>([])
-  const [permBusyId, setPermBusyId] = useState('')
+  const [permBusy, setPermBusy] = useState<{ id: string; allow: boolean }>()
   const [permError, setPermError] = useState('')
+  // The last lookup failed: a request may be waiting that the run does not show.
+  const [permUnknown, setPermUnknown] = useState(false)
   const focusNext = useFocusNext()
   // An answered request leaves. The toolbar is never an answer, so a repeated Enter allows nothing.
   const answered = () => focusNext('.em-controls')
@@ -180,16 +183,20 @@ export function DecisionPanel({
     if (!pendingPermCount && !runningClaude) {
       setPermissions([])
       setPermError('')
+      setPermUnknown(false)
       return
     }
     let cancelled = false
     // Opening a runtime permission does not advance the run event sequence.
     const refresh = () => PermissionInteractions(detail.runId).then(
       items => {
-        if (!cancelled) setPermissions(items ?? [])
+        if (cancelled) return
+        setPermissions(items ?? [])
+        setPermUnknown(false)
       },
       () => {
         if (!cancelled) {
+          setPermUnknown(true)
           // Fall back to read-only non-interactive display if capability lookup fails.
           setPermissions((detail.pendingPermissions ?? []).map(p => ({
             id: p.id,
@@ -226,7 +233,7 @@ export function DecisionPanel({
 
   async function handlePermissionReply(perm: PermissionInteraction, allow: boolean) {
     answered()
-    setPermBusyId(perm.id)
+    setPermBusy({ id: perm.id, allow })
     setPermError('')
     try {
       await RespondPermission({
@@ -238,7 +245,7 @@ export function DecisionPanel({
     } catch {
       setPermError('Tool permission response was rejected because the request is unsupported or no longer active.')
     } finally {
-      setPermBusyId('')
+      setPermBusy(undefined)
     }
   }
 
@@ -246,7 +253,9 @@ export function DecisionPanel({
     ? [...(detail.approvals ?? [])].reverse().find(item => item.decision === 'rejected')
     : undefined
 
-  if (!pendingApproval && !awaitingStep && !latestRejected && permissions.length === 0) {
+  // With stored requests shown read only, they speak for themselves.
+  const unchecked = permUnknown && permissions.length === 0
+  if (!pendingApproval && !awaitingStep && !latestRejected && permissions.length === 0 && !unchecked) {
     return null
   }
 
@@ -262,10 +271,10 @@ export function DecisionPanel({
         <strong className="text-[15px]">Approval review expired at {awaitingStep.stepId}</strong>
         <small>Re-verify evidence to open a fresh approval request</small>
       </div>
-      {decisionError && <div className="em-inline-error" role="alert">{decisionError}</div>}
+      {decisionError && <Notice className="flex-none">{decisionError}</Notice>}
       <div className={actionsClass}>
-        <Button type="button" className="flex-1" disabled={reopening} onClick={() => void handleReopenApproval()}>
-          {reopening ? 'Reopening…' : 'Reopen approval review'}
+        <Button type="button" className="flex-1" disabled={reopening} aria-busy={reopening || undefined} onClick={() => void handleReopenApproval()}>
+          Reopen approval review
         </Button>
       </div>
     </section>}
@@ -298,6 +307,8 @@ export function DecisionPanel({
       </Button>
     </section>}
 
+    {unchecked && <Notice className="flex-none">Could not check for tool requests.</Notice>}
+
     {permissions.length > 0 && <section className={'em-tool-card flex flex-col gap-2.5 text-[13px]' + fill} aria-label="Agent tool requests">
       <div className={headClass}>
         <span className={kindClass + ' text-primary'}>Agent tool request</span>
@@ -305,7 +316,7 @@ export function DecisionPanel({
         <small>Separate from workflow approval gates</small>
       </div>
 
-      {permError && <div className="em-inline-error" role="alert">{permError}</div>}
+      {permError && <Notice className="flex-none">{permError}</Notice>}
 
       <ul className={'flex flex-col gap-3' + fill}>
         {permissions.map(item => <li key={item.id}
@@ -317,11 +328,11 @@ export function DecisionPanel({
           {item.interactive && <Question text={item.reason ?? ''} capped={!alone}
             label={`${item.provider} request for step ${stepNameById(detail.steps, item.stepId)}`} />}
           {item.interactive ? <div className={actionsClass}>
-            <Button type="button" className="flex-1" disabled={permBusyId === item.id}
+            <Button type="button" className="flex-1" disabled={permBusy?.id === item.id} aria-busy={(permBusy?.id === item.id && permBusy.allow) || undefined}
               onClick={() => void handlePermissionReply(item, true)}>
               Allow tool
             </Button>
-            <Button type="button" variant="destructive" disabled={permBusyId === item.id}
+            <Button type="button" variant="destructive" disabled={permBusy?.id === item.id} aria-busy={(permBusy?.id === item.id && !permBusy.allow) || undefined}
               onClick={() => void handlePermissionReply(item, false)}>
               Deny tool
             </Button>

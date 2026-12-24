@@ -201,6 +201,16 @@ export function seedWorld(longLogLines: number) {
   attempt(run, at, Status.Failed,
     'exit status 2: the staged rollout check for the billing, search and notification services did not report healthy within 10 minutes')
 
+  // Every state a step can be in, in enough steps to show the progress bar when they are many.
+  const states = [Status.Completed, Status.Skipped, Status.Cancelled, Status.Interrupted,
+    Status.Failed, Status.Running, Status.AwaitingApproval, Status.Pending]
+  const every = workflow('every-state', { Name: 'Every step state', Inputs: null,
+    Steps: states.flatMap(state => Array.from({ length: 8 }, (_, i) =>
+      step(`${state}-${i + 1}`, StepType.Command, { Executable: 'make' }))) })
+  const mixed = newRun('4c1d9e70ab', every, world.projects[0], Date.now() - 600 * MINUTE)
+  mixed.detail.steps!.forEach((item, i) => { item.status = states[Math.floor(i / 8)] })
+  Object.assign(mixed.detail, { status: Status.Failed, nextStep: 32 })
+
   // Two requests wait in the second round of a loop.
   ;[run] = seed({ id: '8c5a2f9e17', workflow: 'bug-fix', project: 'beacon', ago: 8, done: 5 })
   attempt(run, Date.now() - MINUTE, Status.Running)

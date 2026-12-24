@@ -67,7 +67,9 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
   empty: () => screen.findByText('No pending decisions.'),
   errors: () => screen.findByText(/Could not load local workflows/),
   slow: async () => {
-    await screen.findByText('Loading pending decisions…')
+    // Overview's first section, still in its skeleton.
+    const title = await screen.findByRole('heading', { name: 'Pending decisions' })
+    expect(title.parentElement!.nextElementSibling!.textContent).toBe('Loading')
     await screen.findByText(/exit status 1: TestCacheExpiry/)
   },
   loading: async () => {
