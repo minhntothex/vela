@@ -11,7 +11,9 @@ import { Skeleton } from '../components/Skeleton'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
-import { actions, box, column, facts, Folder, formFields, line, note, Section, toggle, useAction } from './shared'
+import { segment, segments } from '../components/ui/segments'
+import { cn } from '../lib/utils'
+import { actions, box, column, facts, firstTitle, Folder, formFields, line, lonePanel, note, panel, Section, toggle, useAction } from './shared'
 
 export const themes = ['Light', 'Dark', 'System'] as const
 export type Theme = typeof themes[number]
@@ -60,7 +62,7 @@ export function useAppearance() {
 function SettingsForm({ settings, theme, saved }: { settings: Stored; theme: Theme; saved: () => void }) {
   const [workspace, set] = useState(settings.defaultWorkspace)
   const { busy, run, done, notice } = useAction()
-  return <form className="mb-2" onSubmit={event => {
+  return <form onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
@@ -96,34 +98,41 @@ function Storage() {
   const back = () => focusNext('.management [data-cleanup="preview"]')
   return <section>
     <Section title="Local storage" />
-    <LoadState query={query} name="storage usage" skeleton={<Skeleton shape="lines" count={2} />}>
-      {data => <dl className={facts}><dt>Database</dt><dd>{bytes(data.databaseBytes)}</dd>
-        <dt>Registered artifacts</dt><dd>{bytes(data.artifactBytes)} · {data.artifactCount} files</dd></dl>}
-    </LoadState>
-    <p className={note + ' my-2'}>Cleanup removes expired workflow versions without run snapshots. Projects, artifacts and run history stay intact. SQLite reuses freed space.</p>
-    {preview ? <div className="border-b border-border pb-3">
-      <strong>{preview.versions} versions · {bytes(preview.bytes)}</strong>
-      <p className={note + ' mb-2'}>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'All versions are retained.'}</p>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" data-cleanup="close" disabled={busy} onClick={() => { back(); set(undefined) }}>
-          {preview.token ? 'Cancel' : 'Close'}</Button>
-        {preview.token && <Button type="button" variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={() => {
-          back()
-          void run(async () => {
-            // The preview and its button stay while it runs. Its token is spent either way.
-            try { await local.ConfirmCleanup(preview.token, true) } finally { set(undefined) }
-            query.refresh()
-            done('Cleanup complete.')
-          }, 'Cleanup could not proceed. Preview again.')
-        }}>Confirm cleanup</Button>}
+    <div className={panel}>
+      {/* The skeleton and a failed load stand in the panel; the facts run to its edges. */}
+      <div className="border-b border-border [&>div]:px-4 [&>div]:py-2">
+        <LoadState query={query} name="storage usage" skeleton={<Skeleton shape="lines" count={2} />}>
+          {data => <dl className={facts}><div><dt>Database</dt><dd>{bytes(data.databaseBytes)}</dd></div>
+            <div><dt>Registered artifacts</dt><dd>{bytes(data.artifactBytes)} · {data.artifactCount} files</dd></div></dl>}
+        </LoadState>
       </div>
-    </div> : <Button type="button" variant="link" data-cleanup="preview" disabled={busy} aria-busy={busy || undefined} onClick={() => {
-      focusNext('.management [data-cleanup="close"]')
-      void run(async () => {
-        set(await local.PreviewCleanup())
-      }, 'Preview unavailable.')
-    }}>Preview cleanup</Button>}
-    {notice}
+      <div className="flex flex-col items-start gap-2 px-4 py-3">
+        <p className={note}>Cleanup removes expired workflow versions without run snapshots. Projects, artifacts and run history stay intact. SQLite reuses freed space.</p>
+        {preview ? <div>
+          <strong>{preview.versions} versions · {bytes(preview.bytes)}</strong>
+          <p className={note + ' mb-2'}>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'All versions are retained.'}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" data-cleanup="close" disabled={busy} onClick={() => { back(); set(undefined) }}>
+              {preview.token ? 'Cancel' : 'Close'}</Button>
+            {preview.token && <Button type="button" variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={() => {
+              back()
+              void run(async () => {
+                // The preview and its button stay while it runs. Its token is spent either way.
+                try { await local.ConfirmCleanup(preview.token, true) } finally { set(undefined) }
+                query.refresh()
+                done('Cleanup complete.')
+              }, 'Cleanup could not proceed. Preview again.')
+            }}>Confirm cleanup</Button>}
+          </div>
+        </div> : <Button type="button" variant="outline" data-cleanup="preview" disabled={busy} aria-busy={busy || undefined} onClick={() => {
+          focusNext('.management [data-cleanup="close"]')
+          void run(async () => {
+            set(await local.PreviewCleanup())
+          }, 'Preview unavailable.')
+        }}>Preview cleanup</Button>}
+        {notice}
+      </div>
+    </div>
   </section>
 }
 
@@ -131,16 +140,15 @@ async function preferences() { return api.Settings() }
 
 function Appearance({ theme, choose }: { theme: Theme; choose: (theme: Theme) => void }) {
   const icons = { Light: 'sun', Dark: 'moon', System: 'monitor' } as const
-  return <div className="inline-flex gap-0.5 rounded-md border border-border bg-card p-0.5" role="group" aria-label="Appearance">
-    {themes.map(mode => <Button key={mode} variant="ghost" size="icon" aria-pressed={mode === theme} aria-label={mode + ' theme'}
-      className="h-[26px] w-auto min-w-[30px] flex-1 rounded-sm text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:shadow-[inset_0_-2px_0_var(--foreground)]"
-      title={mode + ' theme'} onClick={() => choose(mode)}><Icon name={icons[mode]} size={16} /></Button>)}
+  return <div className={segments} role="group" aria-label="Appearance">
+    {themes.map(mode => <button key={mode} type="button" aria-pressed={mode === theme} aria-label={mode + ' theme'}
+      className={segment} title={mode + ' theme'} onClick={() => choose(mode)}><Icon name={icons[mode]} size={16} /></button>)}
   </div>
 }
 
 function Preferences({ theme }: { theme: Theme }) {
   const query = useLoad(preferences)
-  return <div className={column}>
+  return <div className={cn(column, lonePanel, '[&>div]:mt-[22px]')}>
     <LoadState query={query} name="settings" skeleton={<Skeleton shape="lines" count={5} />}>
       {data => <>
         <SettingsForm settings={data} theme={theme} saved={query.refresh} />
@@ -157,14 +165,16 @@ export function Settings({ theme, choose }: { theme: Theme; choose: (theme: Them
     window.addEventListener('vela-theme-failed', onFailure)
     return () => window.removeEventListener('vela-theme-failed', onFailure)
   }, [])
-  return <div className="max-w-[760px] text-[13px]">
+  return <div className={cn('max-w-[760px] text-[13px]', firstTitle)}>
     <Section title="Appearance" />
-    <div className={line}><strong className="flex-1 font-medium">Theme</strong>
-      <Appearance theme={theme} choose={mode => { fail(false); choose(mode) }} /></div>
+    <div className={panel}><div className={line}><strong className="flex-1 font-medium">Theme</strong>
+      <Appearance theme={theme} choose={mode => { fail(false); choose(mode) }} /></div></div>
     {failed && <Notice>Theme changed for this session only.</Notice>}
     <Preferences theme={theme} />
     <Section title="Keyboard shortcuts" />
-    <dl className={facts}><dt>Switch screen</dt><dd>⌘ 1–6</dd><dt>Toggle sidebar</dt><dd>⌘ B</dd><dt>Select step</dt><dd>↑ or ↓ in the step list</dd>
-      <dt>Toggle output</dt><dd>⌘ J</dd><dt>Resize panel</dt><dd>Arrow keys on a divider</dd></dl>
+    <dl className={cn(panel, facts)}>
+      {[['Switch screen', '⌘ 1–6'], ['Toggle sidebar', '⌘ B'], ['Select step', '↑ or ↓ in the step list'], ['Toggle output', '⌘ J'], ['Resize panel', 'Arrow keys on a divider']]
+        .map(([name, keys]) => <div key={name}><dt>{name}</dt><dd>{keys}</dd></div>)}
+    </dl>
   </div>
 }

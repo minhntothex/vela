@@ -649,7 +649,7 @@ export function LiveMonitor({
         <Button variant="link" data-back onClick={onBack}>← Executions</Button>
       </PageHeader>
       <div className="em-bar px-6 pt-1 pb-3 narrow:px-4 narrow:pb-2">
-        <h2 className="min-w-0 text-[22px] leading-7 tracking-[-.35px]">{title}</h2>
+        <h2 title={title} className="min-w-0 text-[22px] leading-7 tracking-[-.35px] max-[701px]:truncate">{title}</h2>
         <div className="em-facts flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground narrow:-m-[5px] narrow:flex-nowrap narrow:gap-x-2 narrow:overflow-hidden narrow:p-[5px] narrow:text-xs narrow:whitespace-nowrap">{details}</div>
         {actions}
       </div>
@@ -862,7 +862,7 @@ export function LiveMonitor({
           </div>
         </div>
 
-        {activeAttempt?.reason && <Notice className="flex-none">
+        {activeAttempt?.reason && <Notice className="flex-none max-[701px]:py-0 max-[701px]:text-xs">
           <strong className="block">Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
           <span className="block">{activeAttempt.reason}</span>
         </Notice>}
@@ -877,18 +877,20 @@ export function LiveMonitor({
         </div>}
 
         {/* One row while both fit, so that the content under it keeps its height. */}
-        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 max-[701px]:gap-x-2">
           {(activeStep.attempts?.length ?? 0) > 0 && <div className={'em-attempts max-w-full flex-wrap ' + segments} role="group" aria-label="Attempts">
-            {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button" className={segment + ' gap-2'}
+            {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button" className={segment + ' gap-2 max-[701px]:px-2'}
               aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
-              <strong>Attempt {item.number || i + 1}</strong>
+              <strong className="max-[701px]:sr-only">Attempt {item.number || i + 1}</strong>
+              {/* Narrow, the number stands for the name; "Attempt 2 of 2" is above. */}
+              <span aria-hidden="true" className="hidden max-[701px]:inline">{item.number || i + 1}</span>
               <State value={statusClass(item.status)}>{statusLabel(item.status)}</State>
               <small className="max-[701px]:sr-only">{formatElapsed(item.startedAt, item.finishedAt, nowMs)}</small>
             </button>)}
           </div>}
           <div className={'em-tabs ' + segments} role="tablist" aria-label="Inspector views">
             {tabs.map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
-              className={segment} onClick={() => updateSelection({ tab })}>
+              className={segment + ' max-[701px]:px-2'} onClick={() => updateSelection({ tab })}>
               {label}
             </button>)}
           </div>

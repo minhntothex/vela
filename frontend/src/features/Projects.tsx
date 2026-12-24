@@ -11,8 +11,10 @@ import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { Select } from '../components/ui/select'
 import { Textarea } from '../components/ui/textarea'
+import { cn } from '../lib/utils'
 import { at, go, useRoute } from '../route'
-import { actions, column, Environment, Folder, formFields, grow, note, PROJECTS_CHANGED, refs, Remove, Row, RowName, Section, useAction } from './shared'
+import { skeletonInPanel } from './executions/RunRow'
+import { actions, column, Environment, firstTitle, Folder, formFields, grow, listPanel, lonePanel, note, PROJECTS_CHANGED, refs, Remove, Row, RowName, seam, Section, useAction } from './shared'
 
 async function projects() { return (await api.ListProjects()) ?? [] }
 
@@ -21,10 +23,12 @@ export function RecentProjects({ projects, open }: { projects: Project[]; open: 
   if (!projects.length) return <Button type="button" variant="link" className="mx-4 my-2" onClick={open}>Manage projects</Button>
   return projects.slice(-3).reverse().map(p =>
     <button type="button" key={p.id} onClick={() => go('Projects', p.id)}
-      className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-4 py-[7px] text-left font-normal text-foreground last:border-b-0 hover:enabled:bg-foreground/4">
+      className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-4 py-2 text-left font-normal text-foreground last:border-b-0 hover:enabled:bg-foreground/4 focus-visible:-outline-offset-2">
       <ProjectIcon projectID={p.id} />
-      <strong className="block min-w-0 flex-1 truncate font-medium" title={p.name}>{p.name}</strong>
-      <small className="block max-w-[55%] truncate" title={p.workingDirectory}>{p.workingDirectory}</small>
+      <span className="min-w-0 flex-1">
+        <strong className="block truncate text-[14px] font-medium" title={p.name}>{p.name}</strong>
+        <small className="block truncate font-mono" title={p.root}>{p.root}</small>
+      </span>
       <Icon name="right" size={14} /></button>)
 }
 
@@ -33,7 +37,7 @@ const blankProject: Project = { id: '', name: '', root: '', workingDirectory: '.
 function ProjectForm({ project, profiles, close }: { project: Project; profiles: Profile[]; close: () => void }) {
   const [root, setRoot] = useState(project.root)
   const { busy, run, notice } = useAction()
-  return <form className="mb-2" onSubmit={event => {
+  return <form className={firstTitle} onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     run(async () => {
@@ -50,7 +54,9 @@ function ProjectForm({ project, profiles, close }: { project: Project; profiles:
       close()
     }, 'Check the name, folder, relative paths, context entries and variable names.')
   }}>
-    <Section title={project.id ? <span className="flex items-center gap-2"><ProjectIcon projectID={project.id} />{project.name}</span> : 'New project'} />
+    <Section title={project.id
+      ? <span className="flex items-center gap-2 text-[19px]" title={project.name}><ProjectIcon projectID={project.id} /><span className="min-w-0 truncate">{project.name}</span></span>
+      : <span className="text-[19px]">New project</span>} />
     <div className={formFields}>
       <Label className="col-span-full">Project name<Input required autoFocus name="name" defaultValue={project.name} /></Label>
       <Folder label="Project folder" value={root} update={setRoot} />
@@ -58,6 +64,7 @@ function ProjectForm({ project, profiles, close }: { project: Project; profiles:
       <Label>Default profile<Select name="profile" defaultValue={project.defaultProfileId}>
         <option value="">No default</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </Select></Label>
+      <hr className={seam} />
       <Label className="col-span-full">Context files<Textarea name="context" rows={3} placeholder="rules=docs/rules.md"
         defaultValue={Object.entries(project.contextFiles ?? {}).map(([k, v]) => k + '=' + v).join('\n')} />
         <small>One name=relative/path per line, relative to the working directory.</small></Label>
@@ -74,8 +81,8 @@ function ProjectRow({ project, removing }: { project: Project; removing: () => v
   return <Row>
     <ProjectIcon projectID={project.id} />
     <div className={grow}>
-      <RowName name={project.name} row={'projects/' + project.id} disabled={busy} open={() => go('Projects', project.id)} />
-      <small className="block font-mono">{project.root}</small>
+      <RowName name={project.name} detail={project.root} row={'projects/' + project.id} disabled={busy} open={() => go('Projects', project.id)} />
+      <small className="block truncate font-mono">{project.root}</small>
     </div>
     <Remove name={project.name} busy={busy} remove={() => {
       removing()
@@ -102,7 +109,7 @@ export function Projects() {
   const close = () => { if (at('Projects', id)) go('Projects') }
   const back = <Button type="button" variant="link" data-page-start onClick={() => go('Projects')}>Back to projects</Button>
 
-  if (id) return <div className={column}>
+  if (id) return <div className={cn(column, lonePanel, '[&>div]:mt-1')}>
     <LoadState query={query} name="the project" skeleton={<Skeleton shape="lines" count={6} />} back={back}>
       {data => {
         const project = id === 'new' ? { ...blankProject, root: data.defaultRoot } : data.list.find(p => p.id === id)
@@ -112,15 +119,17 @@ export function Projects() {
     </LoadState>
   </div>
 
-  return <div className={column}>
+  return <div className={cn(column, firstTitle)}>
     <Section title="Local workspaces">
       {query.data && <Button type="button" data-row="projects/new" onClick={() => go('Projects', 'new')}>Add project</Button>}
     </Section>
-    <p className={note + ' border-b border-border px-1 py-2'}>Removing a project leaves its files on disk.</p>
-    <LoadState query={query} name="projects" skeleton={<Skeleton />}
-      empty={data => !data.list.length && 'Add a project to run workflows in it.'}>
-      {data => data.list.map(p => <ProjectRow key={p.id} project={p}
-        removing={() => focusNext('.management [data-row="projects/new"]')} />)}
-    </LoadState>
+    <p className={note + ' mb-2'}>Removing a project leaves its files on disk.</p>
+    <div className={cn(listPanel, skeletonInPanel)}>
+      <LoadState query={query} name="projects" skeleton={<Skeleton />}
+        empty={data => !data.list.length && 'Add a project to run workflows in it.'}>
+        {data => data.list.map(p => <ProjectRow key={p.id} project={p}
+          removing={() => focusNext('.management [data-row="projects/new"]')} />)}
+      </LoadState>
+    </div>
   </div>
 }
