@@ -271,7 +271,7 @@ async function exerciseQuestion(yaml) {
     await fetch('/__picture?name=' + name)
   }
   await click('Agents', 'main nav')
-  await click('Edit', '.management')
+  await click('Runner', '.management')
   await headings('.management .choices legend')
   await picture('profile')
   one('.management fieldset.choices').scrollIntoView({ block: 'start' })

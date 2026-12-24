@@ -133,6 +133,12 @@ const safeReasons = new Set([
   'Supply a YAML value and close any open lists or mappings.',
   'Enter a YAML workflow before importing.',
   'Check YAML syntax and indentation.',
+  // MCP servers of a profile, and the native question that precedes a check.
+  'Choose at least one MCP server, or turn MCP servers off.',
+  'Choose at most 64 MCP servers.',
+  'An MCP server name must be a single line of up to 200 bytes.',
+  'Vela could not read the MCP servers of Codex. Verify the executable path.',
+  'check cancelled',
 ])
 
 export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | 'yaml' | null): string | null {

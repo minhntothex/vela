@@ -6,6 +6,7 @@ import type { Preferences as Stored } from '../bindings/github.com/minhntothex/v
 import { Icon } from '../components/Icon'
 import { LoadState, useLoad } from '../components/LoadState'
 import { useFocusNext } from '../components/navigation'
+import { Notice } from '../components/Notice'
 import { Skeleton } from '../components/Skeleton'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -19,6 +20,7 @@ export type Theme = typeof themes[number]
 let writes = Promise.resolve()
 function persist(action: () => PromiseLike<void>) {
   const result = writes.then(action)
+  // Only keeps the queue going: the caller gets the failure through `result`.
   writes = result.catch(() => {})
   return result
 }
@@ -30,6 +32,7 @@ export function useAppearance() {
     let mounted = true
     writes.then(() => api.Settings()).then(p => {
       if (mounted && !edited.current) set(p.theme === 'dark' ? 'Dark' : p.theme === 'light' ? 'Light' : 'System')
+    // Silent here: the Settings page loads the same preferences and shows that failure.
     }).catch(() => {})
     return () => { mounted = false }
   }, [])
@@ -77,7 +80,7 @@ function SettingsForm({ settings, theme, saved }: { settings: Stored; theme: The
       <small className="col-span-full">Zero disables the default timeout or keeps all versions. Retries require a repeatable step. Imported workflows require review.</small>
       <Label className={'col-span-full ' + toggle}><input type="checkbox" className={box} name="notify" defaultChecked={settings.notifications}/>Notifications</Label>
       {notice}
-      <div className={actions}><Button disabled={busy}>Save settings</Button></div>
+      <div className={actions}><Button disabled={busy} aria-busy={busy || undefined}>Save settings</Button></div>
     </div>
   </form>
 }
@@ -104,17 +107,17 @@ function Storage() {
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" data-cleanup="close" disabled={busy} onClick={() => { back(); set(undefined) }}>
           {preview.token ? 'Cancel' : 'Close'}</Button>
-        {preview.token && <Button type="button" variant="destructive" disabled={busy} onClick={() => {
+        {preview.token && <Button type="button" variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={() => {
           back()
           void run(async () => {
-            set(undefined)
-            await local.ConfirmCleanup(preview.token, true)
+            // The preview and its button stay while it runs. Its token is spent either way.
+            try { await local.ConfirmCleanup(preview.token, true) } finally { set(undefined) }
             query.refresh()
             done('Cleanup complete.')
           }, 'Cleanup could not proceed. Preview again.')
         }}>Confirm cleanup</Button>}
       </div>
-    </div> : <Button type="button" variant="link" data-cleanup="preview" disabled={busy} onClick={() => {
+    </div> : <Button type="button" variant="link" data-cleanup="preview" disabled={busy} aria-busy={busy || undefined} onClick={() => {
       focusNext('.management [data-cleanup="close"]')
       void run(async () => {
         set(await local.PreviewCleanup())
@@ -137,14 +140,7 @@ function Appearance({ theme, choose }: { theme: Theme; choose: (theme: Theme) =>
 
 function Preferences({ theme }: { theme: Theme }) {
   const query = useLoad(preferences)
-  const [warning, warn] = useState(false)
-  useEffect(() => {
-    const onFailure = () => warn(true)
-    window.addEventListener('vela-theme-failed', onFailure)
-    return () => window.removeEventListener('vela-theme-failed', onFailure)
-  }, [])
   return <div className={column}>
-    {warning && <p role="alert" className="m-0 py-2 text-warning">Theme changed for this session only.</p>}
     <LoadState query={query} name="settings" skeleton={<Skeleton shape="lines" count={5} />}>
       {data => <>
         <SettingsForm settings={data} theme={theme} saved={query.refresh} />
@@ -155,9 +151,17 @@ function Preferences({ theme }: { theme: Theme }) {
 }
 
 export function Settings({ theme, choose }: { theme: Theme; choose: (theme: Theme) => void }) {
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    const onFailure = () => fail(true)
+    window.addEventListener('vela-theme-failed', onFailure)
+    return () => window.removeEventListener('vela-theme-failed', onFailure)
+  }, [])
   return <div className="max-w-[760px] text-[13px]">
     <Section title="Appearance" />
-    <div className={line}><strong className="flex-1 font-[550]">Theme</strong><Appearance theme={theme} choose={choose} /></div>
+    <div className={line}><strong className="flex-1 font-[550]">Theme</strong>
+      <Appearance theme={theme} choose={mode => { fail(false); choose(mode) }} /></div>
+    {failed && <Notice>Theme changed for this session only.</Notice>}
     <Preferences theme={theme} />
     <Section title="Keyboard shortcuts" />
     <dl className={facts}><dt>Switch screen</dt><dd>⌘ 1–6</dd><dt>Toggle sidebar</dt><dd>⌘ B</dd><dt>Select step</dt><dd>↑ or ↓ in the step list</dd>
