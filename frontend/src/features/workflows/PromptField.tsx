@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { PromptReferences } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
+import { LoadFailed } from '../../components/LoadState'
 import { moveSelection } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
+import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
@@ -20,26 +23,24 @@ export function PromptField({ definition, index, workflowID, file, switchSource,
   const prompt = useRef<HTMLTextAreaElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const [items, setItems] = useState<string[]>([])
-  const [notice, setNotice] = useState('')
+  // The variables of the open list, or why they did not load. Neither yet while loading.
+  const [found, setFound] = useState<{ refs?: string[]; error?: unknown }>({})
+  const [attempt, retry] = useState(0)
+  const [copied, setCopied] = useState<{ text: string; failed?: boolean }>()
+  const items = found.refs ?? []
 
   useEffect(() => {
     if (!open) return
     let current = true
-    setItems([])
-    setNotice('Loading variables…')
-    PromptReferences(definition, index, workflowID).then(refs => {
-      if (!current) return
-      setItems(refs ?? [])
-      setNotice(refs?.length ? '' : 'No variables available for this step.')
-    }, () => { if (current) setNotice('Could not load variables. Try again.') })
+    setFound({})
+    PromptReferences(definition, index, workflowID).then(refs => { if (current) setFound({ refs: refs ?? [] }) },
+      (error: unknown) => { if (current) setFound({ error: error ?? true }) })
     return () => { current = false }
-  }, [open, definition, index, workflowID])
+  }, [open, definition, index, workflowID, attempt])
 
   function close() {
     setOpen(false)
-    setItems([])
-    setNotice('')
+    setFound({})
   }
 
   async function choose(text: string) {
@@ -48,9 +49,9 @@ export function PromptField({ definition, index, workflowID, file, switchSource,
       trigger.current?.focus()
       try {
         await navigator.clipboard.writeText(text)
-        setNotice('Copied ' + text + ' to the clipboard.')
+        setCopied({ text })
       } catch {
-        setNotice('Clipboard unavailable. Copy this reference manually: ' + text)
+        setCopied({ text, failed: true })
       }
     } else if (prompt.current) {
       const field = prompt.current
@@ -71,7 +72,7 @@ export function PromptField({ definition, index, workflowID, file, switchSource,
       }}>
       <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">Prompt</strong>
         <Button type="button" variant="link" ref={trigger} aria-haspopup="menu" aria-expanded={open}
-          onClick={() => open ? close() : setOpen(true)}>{file ? 'Copy variable' : 'Insert variable'}</Button>
+          onClick={() => { setCopied(undefined); if (open) close(); else setOpen(true) }}>{file ? 'Copy variable' : 'Insert variable'}</Button>
         <Select className="w-auto" aria-label="Prompt source" value={file ? 'file' : 'inline'} onChange={e => switchSource(e.target.value === 'file')}>
           <option value="inline">Inline</option><option value="file">Markdown file</option>
         </Select>
@@ -85,7 +86,15 @@ export function PromptField({ definition, index, workflowID, file, switchSource,
             if (next !== undefined) e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
           }}>{text}</button>)}
       </div>}
-      {notice && <small role="status" className="before:hidden">{notice}</small>}
+      {open && !found.refs && found.error === undefined && <Skeleton shape="lines" />}
+      {open && found.error !== undefined && // A press here must not move focus, which would close the list.
+        <div onMouseDown={e => e.preventDefault()}>
+          <LoadFailed name="variables" error={found.error} refresh={() => { trigger.current?.focus(); retry(n => n + 1) }} />
+        </div>}
+      {open && found.refs?.length === 0 && <small role="status" className="before:hidden">No variables available for this step.</small>}
+      {!open && copied && (copied.failed
+        ? <Notice>Clipboard unavailable. Copy this reference manually: {copied.text}</Notice>
+        : <small role="status" className="before:hidden">Copied {copied.text} to the clipboard.</small>)}
     </div>
     {file ? <Label>Project-relative path<Input className="font-mono text-xs" value={value} onChange={e => change(e.target.value)} /></Label>
       : <Textarea ref={prompt} aria-label="Prompt" rows={6} value={value} onChange={e => change(e.target.value)} />}

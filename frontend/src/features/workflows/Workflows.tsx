@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Dialog } from '../../components/Dialog'
 import { Icon } from '../../components/Icon'
 import { LoadFailed, useLoad } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
 import { ProjectIcon } from '../../components/ProjectIcon'
 import { SearchMenu } from '../../components/SearchMenu'
@@ -10,15 +12,20 @@ import { Button } from '../../components/ui/button'
 import { Textarea } from '../../components/ui/textarea'
 import { at, go, useRoute } from '../../route'
 import { Library } from './Library'
+import { Settings } from './Fields'
+import { loopProblem } from './RepeatSteps'
 import { RunDialog } from './RunDialog'
 import { safeBackendReason } from './safeBackendReason'
 import { Editor } from '../Editor'
-import { newStep, stepIssues, StepType, type Workflow } from './definition'
+import { newStep, stepIssues, StepType, type Definition, type Workflow } from './definition'
 
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import type { WorkflowWarning } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 type Panel = 'discard' | 'discardYaml'
 const alert = 'max-h-[24%] flex-none overflow-auto border-b border-border bg-warning/10 px-5 py-2 text-[13px] text-warning'
+const failureBar = 'max-h-[24%] flex-none overflow-auto border-b border-border px-5'
+// One half of the Form | YAML switch, which looks like the theme switch in Settings.
+const half = 'h-[26px] w-auto rounded-[5px] px-2.5 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-input'
 const muted = 'text-xs text-muted-foreground'
 
 const workflows = async () => await api.ListWorkflows() ?? []
@@ -51,6 +58,9 @@ export function Workflows({ active, onOpenRun, unsaved }: {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  // Text in the Step ID field that is not in the draft yet. A refused ID never gets there.
+  const [typing, setTyping] = useState<'typed' | 'refused'>()
+  const [settings, setSettings] = useState(false)
   const pending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   // A panel and the control that opened it replace each other, so focus is sent after them.
@@ -67,6 +77,9 @@ export function Workflows({ active, onOpenRun, unsaved }: {
   const opening = draft ? undefined : page
   const discarding = panel !== undefined
   const editing = !run && active && !busy && !discarding
+  // A typed Step ID is an unsaved edit before it is part of the draft.
+  const changed = dirty || typing !== undefined
+  if (settings && (!active || discarding || !draft)) setSettings(false)
 
   useEffect(() => {
     if (!draft || !active) return
@@ -78,6 +91,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
       if (version !== adviceVersion.current) return
       Promise.resolve().then(() => source === undefined ? api.WorkflowWarnings(definition) : api.WorkflowYAMLWarnings(source))
         .then(warnings => { if (current && version === adviceVersion.current) setAdvice({ definition, source, warnings: warnings ?? [] }) },
+          // Advice only. Validate says when it cannot be loaded.
           () => { if (current && version === adviceVersion.current) setAdvice({ definition, source, warnings: [] }) })
     }, 250)
     return () => { current = false; clearTimeout(timer) }
@@ -90,10 +104,12 @@ export function Workflows({ active, onOpenRun, unsaved }: {
     if (!active && run) setRun(undefined)
   }, [active, run])
 
-  useEffect(() => { if (unsaved) unsaved.current = dirty ? held : undefined }, [dirty, held, unsaved])
+  useEffect(() => { if (unsaved) unsaved.current = changed ? held : undefined }, [changed, held, unsaved])
 
   const issues = draft ? stepIssues(draft.definition) : []
-  const invalid = !yaml && issues.some(row => row.length)
+  const invalid = !yaml && (issues.some(row => row.length) || typing === 'refused')
+  // Leaving the Step ID field may repair the draft, so a click must reach Validate and Save.
+  const blocked = typing !== 'typed' && invalid
   const name = draft?.definition.Name || 'Untitled workflow'
   const steps = draft?.definition.Steps?.length ?? 0
 
@@ -125,6 +141,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
     clear()
     setYaml(undefined)
     setDraft(workflow)
+    setTyping(undefined)
     setDirty(!workflow.id)
     setNotice(message)
   }
@@ -133,7 +150,14 @@ export function Workflows({ active, onOpenRun, unsaved }: {
     clear()
     setYaml(undefined)
     setDraft(undefined)
+    setTyping(undefined)
     setDirty(false)
+  }
+
+  function update(definition: Definition) {
+    clear()
+    setDraft({ ...draft!, definition })
+    setDirty(true)
   }
 
   function back() {
@@ -152,7 +176,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
     if (yaml) {
       if (dirty) show('discardYaml')
       else edit(draft)
-    } else if (dirty) {
+    } else if (changed) {
       setError('Save form changes before opening YAML.')
     } else {
       void request('Could not load YAML. Reopen the saved workflow.', async () => {
@@ -223,7 +247,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
     if (page === undefined) return
     if (page === held) {
       if (panel === 'discard') clear()
-    } else if (dirty) {
+    } else if (changed) {
       if (panel !== 'discard') show('discard')
     } else if (busy && held) {
       return
@@ -234,7 +258,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
       if (page) close()
       else back()
     }
-  }, [page, held, dirty, busy, panel])
+  }, [page, held, changed, busy, panel])
 
   return <div ref={root} className="wf flex min-h-0 flex-1 flex-col wrap-anywhere" hidden={!active}>
     {run && draft && <RunDialog workflow={draft} project={run} close={() => { focusNext('[data-run]'); setRun(undefined) }} onStarted={onOpenRun} />}
@@ -245,27 +269,44 @@ export function Workflows({ active, onOpenRun, unsaved }: {
         <span>Editor</span>
       </> : <h2>Workflows</h2>}
     </PageHeader>}
-    {draft && <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-5 py-2">
-      <div className="min-w-0 flex-1 basis-48">
+    {draft && <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-5 py-2">
+      <div className="min-w-0 flex-1 basis-40">
         <h2 className="truncate text-[15px] tracking-[-.2px]" title={name}>{name}</h2>
+        {draft.definition.Description && <p className={'m-0 truncate ' + muted} title={draft.definition.Description}>{draft.definition.Description}</p>}
         <div className={muted}>
           {!yaml && <span>{steps} {steps === 1 ? 'step' : 'steps'} · </span>}
-          <small aria-live="polite">{notice || (dirty ? 'Unsaved' : 'Saved locally')}</small>
+          <small aria-live="polite">{notice || (changed ? 'Unsaved' : 'Saved locally')}</small>
         </div>
       </div>
-      {draft.id && <Button variant="link" data-opens="discardYaml-" disabled={!editing} onClick={switchView}>{yaml ? 'Form' : 'YAML'}</Button>}
-      <Button variant="outline" disabled={!editing || invalid} onClick={() => check(false)}>Validate</Button>
-      <Button variant="outline" disabled={!editing || invalid || !dirty} onClick={() => check(true)}>Save</Button>
-      {/* The menu is outside this hidden screen in the page, so it leaves with the screen. */}
-      {active && <SearchMenu label="Projects" load={projects}
-        empty={<>No project yet. <a className="text-primary underline" href="#/projects/new">Add a project</a></>}
-        onPick={project => setRun({ id: project.id, name: project.name })}
-        trigger={<Button data-run disabled={!editing || dirty || invalid} title={dirty ? 'Save changes before running' : 'Review and preview'}>Run…</Button>} />}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="inline-flex gap-0.5 rounded-[7px] border border-border p-0.5" role="group" aria-label="View">
+          <Button variant="ghost" size="icon" className={half} data-opens="discardYaml-" aria-pressed={!yaml} disabled={!editing}
+            onClick={() => { if (yaml) switchView() }}>Form</Button>
+          <Button variant="ghost" size="icon" className={half} aria-pressed={!!yaml} disabled={!editing || !draft.id}
+            title={draft.id ? undefined : 'Save the workflow first to open its YAML.'} onClick={() => { if (!yaml) switchView() }}>YAML</Button>
+        </div>
+        <Button variant="outline" disabled={!editing || !!yaml} title={yaml ? 'Switch to Form to change settings.' : 'Workflow settings'}
+          onClick={() => setSettings(true)}>
+          <Icon name="Settings" size={14} /><span className="max-[701px]:sr-only">Workflow settings</span>
+          {draft.definition.Loops?.some(loop => loopProblem(loop, draft.definition.Steps ?? [])) && <>
+            <span className="text-destructive"><Icon name="alert" size={14} /></span><span className="sr-only">: Repeat steps needs fixing</span>
+          </>}
+        </Button>
+        <Button variant="outline" disabled={!editing || blocked} onClick={() => check(false)}>Validate</Button>
+        <Button variant="outline" disabled={!editing || blocked || !changed} onClick={() => check(true)}>Save</Button>
+        {/* The menu is outside this hidden screen in the page, so it leaves with the screen. */}
+        {active && <SearchMenu label="Projects" load={projects}
+          empty={<>No project yet. <a className="text-primary underline" href="#/projects/new">Add a project</a></>}
+          onPick={project => setRun({ id: project.id, name: project.name })}
+          trigger={<Button data-run disabled={!editing || changed || invalid} title={changed ? 'Save changes before running' : 'Review and preview'}>Run…</Button>} />}
+      </div>
     </header>}
-    {error && <div className={alert} role="alert">{error}</div>}
-    {!yaml && summary && draft && summary.definition === draft.definition && (summary.unavailable || summary.warnings.length > 0) &&
+    {error && <div className={failureBar}><Notice>{error}</Notice></div>}
+    {!yaml && summary && draft && summary.definition === draft.definition && summary.unavailable &&
+      <div className={failureBar}><Notice>Could not load workflow warnings.</Notice></div>}
+    {!yaml && summary && draft && summary.definition === draft.definition && summary.warnings.length > 0 &&
       <div className={alert + ' flex flex-col items-start gap-1 before:hidden'} role="status">
-        {summary.unavailable ? 'Could not load workflow warnings.' : summary.warnings.map((warning, i) =>
+        {summary.warnings.map((warning, i) =>
           <span key={i}>Step {warning.consumer} · {warning.producer}.{warning.output}: {warning.message}</span>)}
       </div>}
     {discarding && draft && <div className={alert + ' flex flex-wrap items-center gap-2'}>
@@ -302,12 +343,17 @@ export function Workflows({ active, onOpenRun, unsaved }: {
             setDirty(event.target.value !== yaml.original)
           }} />
       </section>}
-      <Editor hidden={!!yaml} active={editing && !yaml} definition={draft.definition} issues={issues} warnings={warnings} update={definition => {
-        clear()
-        setDraft({ ...draft, definition })
-        setDirty(true)
-      }} />
+      <Editor hidden={!!yaml} active={editing && !yaml && !settings} workflowID={draft.id} definition={draft.definition}
+        issues={issues} warnings={warnings} update={update}
+        onTyping={state => { if (state) clear(); setTyping(state) }} />
     </div> : opening ? opening !== 'new' && <Opening key={opening} id={opening} open={edit} />
       : <Library active={active} query={list} created={created} />}
+    {/* The app's shortcuts stay outside the dialog. */}
+    {settings && draft && <div onKeyDown={event => event.stopPropagation()}>
+      <Dialog title="Workflow settings" className="w-[min(680px,94vw)]" onClose={() => setSettings(false)}
+        actions={<Button onClick={() => setSettings(false)}>Done</Button>}>
+        <Settings definition={draft.definition} update={update} />
+      </Dialog>
+    </div>}
   </div>
 }
