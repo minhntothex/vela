@@ -80,7 +80,7 @@ git diff --check
 
 The integrator then looks at the preview at 1200×800 and 640×520 in both themes, and runs the four [window smokes](../../../cmd/desktop/README.md#native-smoke-test) from U3 on. All four passed on v1.4.3 before the work started.
 
-U9 repeats all Go and interface tests, the smokes, keyboard use of every screen, and the [performance profile](../../perf.md) against the budgets. VoiceOver needs a person at the Mac.
+U9 repeats all Go and interface tests, the smokes, keyboard use of every screen, and the [performance profile](../../perf.md) against the budgets. VoiceOver is in the backlog.
 
 ## Change requests
 

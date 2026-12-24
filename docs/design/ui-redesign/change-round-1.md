@@ -127,4 +127,4 @@ Each builds on the merged result of those it follows. Two run at a time, never o
 
 - A test, `cmd/desktop/smoke.js` or a preview fixture may change only where a decision above changes what it checks. The report lists each one with its reason. No assertion about safety, trust, focus or errors is weakened.
 - The backend tests that expect a refusal for another selected project are replaced: two projects can be run and controlled side by side, trust in one does not count for the other, a ticket for one cannot start in the other, and a removed project is refused.
-- The full Go tests, the interface tests and the four window smokes run after every merge. The performance profile and VoiceOver wait until U17 is merged.
+- The full Go tests, the interface tests and the four window smokes run after every merge. The performance profile waits until U17 is merged. VoiceOver is in the backlog.
