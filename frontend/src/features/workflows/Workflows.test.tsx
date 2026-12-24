@@ -25,13 +25,14 @@ const summary = { id: saved.id, versionId: saved.versionId, name: saved.definiti
 
 beforeEach(() => {
   vi.resetAllMocks()
+  window.history.replaceState(null, '', '/')
   api.ListWorkflows.mockResolvedValue([summary])
   api.ListProfiles.mockResolvedValue([{ id: 'p1', name: 'Deep', agent: 'codex' }, { id: 'p2', name: 'Quick', agent: 'claude' }])
   api.GetWorkflow.mockResolvedValue(saved)
   api.ConditionReferences.mockResolvedValue([])
   api.WorkflowWarnings.mockResolvedValue([])
   api.WorkflowYAMLWarnings.mockResolvedValue([])
-  api.SaveWorkflow.mockImplementation(async (w: Workflow) => ({ ...w, id: 'saved', versionId: 'v2' }))
+  api.SaveWorkflow.mockImplementation(async (w: Workflow) => ({ ...w, id: w.id || 'saved', versionId: 'v2' }))
 })
 afterEach(() => {
   cleanup()
@@ -820,5 +821,83 @@ test('focus follows a library panel and the discard question', async () => {
   await focused(() => button('Workflows'))
   press('Workflows')
   press('Discard changes')
-  await focused(() => button('Refresh'))
+  await focused(() => button('+ New workflow'))
+})
+
+const question = () => screen.findByText('Discard unsaved edits?')
+const hash = () => window.location.hash
+
+test('the discard question guards Back, Forward and an edited address, and Keep editing restores the address', async () => {
+  await editor()
+  expect(hash()).toBe('#/workflows/existing')
+  fill('Prompt', 'Unsaved words')
+  window.history.back()
+  await question()
+  expect(hash()).toBe('')
+  click('Keep editing')
+  expect(hash()).toBe('#/workflows/existing')
+  screen.getByDisplayValue('Unsaved words')
+  expect(screen.queryByText('Discard unsaved edits?')).toBeNull()
+
+  // Forward onto the draft itself takes the question away.
+  window.history.back()
+  await question()
+  window.history.forward()
+  await waitFor(() => expect(screen.queryByText('Discard unsaved edits?')).toBeNull())
+  screen.getByDisplayValue('Unsaved words')
+
+  window.location.hash = '#/workflows/new'
+  await question()
+  click('Discard changes')
+  await screen.findByRole('heading', { name: 'Untitled workflow' })
+  expect(hash()).toBe('#/workflows/new')
+  expect(screen.queryByDisplayValue('Unsaved words')).toBeNull()
+})
+
+test('Forward out of an unsaved draft asks first', async () => {
+  await editor()
+  click('Workflows')
+  await screen.findByText('Release')
+  window.history.back()
+  await screen.findByLabelText('Prompt')
+  fill('Prompt', 'Unsaved words')
+  window.history.forward()
+  await question()
+  click('Discard changes')
+  await screen.findByText('Release')
+  expect(hash()).toBe('#/workflows')
+})
+
+test('the first save gives a new workflow its own address without another history entry', async () => {
+  await library()
+  click('+ New workflow')
+  expect(hash()).toBe('#/workflows/new')
+  const entries = window.history.length
+  click('Save')
+  await screen.findByText('Saved locally')
+  expect(hash()).toBe('#/workflows/saved')
+  expect(window.history.length).toBe(entries)
+  expect(api.GetWorkflow).not.toHaveBeenCalled()
+})
+
+test('an address opens a usable editor without waiting for the list', async () => {
+  window.history.replaceState(null, '', '/#/workflows/existing')
+  render(<Workflows active />)
+  const prompt = await screen.findByLabelText('Prompt')
+  expect(prompt.closest('[inert]')).toBeNull()
+  expect(api.ListWorkflows).not.toHaveBeenCalled()
+  click('Workflows')
+  await screen.findByText('Release')
+})
+
+test('a missing workflow says so and leads back to the list', async () => {
+  api.GetWorkflow.mockRejectedValue(new Error('private details'))
+  window.history.replaceState(null, '', '/#/workflows/gone')
+  render(<Workflows active />)
+  await screen.findByText('Could not load the workflow.')
+  expect(screen.queryByText(/private details/)).toBeNull()
+  screen.getByRole('button', { name: 'Try again' })
+  click('Back to workflows')
+  await screen.findByText('Release')
+  expect(hash()).toBe('#/workflows')
 })

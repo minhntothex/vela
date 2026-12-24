@@ -26,9 +26,8 @@ afterEach(() => {
 })
 
 function open(id: CaseID, options: { stepTime?: number } = {}) {
-  const chosen = openCase(id, 'dark', { lines: 2000, delay: 100, tick: 20, stepTime: 20, ...options })
+  openCase(id, 'dark', { lines: 2000, delay: 100, tick: 20, stepTime: 20, ...options })
   render(<Vela info={Info()} />)
-  if ('screen' in chosen) fireEvent.click(document.querySelector(`nav button[aria-label="${chosen.screen}"]`)!)
   setTimeout(() => { world.started = true })
 }
 
@@ -70,6 +69,10 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
   slow: async () => {
     await screen.findByText('Loading pending decisions…')
     await screen.findByText(/exit status 1: TestCacheExpiry/)
+  },
+  loading: async () => {
+    await screen.findByText('Loading')
+    expect(screen.queryByRole('button', { name: 'Add project' })).toBeNull()
   },
 }
 

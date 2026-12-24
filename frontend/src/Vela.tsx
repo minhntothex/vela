@@ -10,25 +10,23 @@ import { Button } from './components/ui/button'
 import { stateMarks } from './components/ui/state-mark'
 import { Workflows } from './features/workflows/Workflows'
 import { LiveMonitor } from './features/monitor/LiveMonitor'
-import { Appearance, Screens, screens, type HistoryPreset, type Screen } from './features/Screens'
-import { ActiveWorkspace, useActiveWorkspace, useAppearance } from './features/Management'
+import { Screens, type HistoryPreset } from './features/Screens'
+import { useAppearance } from './features/Settings'
 import { EXECUTIONS_UPDATED_EVENT, type DesktopNotification } from './features/executions/runFormat'
 import { cn } from './lib/utils'
+import { go, screens, useRoute, useRouteFocus, type Screen } from './route'
 
-function parseRunHash(hash: string): string | null {
-  const match = /^#\/runs\/([^/?#]+)$/.exec(hash)
-  if (!match) return null
-  try {
-    const id = decodeURIComponent(match[1]).trim()
-    return id || null
-  } catch {
-    return null
-  }
-}
+// The version follows the wordmark. A longer one goes without the prefix.
+const release = version.trim().length > 5 ? version.trim() : 'v' + version.trim()
 
 function unwrapEventData(event: unknown): unknown {
   const data = (event as { data?: unknown } | null)?.data
   return Array.isArray(data) ? data[0] : data
+}
+
+function openRun(runId: string) {
+  const id = runId.trim()
+  if (id) go('Executions', id)
 }
 
 // The title already says the state in words; the sign and color go with it.
@@ -56,55 +54,25 @@ function Connection({ info }: { info: PromiseLike<Info> }) {
 }
 
 export function Vela({ info }: { info: PromiseLike<Info> }) {
-  const initialRun = typeof window !== 'undefined' ? parseRunHash(window.location.hash) : null
-  const [screen, setScreen] = useState<Screen>(initialRun ? 'Executions' : 'Workflows')
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(initialRun)
+  const route = useRoute()
+  const { screen } = route
+  const runId = screen === 'Executions' ? route.id : undefined
   const [historyPreset, setHistoryPreset] = useState<HistoryPreset>({})
   const [notifications, setNotifications] = useState<DesktopNotification[]>([])
   const [theme, choose] = useAppearance()
   const [compact, setCompact] = useState(false)
-  const workspace = useActiveWorkspace()
   const focusNext = useFocusNext()
-
-  const clearRunHash = useCallback(() => {
-    if (typeof window !== 'undefined' && parseRunHash(window.location.hash)) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
-    }
-  }, [])
+  useRouteFocus(route)
 
   const navigate = useCallback((next: Screen) => {
-    setScreen(next)
-    setSelectedRunId(null)
-    if (next === 'Executions') {
-      setHistoryPreset({})
-    }
-    clearRunHash()
-  }, [clearRunHash])
+    if (next === 'Executions') setHistoryPreset({})
+    go(next)
+  }, [])
 
   const openHistory = useCallback((preset: HistoryPreset = {}) => {
     setHistoryPreset(preset)
-    setSelectedRunId(null)
-    setScreen('Executions')
-    clearRunHash()
-  }, [clearRunHash])
-
-  const openRun = useCallback((runId: string) => {
-    const id = runId.trim()
-    if (!id) return
-    setSelectedRunId(id)
-    setScreen('Executions')
-    if (typeof window !== 'undefined') {
-      const nextHash = '#/runs/' + encodeURIComponent(id)
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash)
-      }
-    }
+    go('Executions')
   }, [])
-
-  const closeRun = useCallback(() => {
-    setSelectedRunId(null)
-    clearRunHash()
-  }, [clearRunHash])
 
   const dismissNotification = useCallback((id: string) => {
     setNotifications(prev => prev.filter(item => item.id !== id))
@@ -127,15 +95,6 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   }, [navigate])
-
-  useEffect(() => {
-    function onHashChange() {
-      const id = parseRunHash(window.location.hash)
-      if (id) openRun(id)
-    }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
-  }, [openRun])
 
   useEffect(() => {
     if (!('Events' in wailsRuntime) || !wailsRuntime.Events?.On) return
@@ -186,21 +145,9 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       offNotify()
       offNavigate()
     }
-  }, [openRun])
-
-  // Another run replaces what was focused, so focus goes to its way back.
-  const openFrom = (id: string, from?: Element | null) => {
-    focusNext('[data-back]', from)
-    openRun(id)
-  }
+  }, [])
 
   const toggleLabel = compact ? 'Expand sidebar' : 'Collapse sidebar'
-  // Goes to the header on screen only: the workflow editor stays mounted while it is hidden.
-  const project = <button type="button" className="ml-auto max-w-full gap-2 px-2 py-1 text-[13px]" title="View projects"
-    onClick={() => navigate('Projects')}>
-    <Icon name="Projects" size={16} />
-    <ActiveWorkspace {...workspace} />
-  </button>
 
   return <main data-theme={theme} className={cn('relative grid h-full grid-cols-[var(--rail)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-background text-foreground [--rail:172px] rail:[--rail:56px]', compact && 'compact')}>
     <Button variant="ghost" size="icon" className="absolute top-2 left-[calc(var(--rail)+12px)] z-10 narrow:hidden"
@@ -210,7 +157,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     </Button>
     {/* Above the page, and not scrolling, so that the names beside the rail are not cut off. */}
     <aside id="sidebar" className="relative z-20 row-span-2 flex min-h-0 flex-col border-r border-border bg-sidebar px-[9px] py-3">
-      <div className="brand mb-6 flex h-[30px] flex-none items-center gap-2 px-[9px] rail:justify-center rail:px-0">
+      <div className="brand mb-6 flex h-[30px] flex-none items-center gap-1.5 px-1.5 rail:justify-center rail:px-0">
         <img src={mochi} width="28" height="28" alt="" />
         {/* The word stays for readers and tests; the drawing covers it. */}
         <h1 className="relative h-[30px] w-16 text-base leading-[30px] rail:sr-only">
@@ -220,6 +167,8 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
             <path d="M4 7C6 16 10 27 14 33Q16 36 18 32C21 25 25 12 30 5M30 25C36 26 50 23 46 17C42 11 29 16 30 26C31 35 42 36 49 30M55 25C61 19 68 4 62 4C56 4 51 34 59 34Q62 34 65 31M88 18C83 10 70 16 70 27C70 38 84 35 88 21M89 16C87 27 87 36 95 32" />
           </svg>
         </h1>
+        {/* Beside the heading, not in it: the heading reads "Vela" alone. */}
+        <span className="min-w-0 truncate text-[11px] text-muted-foreground rail:hidden">{release}</span>
       </div>
       <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
         {screens.map((name, index) => <button key={name}
@@ -238,22 +187,18 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       </nav>
       {/* A footer element: the launch profile waits for `main footer .connected`. */}
       <footer className="mt-auto flex flex-col gap-2 pt-2">
-        <Appearance theme={theme} choose={choose} className="rail:flex-col" />
         <Connection info={info} />
-        <span className="px-[9px] text-xs text-muted-foreground rail:hidden">v{version.trim()}</span>
       </footer>
     </aside>
     <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-      {/* A started run closes its dialog, so focus is taken from there. */}
-      <Workflows active={screen === 'Workflows'} onOpenRun={id => openFrom(id, document.querySelector('.wf-run'))}
-        project={screen === 'Workflows' ? project : undefined} />
-      {screen === 'Executions' && selectedRunId ? (
-        <LiveMonitor key={selectedRunId} runId={selectedRunId} onBack={closeRun} onOpenRun={openFrom} project={project} />
+      {/* Stays mounted, so that an unsaved workflow survives a visit to another screen. */}
+      <Workflows active={screen === 'Workflows'} onOpenRun={openRun} />
+      {runId ? (
+        <LiveMonitor key={runId} runId={runId} onBack={() => go('Executions')} onOpenRun={openRun} />
       ) : screen !== 'Workflows' && <>
         <PageHeader>
           <h2>{screen}</h2>
           {screen === 'Overview' && <Button onClick={() => navigate('Workflows')}>Open workflow</Button>}
-          {project}
         </PageHeader>
         <section className="page scroll" key={screen} aria-label={screen}>
           <Screens
@@ -280,7 +225,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
             <strong className={cn('flex-none font-[550]', tone)}>{note.title}</strong>
             {note.body && <span className="truncate text-xs text-muted-foreground" title={note.body}>{note.body}</span>}
           </span>
-          <Button variant="link" onClick={() => { dismissNotification(note.id); openFrom(note.runId) }}>Open run</Button>
+          <Button variant="link" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
           <Button variant="link" aria-label={'Dismiss ' + note.title} onClick={() => {
             focusNext(notifications.length > 1 ? '.toast [aria-label^="Dismiss "]' : 'nav [aria-current="page"]')
             dismissNotification(note.id)

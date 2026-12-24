@@ -24,8 +24,11 @@ A link is `app.html?case=NAME&theme=light|dark`. `frame.html?case=NAME&theme=lig
 | `empty` | No projects, profiles, workflows or runs |
 | `errors` | Every backend call fails |
 | `slow` | Every backend call takes two seconds |
+| `loading` | First loads never finish, so their placeholders stay |
 
 All cases except `empty` share the same data, so the sidebar leads to the rest of it.
+
+An address after the link opens that page of the case, for example `app.html?case=library#/workflows/new`.
 
 ## Not simulated
 

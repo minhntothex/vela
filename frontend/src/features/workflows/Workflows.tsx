@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
+import { LoadFailed, useLoad } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
 import { PageHeader } from '../../components/PageHeader'
+import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
+import { at, go, useRoute } from '../../route'
 import { RunDialog } from './RunDialog'
 import { safeBackendReason } from './safeBackendReason'
 import { Editor } from '../Editor'
@@ -18,7 +21,17 @@ const unavailable = 'Could not load local workflows. Check the desktop connectio
 const alert = 'max-h-[24%] flex-none overflow-auto border-b border-border bg-warning/10 px-5 py-2 text-[13px] text-warning'
 const muted = 'text-xs text-muted-foreground'
 
-export function Workflows({ active, onOpenRun, project }: { active: boolean; onOpenRun?: (runId: string) => void; project?: ReactNode }) {
+// The workflow that the address names, until it is loaded into the editor.
+function Opening({ id, open }: { id: string; open: (workflow: Workflow) => void }) {
+  const query = useLoad(useCallback(() => api.GetWorkflow(id), [id]))
+  useEffect(() => { if (query.data) open(query.data) }, [query.data])
+  return <section className="page scroll flex-1" aria-label="Workflow">
+    {query.error === undefined ? <Skeleton shape="block" /> : <LoadFailed {...query} name="the workflow"
+      back={<Button variant="link" data-page-start onClick={() => go('Workflows')}>Back to workflows</Button>} />}
+  </section>
+}
+
+export function Workflows({ active, onOpenRun }: { active: boolean; onOpenRun?: (runId: string) => void }) {
   const [list, setList] = useState<WorkflowSummary[]>([])
   const [draft, setDraft] = useState<Workflow>()
   const [dirty, setDirty] = useState(false)
@@ -30,6 +43,7 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
+  const asked = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   // A panel and the control that opened it replace each other, so focus is sent after them.
   const focusNext = useFocusNext()
@@ -37,6 +51,11 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
   const [advice, setAdvice] = useState<{ definition: Workflow['definition']; source?: string; warnings: WorkflowWarning[] }>()
   const [summary, setSummary] = useState<{ definition: Workflow['definition']; warnings: WorkflowWarning[]; unavailable?: boolean }>()
   const adviceVersion = useRef(0)
+  const route = useRoute()
+  // The page of this screen that the address names while it is shown, and the one the draft stands for.
+  const page = active && route.screen === 'Workflows' ? route.id ?? '' : undefined
+  const held = draft ? draft.id || 'new' : ''
+  const opening = !draft && page !== 'new' ? page : undefined
   const discarding = panel === 'discard' || panel === 'discardYaml'
   const editing = !run && active && !busy && !discarding
 
@@ -68,6 +87,7 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
   const steps = draft?.definition.Steps?.length ?? 0
 
   function clear() {
+    setRun(false)
     setPanel(undefined)
     setText('')
     setError('')
@@ -92,9 +112,13 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
   }
 
   function refresh() {
+    asked.current = true
     return request(unavailable, async () => setList(await api.ListWorkflows() ?? []))
   }
-  useEffect(() => { void refresh() }, [])
+  // First read when the list is shown: until it ends, an editor opened by its address could not be used.
+  useEffect(() => {
+    if (!asked.current && !draft && !opening && page !== 'new') void refresh()
+  }, [draft, opening, page])
 
   function edit(workflow: Workflow, message = '') {
     clear()
@@ -104,13 +128,23 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
     setNotice(message)
   }
 
-  function back() {
+  function close() {
     clear()
     setYaml(undefined)
     setDraft(undefined)
     setDirty(false)
+  }
+
+  function back() {
+    close()
     setList([])
     void refresh()
+  }
+
+  // A workflow made from the list takes its own address, unless the user has left the list.
+  function created(workflow: Workflow, message = '') {
+    edit(workflow, message)
+    if (at('Workflows')) go('Workflows', workflow.id)
   }
 
   function switchView() {
@@ -153,8 +187,11 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
           : 'Could not validate. Check the name, step IDs, required fields and desktop connection.'))
         return
       }
-      if (save) edit(await api.SaveWorkflow(draft), 'Saved locally')
-      else {
+      if (save) {
+        const saved = await api.SaveWorkflow(draft)
+        edit(saved, 'Saved locally')
+        if (!draft.id && at('Workflows', 'new')) go('Workflows', saved.id, { replace: true })
+      } else {
         setNotice(dirty ? 'Valid · Unsaved' : 'Valid · Saved locally')
         const definition = draft.definition
         const version = ++adviceVersion.current
@@ -183,6 +220,24 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
     setPanel(action)
   }
 
+  // The address leads and the draft follows. An unsaved draft is only left after a question.
+  useEffect(() => {
+    if (page === undefined) return
+    if (page === held) {
+      if (panel === 'discard') clear()
+    } else if (dirty) {
+      if (panel !== 'discard') show('discard')
+    } else if (busy && held) {
+      return
+    } else if (page === 'new') {
+      edit({ id: '', versionId: '',
+        definition: { Version: 1, Name: 'Untitled workflow', Inputs: null, Steps: [newStep(StepType.Agent)] } })
+    } else if (held) {
+      if (page) close()
+      else back()
+    }
+  }, [page, held, dirty, busy, panel])
+
   function readFile(file: File) {
     void request('Choose a UTF-8 YAML file up to 8 MiB.', async () => {
       setText('')
@@ -195,18 +250,16 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
     {run && draft && <RunDialog workflow={draft} close={() => { focusNext('[data-run]'); setRun(false) }} onStarted={onOpenRun} />}
     <PageHeader>
       {draft ? <>
-        <Button variant="link" data-opens="discard-" disabled={busy} onClick={() => dirty ? show('discard') : back()}>Workflows</Button>
+        <Button variant="link" data-opens="discard-" data-page-start disabled={busy} onClick={() => go('Workflows')}>Workflows</Button>
         <Icon name="right" size={15} />
         <span>Editor</span>
       </> : <>
         <h2>Workflows</h2>
-        <Button variant="link" data-opens="import-" disabled={busy} onClick={() => show('import')}>Import YAML</Button>
-        <Button disabled={busy} onClick={() => edit({ id: '', versionId: '',
-          definition: { Version: 1, Name: 'Untitled workflow', Inputs: null, Steps: [newStep(StepType.Agent)] } })}>
-          + New workflow
-        </Button>
+        {!opening && <>
+          <Button variant="link" data-opens="import-" disabled={busy} onClick={() => show('import')}>Import YAML</Button>
+          <Button data-row="workflows/new" disabled={busy} onClick={() => go('Workflows', 'new')}>+ New workflow</Button>
+        </>}
       </>}
-      {project}
     </PageHeader>
     {draft && <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-5 py-2">
       <div className="min-w-0 flex-1 basis-48">
@@ -230,10 +283,20 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
       </div>}
     {discarding && draft && <div className={alert + ' flex flex-wrap items-center gap-2'}>
       Discard unsaved edits?
-      <Button variant="outline" className="ml-auto" autoFocus disabled={busy} onClick={cancelPanel}>Keep editing</Button>
+      <Button variant="outline" className="ml-auto" autoFocus disabled={busy} onClick={() => {
+        cancelPanel()
+        // The address goes back to the draft that stays.
+        if (panel === 'discard') go('Workflows', held)
+      }}>Keep editing</Button>
       <Button variant="destructive" disabled={busy} onClick={() => {
-        focusNext(panel === 'discardYaml' ? '[data-opens="discardYaml-"]' : '[data-refresh]')
-        if (panel === 'discardYaml') edit(draft)
+        if (panel === 'discardYaml') {
+          focusNext('[data-opens="discardYaml-"]')
+          edit(draft)
+          return
+        }
+        // Where the address already leads: the list, at the row of this draft, or another page.
+        focusNext(page ? '[data-page-start]' : `[data-row="workflows/${held}"]`)
+        if (page) close()
         else back()
       }}>Discard changes</Button>
     </div>}
@@ -257,7 +320,7 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
         setDraft({ ...draft, definition })
         setDirty(true)
       }} />
-    </div> : <section className="page scroll flex-1" aria-label="Workflow library">
+    </div> : opening ? <Opening key={opening} id={opening} open={edit} /> : <section className="page scroll flex-1" aria-label="Workflow library">
       <div className="max-w-[760px] text-[13px]">
         <div className="mt-[22px] flex min-h-[34px] items-center justify-between gap-3 border-b border-border pb-1.5">
           <h3 className="text-[13px]">Local workflows</h3>
@@ -278,7 +341,7 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
               <Button disabled={!text.trim()} onClick={() => {
                 focusNext('[data-opens="discard-"]')
                 void request('Import failed. Check the V1 YAML, step order and required fields.',
-                  async () => edit(await api.ImportWorkflow(text), 'Imported locally · Review before use'))
+                  async () => created(await api.ImportWorkflow(text), 'Imported locally · Review before use'))
               }}>Import copy</Button>
             </>}
             {panel === 'export' && <>
@@ -291,7 +354,7 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
               <Button disabled={!text.trim()} onClick={() => {
                 focusNext('[data-opens="discard-"]')
                 void request('Could not duplicate. Refresh the library and try again.',
-                  async () => edit(await api.DuplicateWorkflow(selected.id, text)))
+                  async () => created(await api.DuplicateWorkflow(selected.id, text)))
               }}>Create copy</Button>
             </>}
             {panel === 'delete' && selected && <>
@@ -313,7 +376,7 @@ export function Workflows({ active, onOpenRun, project }: { active: boolean; onO
         </p>}
         {!panel && list.map(item => <div className="flex min-h-[52px] flex-wrap items-center gap-2 border-b border-border px-1 py-[7px]" key={item.id}>
           <button type="button" className="wf-open m-0 min-w-0 flex-1 basis-44 justify-start rounded-sm px-1 py-1 text-left font-[550] text-foreground hover:enabled:bg-muted"
-            disabled={busy} onClick={() => request(unavailable, async () => edit(await api.GetWorkflow(item.id)))}>
+            data-row={'workflows/' + item.id} disabled={busy} onClick={() => go('Workflows', item.id)}>
             <strong className="min-w-0 truncate font-[550]" title={item.name}>{item.name}</strong>
           </button>
           <Button variant="outline" data-opens={'duplicate-' + item.id} disabled={busy}

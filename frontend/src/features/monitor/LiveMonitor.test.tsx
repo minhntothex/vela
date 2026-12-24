@@ -795,7 +795,7 @@ test('remounting Vela preserves the open run hash and selected attempt across re
   fireEvent.click(openBtn)
 
   await screen.findByRole('region', { name: 'Run run-live' })
-  expect(window.location.hash).toBe('#/runs/run-live')
+  expect(window.location.hash).toBe('#/executions/run-live')
 
   // Select Attempt 1 (failed) before simulating a WebView reload by remounting Vela.
   const attemptButtons = within(screen.getByRole('group', { name: 'Attempts' })).getAllByRole('button')
@@ -807,12 +807,12 @@ test('remounting Vela preserves the open run hash and selected attempt across re
   render(<Vela info={info} />)
   await screen.findByRole('region', { name: 'Run run-live' })
   await screen.findByRole('alert')
-  expect(window.location.hash).toBe('#/runs/run-live')
+  expect(window.location.hash).toBe('#/executions/run-live')
   expect(within(screen.getByRole('group', { name: 'Attempts' })).getAllByRole('button')[0].getAttribute('aria-pressed')).toBe('true')
 
-  // Going back clears the hash so a later reload does not re-open the closed run.
+  // Going back leaves the run, so a later reload does not re-open it.
   fireEvent.click(screen.getByRole('button', { name: '← Executions' }))
-  expect(window.location.hash).toBe('')
+  expect(window.location.hash).toBe('#/executions')
 })
 
 test('runs dirty refreshSnapshot and replayFromCursor once more when events arrive in flight', async () => {

@@ -6,7 +6,10 @@ if (window.self !== window.top) document.documentElement.classList.add('framed')
 
 const params = new URLSearchParams(window.location.search)
 const id = params.get('case') ?? ''
-const chosen = openCase(isCase(id) ? id : 'approval', params.get('theme') ?? '')
+const address = window.location.hash
+openCase(isCase(id) ? id : 'approval', params.get('theme') ?? '')
+// An address in the link wins over the page of the case.
+if (address) window.history.replaceState(null, '', address)
 
 const notice = document.getElementById('preview-notice')!
 let hide: number | undefined
@@ -17,13 +20,10 @@ onNotSimulated(text => {
 })
 
 await import('../src/main')
-// By now the app has read its theme.
-window.setTimeout(() => { world.started = true }, 100)
-
-// Screens have no address of their own, so press their button once it is there.
-function open() {
-  const button = document.querySelector<HTMLButtonElement>(`nav button[aria-label="${chosen.screen}"]`)
-  if (button) button.click()
-  else window.setTimeout(open, 10)
+// The app reads its theme as soon as it is on screen, so count from then and not from here: a
+// busy machine can take longer than that to draw the first page.
+function started() {
+  if (document.querySelector('nav')) window.setTimeout(() => { world.started = true }, 100)
+  else window.setTimeout(started, 10)
 }
-if (chosen.screen) open()
+started()

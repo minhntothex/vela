@@ -41,7 +41,7 @@ export function RunList({
       ].filter(Boolean).join(' · ')
 
       return <li key={run.runId} className="border-b border-border">
-        <button type="button" onClick={() => onOpenRun(run.runId)}
+        <button type="button" data-row={'executions/' + run.runId} onClick={() => onOpenRun(run.runId)}
           className="m-0 flex min-h-[52px] w-full flex-wrap items-center justify-start gap-x-3 gap-y-1 rounded-none px-1 py-[7px] text-left font-normal text-foreground hover:enabled:bg-muted">
           <span className="run-id w-[82px] shrink-0 font-mono text-xs text-muted-foreground" title={run.runId}>#{shortRunId(run.runId)}</span>
           <span className="min-w-[180px] flex-1">

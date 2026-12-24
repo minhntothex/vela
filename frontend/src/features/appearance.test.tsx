@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { useAppearance } from './Management'
+import { useAppearance } from './Settings'
 
 vi.mock('../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
   Settings: async () => ({ theme: 'system' }),

@@ -126,7 +126,8 @@ async function exercise(sample) {
   await wait('approval', () => one('.em-header .state')?.innerText === 'Awaiting approval')
   await wait('decision', () => one('.em-decisions')?.innerText.includes('Approve and continue'))
   const id = one('.em .run-id').innerText.trim()
-  all('main nav button').find(el => el.textContent.trim() === 'Workflows').click()
+  // Back returns to the editor the run was started from; the Workflows button goes to the list.
+  history.back()
   await wait('editor', () => visible(one('main [aria-label="Step configuration"] .step-heading h3')))
   const title = one('main h1')
   const status = one('main [role=status]')
@@ -188,7 +189,7 @@ async function exerciseLoops(yaml) {
   await click('Artifacts (2)', '.em')
   await shown('round 2 report', '.em-artifact-preview', 'No findings')
 
-  all('main nav button').find(el => el.textContent.trim() === 'Workflows').click()
+  history.back()
   await start('stuck', 'Preview run')
   await shown('limit panel', '.em-limit', 'Loop rounds used all 3 rounds')
   await shown('last verdict', '.em-limit', 'Last verdict: CHANGES')
@@ -375,8 +376,12 @@ async function exerciseQuestion(yaml) {
     .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
   for (const theme of ['Light', 'Dark']) {
-    await press(one('main [aria-label="' + theme + ' theme"]'), theme + ' theme')
+    // The theme switch is on Settings only; Back returns to the run and its question.
+    await click('Settings', 'main nav')
+    await click(theme + ' theme', 'main')
     await wait(theme + ' theme', () => one('main').dataset.theme === theme)
+    history.back()
+    await wait('question', () => one('.em-question'))
     await pause()
     const style = getComputedStyle(one('.em-question'))
     const text = channels(style.color), back = channels(style.backgroundColor)

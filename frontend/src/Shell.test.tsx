@@ -18,7 +18,10 @@ vi.mock('./bindings/github.com/minhntothex/vela/internal/app/executions', () => 
   ListRuns: async () => ({ items: [], nextCursor: '', hasMore: false }),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  window.history.replaceState(null, '', '/')
+})
 
 async function openShell() {
   render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
@@ -45,14 +48,18 @@ test('keyboard navigation moves focus and keeps the theme across screens', async
   for (const mode of ['Dark', 'Light', 'System']) {
     fireEvent.click(settings.getByRole('button', { name: mode + ' theme' }))
     expect(screen.getByRole('main').dataset.theme).toBe(mode)
-    expect(screen.getAllByRole('button', { pressed: true, name: mode + ' theme' })).toHaveLength(2)
+    // Settings holds the only theme switch.
+    expect(screen.getAllByRole('button', { pressed: true, name: mode + ' theme' })).toHaveLength(1)
   }
   fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
   expect(document.querySelector('.compact .brand img')?.getAttribute('src')).toBeTruthy()
-  screen.getByText('v' + version.trim())
+  // Beside the wordmark, outside the heading that reads "Vela".
+  expect(document.querySelector('.brand h1')?.textContent).toBe('Vela')
+  expect(screen.getByText('v' + version.trim()).parentElement).toBe(document.querySelector('.brand'))
   fireEvent.keyDown(window, { key: '3', metaKey: true })
   screen.getByRole('button', { name: 'Expand sidebar' })
-  screen.getByRole('button', { pressed: true, name: 'System theme' })
+  expect(screen.queryByRole('button', { name: /theme$/ })).toBeNull()
+  expect(screen.getByRole('main').dataset.theme).toBe('System')
   expect(nav.getByRole('button', { current: 'page' })).toBe(buttons[2])
 })
 
@@ -72,6 +79,10 @@ test('hidden workflow drafts release focus and ignore editor shortcuts on Overvi
   expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull()
   expect(fireEvent.keyDown(window, { key: 'j', metaKey: true })).toBe(true)
   fireEvent.keyDown(window, { key: '3', metaKey: true })
+  // ⌘3 goes to the list, which an unsaved draft only leaves after a question.
+  screen.getByText('Discard unsaved edits?')
+  fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+  expect(window.location.hash).toBe('#/workflows/new')
   screen.getByDisplayValue('Keep this draft')
   screen.getByText('Unsaved')
   const toggle = screen.getByRole('button', { name: /^Output/ })
