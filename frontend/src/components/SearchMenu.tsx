@@ -1,32 +1,66 @@
 import { Popover } from 'radix-ui'
 import { useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { cn } from '../lib/utils'
+import { LoadState, useLoad } from './LoadState'
+import { Skeleton } from './Skeleton'
 import { Input } from './ui/input'
 import { surface, useDialogContainer } from './ui/popup'
 
+export interface Choice {
+  id: string
+  name: string
+  // A second line that tells apart two with the same name.
+  detail?: string
+  icon?: ReactNode
+}
+
+interface Choices<T> {
+  label: string
+  // Read each time the menu opens. It must keep its identity between renders.
+  load: () => Promise<T[]>
+  // What the menu says when there is nothing to pick.
+  empty: ReactNode
+}
+
+function List<T extends Choice>({ label, load, empty, pick }: Choices<T> & { pick: (item: T) => void }) {
+  const items = useLoad(load)
+  const [query, setQuery] = useState('')
+  const shown = items.data?.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase())) ?? []
+  return <>
+    <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={query} onChange={event => setQuery(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Enter' && shown.length) { event.preventDefault(); pick(shown[0]) } }} />
+    <div className="scroll">
+      <LoadState query={items} name={label.toLowerCase()} skeleton={<Skeleton />} empty={data => !data.length && empty}>
+        {() => shown.length ? <ul>
+          {shown.map(item => <li key={item.id}>
+            <button type="button" className="m-0 w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground" onClick={() => pick(item)}>
+              {item.icon}<span className="min-w-0 flex-1">
+                <span className="block truncate" title={item.name}>{item.name}</span>
+                {item.detail && <small className="block wrap-anywhere">{item.detail}</small>}
+              </span>
+            </button>
+          </li>)}
+        </ul> : <p className="m-0 px-2 py-1.5 text-muted-foreground">No matches.</p>}
+      </LoadState>
+    </div>
+  </>
+}
+
 // A menu with a search field above its list. A dropdown menu cannot hold a field: it takes the
 // keys for itself. `label` names the popup and its field.
-export function SearchMenu({ trigger, label, items, onPick }: {
+export function SearchMenu<T extends Choice>({ trigger, onPick, ...choices }: Choices<T> & {
   trigger: ReactElement
-  label: string
-  items: { id: string; name: string; icon?: ReactNode }[]
-  onPick: (id: string) => void
+  onPick: (item: T) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const opener = useRef<HTMLButtonElement>(null)
   const [container, anchor] = useDialogContainer()
-  const shown = items.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
 
-  function change(next: boolean) {
-    setOpen(next)
-    if (!next) setQuery('')
-  }
-  function pick(id: string) {
-    change(false)
+  function pick(item: T) {
+    setOpen(false)
     // Before the action, so that a dialog it opens returns focus here.
     opener.current?.focus()
-    onPick(id)
+    onPick(item)
   }
   function move(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -36,22 +70,13 @@ export function SearchMenu({ trigger, label, items, onPick }: {
     stops[(at + (event.key === 'ArrowDown' ? 1 : stops.length - 1)) % stops.length]?.focus()
   }
 
-  return <Popover.Root open={open} onOpenChange={change}>
+  return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild ref={opener}>{trigger}</Popover.Trigger>
     <span hidden ref={anchor} />
     <Popover.Portal container={container}>
-      <Popover.Content aria-label={label} sideOffset={4} collisionPadding={8} onKeyDown={move}
+      <Popover.Content data-slot="search-menu" aria-label={choices.label} sideOffset={4} collisionPadding={8} onKeyDown={move}
         className={cn(surface, 'flex max-h-(--radix-popover-content-available-height) w-64 max-w-(--radix-popover-content-available-width) flex-col gap-1 p-1')}>
-        <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={query} onChange={event => setQuery(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && shown.length) { event.preventDefault(); pick(shown[0].id) } }} />
-        <ul className="scroll">
-          {shown.map(item => <li key={item.id}>
-            <button type="button" className="m-0 w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground" onClick={() => pick(item.id)}>
-              {item.icon}<span className="min-w-0 truncate" title={item.name}>{item.name}</span>
-            </button>
-          </li>)}
-        </ul>
-        {!shown.length && <p className="m-0 px-2 py-1.5 text-muted-foreground">No matches.</p>}
+        <List {...choices} pick={pick} />
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>

@@ -11,6 +11,9 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => ({}))
+// The library's dialogs share a helper with the management pages, which loads the desktop runtime;
+// jsdom's drag events are too bare for its drop handlers.
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/desktop/service', () => ({}))
 
 const plan = { ...newStep(StepType.Agent), ID: 'plan', Prompt: 'Write a plan',
   Outputs: { spec: { Source: OutputSource.FinalResponse, Filename: 'plan.md', Path: '', Required: true } } }
@@ -753,6 +756,7 @@ test('invalid imports stay editable and rejected validation never saves or leaks
 
 test('duplicate names the new workflow and deletion requires explicit confirmation of the listed version', async () => {
   api.DuplicateWorkflow.mockResolvedValue({ ...saved, id: 'copy' })
+  api.RemoveWorkflow.mockImplementation(async () => { api.ListWorkflows.mockResolvedValue([]) })
   await library()
   click('Duplicate')
   fill('Copy name', 'Second')
@@ -791,25 +795,31 @@ test('offers saved profiles of the step agent and keeps a value that matches non
   expect(api.SaveWorkflow.mock.lastCall![0].definition.Steps[0].Profile).toBe('Deep')
 })
 
-test('focus follows a library panel and the discard question', async () => {
+test('focus follows a library dialog and the discard question', async () => {
   api.ExportWorkflow.mockResolvedValue('version: 1\n')
-  api.RemoveWorkflow.mockResolvedValue(undefined)
+  api.RemoveWorkflow.mockImplementation(async () => { api.ListWorkflows.mockResolvedValue([]) })
   await library()
   const button = (name: string) => screen.getByRole('button', { name })
   // A keyboard press: the control has focus when it is used.
   const press = (name: string) => { button(name).focus(); fireEvent.click(button(name)) }
   const focused = (target: () => Element) => waitFor(() => expect(document.activeElement).toBe(target()))
-  for (const [open, inside, close] of [
+  // jsdom cannot show a modal, which would focus its first control. So that control is checked here.
+  const first = () => document.querySelector('dialog input, dialog textarea, dialog button, dialog a')
+  for (const [open, start, close] of [
     ['Duplicate', () => screen.getByLabelText('Copy name'), 'Cancel'],
-    ['Export', () => screen.getByLabelText('Exported YAML'), 'Close'],
     ['Delete', () => button('Cancel'), 'Cancel'],
-    ['Import YAML', () => button('Import YAML'), 'Cancel'],
+    ['Import YAML', () => screen.getByLabelText('Choose YAML file'), 'Cancel'],
   ] as const) {
     press(open)
-    await focused(inside)
+    expect(first()).toBe(start())
     press(close)
     await focused(() => button(open))
   }
+  press('Export')
+  // Its field comes with the YAML and takes focus then.
+  await focused(() => screen.getByLabelText('Exported YAML'))
+  press('Close')
+  await focused(() => button('Export'))
   press('Delete')
   press('Confirm deletion')
   await focused(() => button('Refresh'))
@@ -822,6 +832,75 @@ test('focus follows a library panel and the discard question', async () => {
   press('Workflows')
   press('Discard changes')
   await focused(() => button('+ New workflow'))
+})
+
+test('the description is part of the row that opens the workflow', async () => {
+  api.ListWorkflows.mockResolvedValue([{ ...summary, description: 'Ships one change.' }])
+  await library()
+  const description = screen.getByTitle('Ships one change.')
+  expect(screen.getByRole('button', { name: 'Release', description: 'Ships one change.' })).toBe(description.closest('button'))
+  fireEvent.click(description)
+  await screen.findByLabelText('Prompt')
+})
+
+test('a failed action says why inside its dialog, which stays open over the list', async () => {
+  api.DuplicateWorkflow.mockRejectedValue(new Error('private details'))
+  api.RemoveWorkflow.mockRejectedValue(new Error('record unavailable, changed or in use'))
+  api.ExportWorkflow.mockRejectedValueOnce(new Error('private details')).mockResolvedValue('version: 1\n')
+  await library()
+  const dialog = () => within(screen.getByRole('dialog'))
+  click('Duplicate')
+  click('Create copy')
+  expect((await dialog().findByRole('alert')).textContent).toBe('Could not duplicate. Refresh the library and try again.')
+  screen.getByText('Release')
+  click('Cancel')
+  click('Delete')
+  click('Confirm deletion')
+  expect((await dialog().findByRole('alert')).textContent).toBe('The saved record is unavailable. Refresh and try again.')
+  click('Cancel')
+  click('Export')
+  await dialog().findByText('Could not load the YAML.')
+  fireEvent.click(dialog().getByRole('button', { name: 'Try again' }))
+  await screen.findByLabelText('Exported YAML')
+  expect(screen.queryByText(/private details/)).toBeNull()
+})
+
+test('a busy dialog cannot be left, keeps its keys and closes with its screen', async () => {
+  let removed!: () => void
+  api.RemoveWorkflow.mockImplementation(() => new Promise<void>(resolve => { removed = resolve }))
+  const shortcut = vi.fn()
+  window.addEventListener('keydown', shortcut)
+  try {
+    const view = render(<Workflows active />)
+    await screen.findByText('Release')
+    click('Delete')
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: '1', metaKey: true })
+    expect(shortcut).not.toHaveBeenCalled()
+    click('Confirm deletion')
+    expect(screen.getByText('Confirm deletion').getAttribute('aria-busy')).toBe('true')
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+    screen.getByRole('dialog')
+    view.rerender(<Workflows active={false} />)
+    expect(document.querySelector('dialog')).toBeNull()
+    await act(async () => removed())
+    view.rerender(<Workflows active />)
+    expect(document.querySelector('dialog')).toBeNull()
+  } finally {
+    window.removeEventListener('keydown', shortcut)
+  }
+})
+
+test('the list shows its first load, a failure with a way to try again, and keeps rows on refresh', async () => {
+  api.ListWorkflows.mockRejectedValueOnce(new Error('private details'))
+  render(<Workflows active />)
+  screen.getByText('Loading')
+  await screen.findByText('Could not load local workflows.')
+  click('Try again')
+  await screen.findByText('Release')
+  api.ListWorkflows.mockReturnValueOnce(new Promise(() => {}))
+  click('Refresh')
+  screen.getByText('Release')
+  expect(screen.getByText('Refresh').getAttribute('aria-busy')).toBe('true')
 })
 
 const question = () => screen.findByText('Discard unsaved edits?')
@@ -881,11 +960,11 @@ test('the first save gives a new workflow its own address without another histor
 })
 
 test('an address opens a usable editor without waiting for the list', async () => {
+  api.ListWorkflows.mockReturnValueOnce(new Promise(() => {}))
   window.history.replaceState(null, '', '/#/workflows/existing')
   render(<Workflows active />)
   const prompt = await screen.findByLabelText('Prompt')
   expect(prompt.closest('[inert]')).toBeNull()
-  expect(api.ListWorkflows).not.toHaveBeenCalled()
   click('Workflows')
   await screen.findByText('Release')
 })

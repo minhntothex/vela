@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { RunDialog } from './RunDialog'
 import { Workflows } from './Workflows'
 import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
-  ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
+  ListProjects: vi.fn(), ProjectLogo: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
   ListWorkflows: vi.fn(), GetWorkflow: vi.fn(), ListProfiles: vi.fn(),
   PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(),
 }))
@@ -25,10 +25,13 @@ const preview = { workspace: '/demo', token: 'ticket', steps: [
   { id: 'plan', executable: '/bin/claude', prompt: '<img src=x> [Pending output prior.plan]', pending: ['prior.plan'], policy: 'Read only' },
 ] }
 
+// jsdom has no layout, and the popups measure their trigger.
+beforeAll(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }))
 beforeEach(() => {
   vi.resetAllMocks()
   window.history.replaceState(null, '', '/')
-  api.ActiveProject.mockResolvedValue('p')
+  api.ListProjects.mockResolvedValue([project])
+  api.ProjectLogo.mockResolvedValue('')
   api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)
   api.ConfirmWorkflow.mockResolvedValue(undefined)
@@ -41,7 +44,7 @@ const click = (name: string) => fireEvent.click(screen.getByText(name))
 
 async function open() {
   const close = vi.fn()
-  render(<RunDialog workflow={workflow} close={close} />)
+  render(<RunDialog workflow={workflow} project={project} close={close} />)
   const input = await screen.findByLabelText('task')
   fireEvent.change(input, { target: { value: '  ' } })
   screen.getByText('Fill in every required run input.')
@@ -96,20 +99,33 @@ test('trust, preview and dispatch require separate actions on the reviewed proje
   expect(screen.queryByText('Start run')).toBeNull()
 })
 
-test('a project switch or newer workflow prevents confirmation', async () => {
-  await open()
-  api.ActiveProject.mockResolvedValue('other')
-  click('Trust this version and preview')
-  await screen.findByText('The active project changed. Reopen the run dialog.')
-  expect(api.ConfirmWorkflow).not.toHaveBeenCalled()
-  expect(api.PreviewRun).not.toHaveBeenCalled()
-  cleanup()
-  api.ActiveProject.mockResolvedValue('p')
-  api.ListProfiles.mockResolvedValue([])
-  api.ReviewWorkflow.mockResolvedValue({ ...review, workflow: { ...workflow, versionId: 'two' } })
-  render(<RunDialog workflow={workflow} close={vi.fn()} />)
-  await screen.findByText('The workflow version changed. Reopen the saved workflow.')
+test('a review that answers for another project or version offers no confirmation', async () => {
+  api.ReviewWorkflow.mockResolvedValue({ ...review, project: { ...project, id: 'other' } })
+  render(<RunDialog workflow={workflow} project={project} close={vi.fn()} />)
+  await screen.findByText('Could not load the run review.')
+  expect(api.ReviewWorkflow).toHaveBeenCalledWith('p', 'flow')
   expect(screen.queryByText('Trust this version and preview')).toBeNull()
+  cleanup()
+  api.ReviewWorkflow.mockResolvedValue({ ...review, workflow: { ...workflow, versionId: 'two' } })
+  render(<RunDialog workflow={workflow} project={project} close={vi.fn()} />)
+  await screen.findByText(/The workflow version changed\. Reopen the saved workflow\./)
+  expect(screen.queryByText('Trust this version and preview')).toBeNull()
+  expect(api.ConfirmWorkflow).not.toHaveBeenCalled()
+})
+
+test('the dialog names its project, shows a skeleton and can try a failed review again', async () => {
+  const removed = 'This project was removed from Vela, so nothing can start in it.'
+  api.ReviewWorkflow.mockRejectedValueOnce(new Error(removed))
+  render(<RunDialog workflow={workflow} project={project} close={vi.fn()} />)
+  expect(screen.getByRole('dialog').textContent).toContain('DemoDeliver')
+  screen.getByText('Loading')
+  await screen.findByText('Could not load the run review. ' + removed)
+  const again = screen.getByRole('button', { name: 'Try again' })
+  again.focus()
+  fireEvent.click(again)
+  const input = await screen.findByLabelText('task')
+  await waitFor(() => expect(document.activeElement).toBe(input))
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 test('editing inputs discards the preview and closing never starts work', async () => {
@@ -134,7 +150,7 @@ test('cancel waits for cleanup and hides backend diagnostics', async () => {
   click('Start run')
   click('Cancel run')
   expect(api.CancelRun).toHaveBeenCalledWith('ticket')
-  screen.getByText('Waiting for cleanup…')
+  expect(screen.getByText('Waiting for cleanup').closest('[aria-busy="true"]')).not.toBeNull()
   finish({ status: 'failed', id: 'id', cleanupUncertain: true, reason: 'sensitive diagnostic' })
   await waitFor(() => screen.getByText('Cleanup unverified'))
   expect(screen.queryByText(/sensitive/)).toBeNull()
@@ -145,7 +161,7 @@ test('starting a run with onStarted closes the dialog and opens the run in monit
   api.StartRun.mockResolvedValue({ id: 'run-async-42', status: 'running', step: '', cleanupUncertain: false })
   const close = vi.fn()
   const onStarted = vi.fn()
-  render(<RunDialog workflow={workflow} close={close} onStarted={onStarted} />)
+  render(<RunDialog workflow={workflow} project={project} close={close} onStarted={onStarted} />)
   const input = await screen.findByLabelText('task')
   fireEvent.change(input, { target: { value: 'Ship it' } })
   click('Preview run')
@@ -167,12 +183,12 @@ test('shows fixed safe backend start refusal reasons while hiding arbitrary erro
   click('Start run')
   await screen.findByText(safeMsg)
 
-  const mismatchMsg = 'This run belongs to another project. Select the run\'s project before continuing.'
-  api.StartRun.mockRejectedValueOnce(new Error(mismatchMsg))
+  const removedMsg = 'This project was removed from Vela, so nothing can start in it.'
+  api.StartRun.mockRejectedValueOnce(new Error(removedMsg))
   click('Preview run')
   await screen.findByText('Start run')
   click('Start run')
-  await screen.findByText(mismatchMsg)
+  await screen.findByText(removedMsg)
 
   api.StartRun.mockRejectedValueOnce(new Error('/Users/alice/secret-path internal failure'))
   click('Preview run')
@@ -183,7 +199,7 @@ test('shows fixed safe backend start refusal reasons while hiding arbitrary erro
   expect(alert.textContent).not.toContain('/Users/alice')
   expect(alert.textContent).not.toContain('secret-path')
 
-  const previewRefusal = 'This run belongs to another project. Select the run\'s project before continuing.'
+  const previewRefusal = 'Workspace is busy with another active run.'
   api.PreviewRun.mockRejectedValueOnce(new Error(previewRefusal))
   click('Preview run')
   await screen.findByText(previewRefusal)
@@ -237,14 +253,38 @@ test('deactivating Workflows closes an open RunDialog so a hidden modal cannot t
   const { rerender } = render(<Workflows active onOpenRun={vi.fn()} />)
   await screen.findByText('Deliver')
   click('Deliver')
-  await screen.findByRole('button', { name: 'Run…' })
-  fireEvent.click(screen.getByRole('button', { name: 'Run…' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Run…' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Demo' }))
   await waitFor(() => expect(document.querySelector('dialog.wf-run')).not.toBeNull())
 
   rerender(<Workflows active={false} onOpenRun={vi.fn()} />)
   await waitFor(() => {
     expect(document.querySelector('dialog.wf-run')).toBeNull()
   })
+})
+
+test('Run asks which project, tells two of one name apart and starts nothing by itself', async () => {
+  api.ListWorkflows.mockResolvedValue([{ id: workflow.id, versionId: workflow.versionId, name: workflow.definition.Name }])
+  api.GetWorkflow.mockResolvedValue(workflow)
+  api.ListProjects.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('private details'))
+    .mockResolvedValue([{ id: 'p', name: 'Demo', root: '/one' }, { id: 'q', name: 'Demo', root: '/two' }])
+  render(<Workflows active />)
+  fireEvent.click(await screen.findByText('Deliver'))
+  const run = await screen.findByRole('button', { name: 'Run…' })
+  fireEvent.click(run)
+  expect((await screen.findByRole('link', { name: 'Add a project' })).getAttribute('href')).toBe('#/projects/new')
+  fireEvent.click(run)
+  fireEvent.click(run)
+  await screen.findByText('Could not load projects.')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByText('/one')
+  expect(document.querySelector('dialog.wf-run')).toBeNull()
+  expect(api.ReviewWorkflow).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('/two'))
+  await waitFor(() => expect(api.ReviewWorkflow).toHaveBeenCalledWith('q', 'flow'))
+  expect(api.ConfirmWorkflow).not.toHaveBeenCalled()
+  expect(api.PreviewRun).not.toHaveBeenCalled()
+  expect(api.StartRun).not.toHaveBeenCalled()
 })
 
 test('focus follows the run dialog from inputs to preview, back, and out', async () => {
@@ -262,6 +302,7 @@ test('focus follows the run dialog from inputs to preview, back, and out', async
   }
   const focused = (target: () => Element) => waitFor(() => expect(document.activeElement).toBe(target()))
   await press('Run…')
+  await press('Demo')
   await press('Preview run')
   await focused(() => screen.getByRole('region', { name: 'Run preview steps' }))
   await press('Edit inputs and models')

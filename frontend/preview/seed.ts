@@ -55,7 +55,8 @@ const workflow = (id: string, definition: Omit<Definition, 'Version'>): Workflow
   ({ id, versionId: `${id}-v1`, definition: { Version: 1, ...definition } })
 
 const workflows = [
-  workflow('feature-review', { Name: 'Feature review', Inputs: { task: { Type: 'string', Required: true } },
+  workflow('feature-review', { Name: 'Feature review', Description: 'Plan, build, test and review one change.',
+    Inputs: { task: { Type: 'string', Required: true } },
     Steps: [plan, implement, test, review, approve, summary] }),
   workflow('bug-fix', { Name: 'Bug fix', Inputs: { task: { Type: 'string', Required: true } },
     Steps: [
@@ -76,6 +77,7 @@ const workflows = [
       step('check', StepType.Command, { Executable: 'make', Args: ['lint-docs'] }),
     ] }),
   workflow('dependency-update', { Name: 'Dependency update with a security review, a staged rollout and release notes for every service',
+    Description: 'Updates one dependency at a time, checks its license and advisories, rolls it out in stages and writes the notes for each service.',
     Inputs: null, Steps: [plan, implement, test, review] }),
   workflow('docs-check', { Name: 'Documentation check', Inputs: null,
     Steps: [
@@ -150,7 +152,7 @@ export function seedWorld(longLogLines: number) {
   world.active = 'atlas'
   world.profiles = structuredClone(profiles)
   world.workflows = structuredClone(workflows)
-  world.trusted = new Set(['feature-review-v1'])
+  world.trusted = new Set(['atlas:feature-review-v1'])
 
   // Older history, so that the list has a second page.
   for (let i = 30; i > 0; i--) {

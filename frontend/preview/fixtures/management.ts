@@ -41,7 +41,7 @@ export const Settings = serve((): Preferences => world.settings, true)
 export const SaveSettings = serve((p: Preferences): void => { world.settings = p })
 
 export const ListWorkflows = serve((): WorkflowSummary[] =>
-  world.workflows.map(({ id, versionId, definition }) => ({ id, versionId, name: definition.Name })))
+  world.workflows.map(({ id, versionId, definition }) => ({ id, versionId, name: definition.Name, description: definition.Description })))
 export const GetWorkflow = serve((id: string): Workflow => find(id))
 export const SaveWorkflow = serve((w: Workflow): Workflow =>
   upsert(world.workflows, { ...w, versionId: nextID('version') }, 'workflow'))
@@ -94,9 +94,9 @@ export const ReviewWorkflow = serve((projectID: string, id: string): Review => {
   const project = world.projects.find(item => item.id === projectID)!
   const workflow = find(id)
   return { project, workflow, workspace: project.root, digest: 'digest-' + workflow.versionId,
-    trusted: world.trusted.has(workflow.versionId) }
+    trusted: world.trusted.has(projectID + ':' + workflow.versionId) }
 })
-export const ConfirmWorkflow = serve((_projectID: string, _id: string, versionID: string, _digest: string): void => {
-  world.trusted.add(versionID)
+export const ConfirmWorkflow = serve((projectID: string, _id: string, versionID: string, _digest: string): void => {
+  world.trusted.add(projectID + ':' + versionID)
 })
-export const RevokeWorkflow = serve((_projectID: string, versionID: string): void => { world.trusted.delete(versionID) })
+export const RevokeWorkflow = serve((projectID: string, versionID: string): void => { world.trusted.delete(projectID + ':' + versionID) })

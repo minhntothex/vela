@@ -4,7 +4,7 @@ import { RunDialog } from './RunDialog'
 import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
-  ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(), ListProfiles: vi.fn(),
+  ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(), ListProfiles: vi.fn(),
   PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
@@ -22,7 +22,6 @@ const command = { ...newStep(StepType.Command), Executable: 'go' }
 
 beforeEach(() => {
   vi.resetAllMocks()
-  api.ActiveProject.mockResolvedValue('p')
   api.ListProfiles.mockResolvedValue(profiles)
   api.CancelRun.mockResolvedValue(undefined)
   api.PreviewRun.mockResolvedValue({ token: 'ticket', workspace: '/demo', steps: [] })
@@ -33,7 +32,7 @@ async function open(steps: object[], defaultProfileId = '') {
   const workflow = { id: 'flow', versionId: 'one', definition: { Version: 1, Name: 'Choose', Inputs: {}, Steps: steps } }
   api.ReviewWorkflow.mockResolvedValue({ workflow, project: { id: 'p', name: 'Demo', defaultProfileId },
     workspace: '/demo', digest: 'digest', trusted: true })
-  render(<RunDialog workflow={workflow as never} close={vi.fn()} />)
+  render(<RunDialog workflow={workflow as never} project={{ id: 'p', name: 'Demo' }} close={vi.fn()} />)
   await screen.findByRole('button', { name: 'Preview run' })
 }
 const step = (id: string) => within(screen.getByRole('group', { name: `Model and effort for ${id}`, hidden: true }))
