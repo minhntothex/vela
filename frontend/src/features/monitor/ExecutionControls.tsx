@@ -272,7 +272,8 @@ export function ExecutionControls({
   // `contents`: the buttons sit in the bar, and what they open takes a row of its own under it.
   return <div className="contents">
     {/* Focusable from code only: focus lands here when what held it is gone. */}
-    <div ref={toolbar} tabIndex={-1} className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2" role="toolbar" aria-label="Execution controls">
+    {/* Narrow, one row: a long step name is cut short, and its title has it whole. */}
+    <div ref={toolbar} tabIndex={-1} className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2 max-[701px]:ml-0 max-[701px]:min-w-0 max-[701px]:flex-nowrap max-[701px]:[&>button]:block max-[701px]:[&>button]:min-w-0 max-[701px]:[&>button]:truncate max-[701px]:[&>button:not([title])]:shrink-0" role="toolbar" aria-label="Execution controls">
       {status === Status.Running && <>
         {approvedBoundaryWaiting && (
           <Button type="button" {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
@@ -296,7 +297,7 @@ export function ExecutionControls({
         <Button type="button" {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
           Resume
         </Button>
-        {activeStepId && !isLimit(activeStepId) && <Button type="button" variant="outline" {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
+        {activeStepId && !isLimit(activeStepId) && <Button type="button" variant="outline" title={'Skip ' + name(activeStepId)} {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
           Skip {name(activeStepId)}
         </Button>}
         <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
@@ -310,16 +311,16 @@ export function ExecutionControls({
       )}
       {status === Status.Failed && activeStepId && !isLimit(activeStepId) && <>
         {canRetry && (
-          <Button type="button" {...at('retry')} onClick={() => void requestPreview('retry', activeStepId)}>
+          <Button type="button" title={'Retry ' + name(activeStepId)} {...at('retry')} onClick={() => void requestPreview('retry', activeStepId)}>
             Retry {name(activeStepId)}
           </Button>
         )}
-        <Button type="button" variant="outline" {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
+        <Button type="button" variant="outline" title={'Skip ' + name(activeStepId)} {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
           Skip {name(activeStepId)}
         </Button>
       </>}
       {canRerun && requestedRerunStepId && !isLimit(requestedRerunStepId) && (
-        <Button type="button" variant="outline" {...at('rerun')} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
+        <Button type="button" variant="outline" title={'Rerun from ' + name(rerunStartStepId)} {...at('rerun')} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
           Rerun from {name(rerunStartStepId)}
         </Button>
       )}

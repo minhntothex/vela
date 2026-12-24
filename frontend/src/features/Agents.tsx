@@ -15,8 +15,9 @@ import { Select } from '../components/ui/select'
 import { cn } from '../lib/utils'
 import { at, go, useRoute } from '../route'
 import { AGENTS, LEVELS, SWITCHES, type Switch } from './capabilities'
+import { skeletonInPanel } from './executions/RunRow'
 import { ModelFields } from './ModelFields'
-import { above, actions, box, column, Environment, explanation, fields, formFields, grow, note, refs, Remove, Row, RowName, Section, toggle, useAction } from './shared'
+import { above, actions, box, column, Environment, explanation, fields, firstTitle, formFields, grow, listPanel, lonePanel, note, refs, Remove, Row, RowName, seam, Section, toggle, useAction, warning } from './shared'
 import { PROFILES_CHANGED } from './workflows/Fields'
 import { safeBackendReason } from './workflows/safeBackendReason'
 
@@ -84,7 +85,7 @@ function ClaudeServers(ticks: Ticks) {
   const found = query.data && (query.data.names ?? [])
   const unreadable = query.data?.unreadable ?? []
   return <>
-    {unreadable.length > 0 && <Notice tone="warning">Could not read the MCP servers of: {unreadable.join(', ')}.</Notice>}
+    {unreadable.length > 0 && <Notice tone="warning" className={'mt-2 ' + warning}>Could not read the MCP servers of: {unreadable.join(', ')}.</Notice>}
     <LoadState query={query} name="MCP servers" skeleton={<Skeleton shape="lines" count={2} />}>{() => null}</LoadState>
     <ServerBoxes {...ticks} found={found} />
     {found && !found.length && !unreadable.length && !ticks.saved.length && !ticks.ticked.length &&
@@ -151,7 +152,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
   // A switch that is off stays absent, as in profiles saved before it existed.
   const kept = (name: Switch) => (name in switches && on[name]) || undefined
   const ticks = { saved: profile.mcpServerNames ?? [], ticked, tick }
-  return <form className="mb-2" onSubmit={event => {
+  return <form className={firstTitle} onSubmit={event => {
     event.preventDefault()
     const listed = kept('mcpServers') && !every
     if (listed && !ticked.length) {
@@ -169,7 +170,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
       close()
     }, err => safeBackendReason(err) ?? 'Could not save the profile. Reopen Agents and try again.')
   }}>
-    <Section title={profile.id ? profile.name : 'New profile'} />
+    <Section title={<span className="block truncate text-[19px]" title={profile.name || undefined}>{profile.id ? profile.name : 'New profile'}</span>} />
     <div className={formFields}>
       <Label>Profile name<Input name="name" required autoFocus defaultValue={profile.name}/></Label>
       <Label>Agent<Select value={agent} onChange={e => {
@@ -189,9 +190,11 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
       <div className={'col-span-full [&>small]:order-last [&>small]:col-span-full ' + fields} key={agent}>
         <ModelFields agent={agent} model={profile.model} effort={profile.effort} />
       </div>
+      {/* The seams stand beside the fieldsets: a line on a fieldset would run through its legend. */}
+      <hr className={seam} />
       <fieldset className={choices}>
         <legend className={legend}>Permission level</legend>
-        {!levels[permission] && <p role="alert" className="mt-2.5 mb-0 text-warning">This profile has a level that {AGENTS[agent] ?? agent} does not support. Choose a level.</p>}
+        {!levels[permission] && <p role="alert" className={'mt-2.5 mb-0 text-warning ' + warning}>This profile has a level that {AGENTS[agent] ?? agent} does not support. Choose a level.</p>}
         {Object.entries(levels).map(([value, text]) => <Choice key={value} label={LEVELS[value]} text={text}
           type="radio" name="permission" required checked={permission === value}
           onChange={() => { allow(value); ask(false) }} />)}
@@ -201,9 +204,10 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
         <small className={explanation}>Claude edits files without asking. Later command steps run the edited code with your account's access.
           Vela still asks for dot files, AGENTS.md, CLAUDE.md, prompt files and context files.</small>
       </div>}
+      <hr className={seam} />
       <fieldset className={choices}>
         <legend className={legend}>Also load</legend>
-        {on.skills && !switches.skills && <p className="mt-2.5 mb-0 text-warning">This profile has skills on, which {AGENTS[agent] ?? agent} does not support. Saving turns them off.</p>}
+        {on.skills && !switches.skills && <p className={'mt-2.5 mb-0 text-warning ' + warning}>This profile has skills on, which {AGENTS[agent] ?? agent} does not support. Saving turns them off.</p>}
         {(Object.entries(switches) as [Switch, string][]).map(([name, text]) => <Fragment key={name}>
           <Choice label={SWITCHES[name]} text={text} type="checkbox" checked={!!on[name]} onChange={e => {
             turn({ ...on, [name]: e.target.checked })
@@ -223,6 +227,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
           </div>}
         </Fragment>)}
       </fieldset>
+      <hr className={seam} />
       <Environment names={profile.environmentRefs} />
       <small className="col-span-full">The installation check sends no prompt.</small>
       {notice}
@@ -267,10 +272,11 @@ function AgentRow({ profile, result, checking, check, removing, removed }: {
   const mine = checking === profile.id
   return <Row>
     <div className={grow}>
-      <RowName name={profile.name} row={'agents/' + profile.id} disabled={busy || mine} open={() => go('Agents', profile.id)} />
-      <small className="block">{AGENTS[profile.agent] ?? profile.agent} · {profile.executable || 'Search PATH'}</small>
+      <RowName name={profile.name} detail={profile.executable} row={'agents/' + profile.id} disabled={busy || mine} open={() => go('Agents', profile.id)} />
+      <small className="block truncate">
+        {AGENTS[profile.agent] ?? profile.agent} · {profile.executable ? <span className="font-mono">{profile.executable}</span> : 'Search PATH'}</small>
     </div>
-    <Button type="button" variant="link" className={above} disabled={busy || !!checking} aria-busy={mine || undefined} onClick={check}>Check CLI</Button>
+    <Button type="button" variant="outline" className={above} disabled={busy || !!checking} aria-busy={mine || undefined} onClick={check}>Check CLI</Button>
     <Remove name={profile.name} busy={busy} disabled={mine} remove={() => {
       removing()
       void run(async () => {
@@ -313,7 +319,7 @@ export function Profiles() {
   }
   const back = <Button type="button" variant="link" data-page-start onClick={() => go('Agents')}>Back to agents</Button>
 
-  if (id) return <div className={column}>
+  if (id) return <div className={cn(column, lonePanel, '[&>div]:mt-1')}>
     <LoadState query={query} name="the profile" skeleton={<Skeleton shape="lines" count={6} />} back={back}>
       {data => {
         const profile = id === 'new' ? blankProfile : data.find(p => p.id === id)
@@ -323,15 +329,17 @@ export function Profiles() {
     </LoadState>
   </div>
 
-  return <div className={column}>
+  return <div className={cn(column, firstTitle)}>
     <Section title="Agent profiles">
       {query.data && <Button type="button" data-row="agents/new" onClick={() => go('Agents', 'new')}>Add profile</Button>}
     </Section>
-    <LoadState query={query} name="agent profiles" skeleton={<Skeleton />}
-      empty={data => !data.length && 'Save a Codex or Claude Code profile to check your installation.'}>
-      {data => data.map(p => <AgentRow key={p.id} profile={p} result={results[p.id]} checking={checking}
-        check={() => void check(p)} removed={query.refresh}
-        removing={() => focusNext('.management [data-row="agents/new"]')} />)}
-    </LoadState>
+    <div className={cn(listPanel, skeletonInPanel)}>
+      <LoadState query={query} name="agent profiles" skeleton={<Skeleton />}
+        empty={data => !data.length && 'Save a Codex or Claude Code profile to check your installation.'}>
+        {data => data.map(p => <AgentRow key={p.id} profile={p} result={results[p.id]} checking={checking}
+          check={() => void check(p)} removed={query.refresh}
+          removing={() => focusNext('.management [data-row="agents/new"]')} />)}
+      </LoadState>
+    </div>
   </div>
 }
