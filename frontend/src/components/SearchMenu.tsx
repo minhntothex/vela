@@ -33,7 +33,7 @@ function List<T extends Choice>({ label, load, empty, pick }: Choices<T> & { pic
       <LoadState query={items} name={label.toLowerCase()} skeleton={<Skeleton />} empty={data => !data.length && empty}>
         {() => shown.length ? <ul>
           {shown.map(item => <li key={item.id}>
-            <button type="button" className="m-0 w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-foreground" onClick={() => pick(item)}>
+            <button type="button" className="m-0 w-full justify-start gap-2 rounded-md px-2 py-1.5 text-left font-normal text-foreground" onClick={() => pick(item)}>
               {item.icon}<span className="min-w-0 flex-1">
                 <span className="block truncate" title={item.name}>{item.name}</span>
                 {item.detail && <small className="block wrap-anywhere">{item.detail}</small>}

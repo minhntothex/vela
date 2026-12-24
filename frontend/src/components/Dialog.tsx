@@ -37,7 +37,7 @@ export function Dialog({ title, actions, onClose, className, children }: {
     onClose()
   }}
     className={cn('m-auto max-h-[90vh] w-[min(480px,94vw)] flex-col overflow-hidden rounded-xl border border-border bg-card p-0 text-[13px] text-foreground wrap-anywhere open:flex backdrop:bg-black/50', className)}>
-    <h2 id={heading} className="flex-none border-b border-border px-5 py-3 text-[15px] tracking-[-.2px]">{title}</h2>
+    <h2 id={heading} className="flex-none border-b border-border px-5 py-3 text-[19px] tracking-[-.015em]">{title}</h2>
     <div className="scroll flex-auto px-5 py-4">{children}</div>
     {actions && <div className="flex flex-none flex-wrap justify-end gap-2 border-t border-border px-5 py-3">{actions}</div>}
   </dialog>

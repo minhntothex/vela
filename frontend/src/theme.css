@@ -180,6 +180,6 @@
 
   .scroll { overflow: auto; min-height: 0; scrollbar-width: thin; overscroll-behavior: contain }
   /* The body of every page: full width, from the left. A screen with a column caps it at 760px. */
-  .page { padding: 4px 32px 40px }
+  .page { padding: 4px 24px 40px }
   @media (max-width: 1000px) { .page { padding: 4px 16px 24px } }
 }

@@ -154,14 +154,9 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
 
   const toggleLabel = compact ? 'Expand sidebar' : 'Collapse sidebar'
 
-  return <main data-theme={theme} className={cn('relative grid h-full grid-cols-[var(--rail)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-background text-foreground [--rail:172px] rail:[--rail:56px]', compact && 'compact')}>
-    <Button variant="ghost" size="icon" className="absolute top-2 left-[calc(var(--rail)+12px)] z-10 narrow:hidden"
-      onClick={() => setCompact(!compact)} aria-label={toggleLabel} title={toggleLabel + ' (⌘B / Ctrl+B)'}
-      aria-expanded={!compact} aria-controls="sidebar" aria-keyshortcuts="Meta+B Control+B">
-      <Icon name="panel" />
-    </Button>
+  return <main data-theme={theme} className={cn('relative grid h-full grid-cols-[var(--rail)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-background text-foreground [--rail:196px] rail:[--rail:52px]', compact && 'compact')}>
     {/* Above the page, and not scrolling, so that the names beside the rail are not cut off. */}
-    <aside id="sidebar" className="relative z-20 row-span-2 flex min-h-0 flex-col border-r border-border bg-sidebar px-[9px] py-3">
+    <aside id="sidebar" className="relative z-20 row-span-2 flex min-h-0 flex-col border-r border-border bg-sidebar px-2 py-3">
       <div className="brand mb-6 flex h-[30px] flex-none items-center gap-1.5 px-1.5 rail:justify-center rail:px-0">
         <img src={mochi} width="28" height="28" alt="" />
         {/* The word stays for readers and tests; the drawing covers it. */}
@@ -177,7 +172,7 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       </div>
       <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
         {screens.map((name, index) => <button key={name}
-          className="relative m-0 h-8 w-full justify-start gap-2.5 rounded-md border border-transparent px-2.5 text-[13px] text-foreground hover:bg-foreground/8 focus-visible:outline-offset-1 aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:[&_svg]:text-primary rail:justify-center rail:px-0 tip:pointer-events-none tip:absolute tip:left-[calc(100%+6px)] tip:rounded-sm tip:bg-foreground tip:px-2 tip:py-1 tip:text-xs tip:whitespace-nowrap tip:text-background tip:content-[attr(aria-label)]"
+          className="relative m-0 h-[34px] w-full justify-start gap-2.5 rounded-md border border-transparent px-2.5 text-[13px] text-muted-foreground hover:bg-foreground/8 hover:text-foreground focus-visible:outline-offset-1 aria-[current=page]:text-foreground aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:[&_svg]:text-primary rail:justify-center rail:px-0 tip:pointer-events-none tip:absolute tip:left-[calc(100%+6px)] tip:rounded-sm tip:bg-foreground tip:px-2 tip:py-1 tip:text-xs tip:whitespace-nowrap tip:text-background tip:content-[attr(aria-label)]"
           aria-label={name} aria-current={screen === name ? 'page' : undefined} aria-keyshortcuts={'Meta+' + (index + 1)}
           onClick={() => navigate(name)}
           onKeyDown={event => {
@@ -192,6 +187,12 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       </nav>
       {/* A footer element: the launch profile waits for `main footer .connected`. */}
       <footer className="mt-auto flex flex-col gap-2 pt-2">
+        {/* In the sidebar, so that it never lies over a page title. Below 1000 px the rail is fixed. */}
+        <Button variant="ghost" size="icon" className="self-start text-muted-foreground narrow:hidden rail:self-center"
+          onClick={() => setCompact(!compact)} aria-label={toggleLabel} title={toggleLabel + ' (⌘B / Ctrl+B)'}
+          aria-expanded={!compact} aria-controls="sidebar" aria-keyshortcuts="Meta+B Control+B">
+          <Icon name="panel" />
+        </Button>
         <Connection info={info} />
       </footer>
     </aside>
@@ -220,18 +221,18 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     </div>
     {/* In the layout, not over it: on top of the page it would cover a control on one screen or another. */}
     {notifications.length > 0 && <div role="region" aria-label="Notifications" aria-live="polite"
-      className="toast-stack col-start-2 row-start-2 max-h-[30vh] min-w-0 overflow-auto border-t border-border bg-muted px-5 text-[13px]">
+      className="toast-stack col-start-2 row-start-2 mx-6 mt-2 mb-3 max-h-[30vh] min-w-0 overflow-auto rounded-xl border border-border bg-card text-[13px] narrow:mx-4">
       {notifications.map(note => {
         const { icon, tone } = stateMarks[TOASTS[note.kind] ?? 'Pending']
-        // 5px above and below: a focus ring reaches that far, and the stack clips.
-        return <div key={note.id} className={cn('toast flex flex-wrap items-center justify-end gap-x-3 border-b border-border py-[5px] last:border-b-0', note.kind)}>
+        // The padding holds a focus ring, which the panel would clip. Amber marks what waits for the user.
+        return <div key={note.id} className={cn('toast flex flex-wrap items-center justify-end gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 last:border-b-0', tone === 'text-warning' && 'bg-warning/9', note.kind)}>
           <span className="flex min-w-0 flex-1 basis-64 items-center gap-2">
             <span className={cn('flex-none', tone)}><Icon name={icon} size={14} /></span>
             <strong className={cn('flex-none', tone)}>{note.title}</strong>
             {note.body && <span className="truncate text-xs text-muted-foreground" title={note.body}>{note.body}</span>}
           </span>
-          <Button variant="link" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
-          <Button variant="link" aria-label={'Dismiss ' + note.title} onClick={() => {
+          <Button variant="outline" onClick={() => { dismissNotification(note.id); openRun(note.runId) }}>Open run</Button>
+          <Button variant="ghost" aria-label={'Dismiss ' + note.title} onClick={() => {
             focusNext(notifications.length > 1 ? '.toast [aria-label^="Dismiss "]' : 'nav [aria-current="page"]')
             dismissNotification(note.id)
           }}>Dismiss</Button>
