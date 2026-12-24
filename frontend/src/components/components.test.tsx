@@ -41,6 +41,24 @@ test('a load shows a skeleton, a failure, the empty message or the content, and 
   screen.getByText('Ada')
 })
 
+test('a retry from the keyboard leaves focus on a control, whether it fails or works', async () => {
+  let fail!: () => void
+  const read = vi.fn<() => Promise<string[]>>().mockRejectedValueOnce(new Error('no'))
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('no')) }))
+    .mockResolvedValueOnce(['Ada'])
+  render(<Names read={read} />)
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  retry.focus()
+  fireEvent.click(retry)
+  // A browser may take focus from a button that is disabled while busy; jsdom does not.
+  retry.blur()
+  fail()
+  await waitFor(() => expect(document.activeElement).toBe(retry))
+  fireEvent.click(retry)
+  await screen.findByText('Ada')
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh' }))
+})
+
 function Removal({ onRemove }: { onRemove: () => void }) {
   const [open, setOpen] = useState(false)
   return <>

@@ -18,8 +18,6 @@ beforeEach(() => {
   invoke.mockReset().mockImplementation(async (method: string, value: unknown) => {
     switch (method.split('.').pop()) {
       case 'ListProjects': return projects
-      case 'ActiveProject': return ''
-      case 'ProjectBranch': return 'feature/demo'
       case 'PickWorkspace': return '/demo'
       case 'SaveProject': {
         const p = { ...value as Project, id: 'p1' }
@@ -84,7 +82,7 @@ test('profile Save displays approved causes and hides arbitrary service errors',
   expect(screen.queryByText(/private diagnostic/)).toBeNull()
 })
 
-test('saves a picked workspace without selecting it and removes it after confirmation', async () => {
+test('saves a picked workspace and removes it after confirmation', async () => {
   await start('Projects')
   await click('Add project')
   change('Project name', 'Demo')
@@ -94,7 +92,6 @@ test('saves a picked workspace without selecting it and removes it after confirm
   await click('Save project')
   await screen.findByRole('button', { name: 'Remove Demo' })
   expect(projects[0].contextFiles).toEqual({ rules: 'rules.md' })
-  expect(calls('SelectProject')).toHaveLength(0)
   cleanup()
   await start('Projects')
   await click('Remove Demo')

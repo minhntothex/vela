@@ -6,6 +6,33 @@ import (
 	"testing"
 )
 
+// v1.4.3 and earlier kept a selected project. The column stays, unused, and
+// must not stand in the way of removing that project.
+func TestUpgradeWithSelectedProject(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "selected.db")
+	db, err := sql.Open("sqlite", path)
+	requireOK(t, err)
+	requireOK(t, migrate(ctx, db, migrations[:11]))
+	_, err = db.Exec(`INSERT INTO projects(id,root,config) VALUES('p','/synthetic','{"id":"p","name":"Old","root":"/synthetic"}');
+		UPDATE settings SET active_project='p'`)
+	requireOK(t, err)
+	requireOK(t, db.Close())
+
+	s := openTestStore(t, path)
+	projects, err := s.Projects(ctx)
+	requireOK(t, err)
+	if len(projects) != 1 || projects[0].ID != "p" {
+		t.Fatal(projects)
+	}
+	requireOK(t, s.RemoveProject(ctx, "p"))
+	var selected sql.NullString
+	requireOK(t, s.db.QueryRowContext(ctx, "SELECT active_project FROM settings WHERE id=1").Scan(&selected))
+	if projects, err = s.Projects(ctx); err != nil || len(projects) != 0 || selected.Valid {
+		t.Fatal("project left behind", projects, selected, err)
+	}
+}
+
 func TestCatalogUpgradePreservesPreferences(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "before.db")

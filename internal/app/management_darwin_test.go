@@ -65,7 +65,6 @@ func TestCatalogReopenAndRemoval(t *testing.T) {
 	project.Name = "edited"
 	project, err = m.SaveProject(ctx, project)
 	check(t, err)
-	check(t, m.SelectProject(ctx, project.ID))
 	check(t, m.db.Close())
 	m = open(t, path)
 	got, err := m.Settings(ctx)
@@ -74,22 +73,18 @@ func TestCatalogReopenAndRemoval(t *testing.T) {
 	check(t, err)
 	projects, err := m.ListProjects(ctx)
 	check(t, err)
-	active, err := m.ActiveProject(ctx)
-	check(t, err)
-	if got != settings || !reflect.DeepEqual(profiles, []storage.Profile{profile}) || !reflect.DeepEqual(projects, []storage.Project{project}) || active != project.ID {
-		t.Fatal(got, projects, profiles, active)
+	if got != settings || !reflect.DeepEqual(profiles, []storage.Profile{profile}) || !reflect.DeepEqual(projects, []storage.Project{project}) {
+		t.Fatal(got, projects, profiles)
 	}
 	if m.RemoveProfile(ctx, profile.ID) == nil {
 		t.Fatal("deleted referenced profile")
 	}
 	check(t, m.RemoveProject(ctx, project.ID))
 	check(t, m.RemoveProfile(ctx, profile.ID))
-	active, err = m.ActiveProject(ctx)
-	check(t, err)
 	data, err := os.ReadFile(file)
 	check(t, err)
-	if active != "" || string(data) != "source" {
-		t.Fatal("project removal changed files or left selection")
+	if string(data) != "source" {
+		t.Fatal("project removal changed files")
 	}
 	if _, err = m.SaveProject(ctx, project); err == nil {
 		t.Fatal("stale edit resurrected project")
@@ -384,7 +379,7 @@ func TestPrivacyAndSurface(t *testing.T) {
 	for i := 0; i < typ.NumMethod(); i++ {
 		names = append(names, typ.Method(i).Name)
 	}
-	if strings.Join(names, " ") != "ActiveProject ConditionReferences ConfirmWorkflow DuplicateWorkflow ExportWorkflow GetWorkflow ImportWorkflow ListProfiles ListProjects ListWorkflows ProjectLogo PromptReferences RemoveProfile RemoveProject RemoveWorkflow ReviewWorkflow RevokeWorkflow SaveProfile SaveProject SaveSettings SaveWorkflow SaveWorkflowYAML SelectProject Settings ValidateWorkflow ValidateWorkflowYAML WorkflowWarnings WorkflowYAMLWarnings" {
+	if strings.Join(names, " ") != "ConditionReferences ConfirmWorkflow DuplicateWorkflow ExportWorkflow GetWorkflow ImportWorkflow ListProfiles ListProjects ListWorkflows ProjectLogo PromptReferences RemoveProfile RemoveProject RemoveWorkflow ReviewWorkflow RevokeWorkflow SaveProfile SaveProject SaveSettings SaveWorkflow SaveWorkflowYAML Settings ValidateWorkflow ValidateWorkflowYAML WorkflowWarnings WorkflowYAMLWarnings" {
 		t.Fatal("review bound surface", names)
 	}
 }

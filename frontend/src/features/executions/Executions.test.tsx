@@ -18,13 +18,11 @@ vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', ()
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
   ListWorkflows: () => listWorkflowsMock(),
   ListProjects: () => listProjectsMock(),
-  ActiveProject: async () => 'proj-1',
   ListProfiles: async () => [],
   Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0, notifications: true }),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/local', () => ({
   SetTheme: async () => {},
-  ProjectBranch: async () => 'main',
   StorageUsage: async () => ({ databaseBytes: 0, artifactBytes: 0, artifactCount: 0 }),
 }))
 
@@ -504,7 +502,10 @@ test('the project filter works from the keyboard and stays clearable after its p
   listProjectsMock.mockResolvedValue([])
   await act(async () => { window.dispatchEvent(new Event(PROJECTS_CHANGED)) })
   expect(trigger.textContent).toContain('atlas-web')
-  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  const clear = screen.getByRole('button', { name: 'Clear filters' })
+  clear.focus()
+  fireEvent.click(clear)
+  expect(document.activeElement).toBe(screen.getByLabelText('Search executions'))
   expect(trigger.textContent).toContain('All projects')
   await waitFor(() => expect(listRunsMock).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: '' })))
 })

@@ -136,6 +136,8 @@ export function ExecutionControls({
   }, [rerunTrigger?.version])
 
   async function handlePause() {
+    // Pause goes away once the run has paused.
+    focusNext('.em-controls')
     setBusy('pause')
     setError('')
     setNotice('')

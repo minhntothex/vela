@@ -3,6 +3,7 @@ import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Icon } from '../../components/Icon'
 import { LoadFailed } from '../../components/LoadState'
+import { saveReason } from '../workflows/safeBackendReason'
 import { useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { Skeleton } from '../../components/Skeleton'
@@ -141,8 +142,8 @@ export function LiveLog({
       } else if (result.saved) {
         setSavedExport(result)
       }
-    } catch {
-      setExportError('Unable to save exported logs.')
+    } catch (err) {
+      setExportError(['Unable to save exported logs.', saveReason(err)].filter(Boolean).join(' '))
     } finally {
       setExporting(false)
     }
@@ -177,7 +178,8 @@ export function LiveLog({
           ? `${(first + 1).toLocaleString('en-US')}–${last.toLocaleString('en-US')} of ${count.toLocaleString('en-US')}`
           : loading || failure ? '' : '0 of 0'}
       </small>
-      {hasOlder && <Button type="button" variant="outline" disabled={loadingOlder} aria-busy={loadingOlder || undefined} onClick={onLoadOlder}>
+      {hasOlder && <Button type="button" variant="outline" disabled={loadingOlder} aria-busy={loadingOlder || undefined}
+        onClick={() => { focusNext('.em-log .em-viewport'); onLoadOlder() }}>
         Load older
       </Button>}
       <Button type="button" variant="outline" disabled={!count} onClick={handleCopy}>

@@ -141,14 +141,28 @@ const safeReasons = new Set([
   'check cancelled',
 ])
 
-export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | 'yaml' | null): string | null {
+function messageOf(err: unknown): string | null {
   let message = typeof err === 'object' && err && 'message' in err ? err.message : err
   if (typeof message !== 'string') return null
   if (message.trimStart().startsWith('{')) {
     try { message = JSON.parse(message).message } catch { return null }
   }
-  if (typeof message !== 'string') return null
-  const text = message.trim()
+  return typeof message === 'string' ? message.trim() : null
+}
+
+const saveReasons = new Map([
+  ['could not write exported file', 'The file could not be written. Choose another folder or file name.'],
+  ['could not choose save location', 'The save dialog did not give a location.'],
+])
+
+// Follows the general message of an export. Only a location that could not be used is told apart.
+export function saveReason(err: unknown) {
+  return saveReasons.get(messageOf(err) ?? '')
+}
+
+export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | 'yaml' | null): string | null {
+  const text = messageOf(err)
+  if (text === null) return null
   switch (text) {
     case 'invalid or sensitive configuration': return 'Remove sensitive values and check the configuration.'
     case 'record unavailable, changed or in use': return 'The saved record is unavailable. Refresh and try again.'

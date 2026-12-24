@@ -48,7 +48,6 @@ func executionFixtureWith(t *testing.T, source string, cfg events.HubConfig, new
 
 	p, err := m.SaveProject(ctx, storage.Project{Name: "MonitorTest", Root: t.TempDir()})
 	check(t, err)
-	check(t, m.SelectProject(ctx, p.ID))
 	w, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	v, err := m.ReviewWorkflow(ctx, p.ID, w.ID)

@@ -294,7 +294,6 @@ func TestTwoRunsWithDifferentModels(t *testing.T) {
 
 	other, err := c.r.m.SaveProject(c.ctx, storage.Project{Name: "Other", Root: t.TempDir()})
 	check(t, err)
-	check(t, c.r.m.SelectProject(c.ctx, other.ID))
 	c.req.ProjectID = other.ID
 	c.review()
 	c.req.ModelChoices = map[string]ModelChoice{"first": {Model: "m3"}}

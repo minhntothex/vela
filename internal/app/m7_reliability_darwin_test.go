@@ -223,20 +223,19 @@ steps:
 	wf, err := m1.ImportWorkflow(ctx, source)
 	check(t, err)
 
-	setupProject := func(name, root string) (storage.Project, RunRequest) {
+	setupProject := func(name, root string) RunRequest {
 		p, err := m1.SaveProject(ctx, storage.Project{Name: name, Root: root})
 		check(t, err)
-		check(t, m1.SelectProject(ctx, p.ID))
 		rev, err := m1.ReviewWorkflow(ctx, p.ID, wf.ID)
 		check(t, err)
 		check(t, m1.ConfirmWorkflow(ctx, p.ID, wf.ID, wf.VersionID, rev.Digest))
-		return p, RunRequest{
+		return RunRequest{
 			ProjectID: p.ID, WorkflowID: wf.ID, VersionID: wf.VersionID, Digest: rev.Digest,
 			Inputs: map[string]string{"task": name},
 		}
 	}
 
-	p1, req1 := setupProject("WS1", ws1)
+	req1 := setupProject("WS1", ws1)
 	prev1, err := r1.PreviewRun(ctx, req1)
 	check(t, err)
 	res1, err := r1.StartRun(ctx, prev1.Token)
@@ -246,7 +245,7 @@ steps:
 		t.Fatalf("expected ws1 awaiting_approval, got %+v", snap1)
 	}
 
-	p2, req2 := setupProject("WS2", ws2)
+	req2 := setupProject("WS2", ws2)
 	plan2, err := r1.plan(ctx, req2)
 	check(t, err)
 	const crashMidID = "harness-crash-mid"
@@ -255,7 +254,7 @@ steps:
 	check(t, err)
 	check(t, m1.db.BeginAttempt(ctx, executor.AttemptKey{RunID: crashMidID, StepID: "prepare", AttemptID: "att-mid"}))
 
-	p3, req3 := setupProject("WS3", ws3)
+	req3 := setupProject("WS3", ws3)
 	plan3, err := r1.plan(ctx, req3)
 	check(t, err)
 	const crashPreID = "harness-crash-pre"
@@ -275,7 +274,7 @@ steps:
 
 	// Session 2: sole restart recovers ws2 (Interrupted, uncertain) and ws3 (Paused),
 	// leaves ws1 quiescent and approvable, blocks ws2, and completes ws1 & ws3 cleanly.
-	m2, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	_, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	summary, err := RecoverAbandonedRuns(ctx, r2)
 	check(t, err)
 	if summary.SharedStore || len(summary.Interrupted) != 1 || summary.Interrupted[0] != crashMidID ||
@@ -284,14 +283,12 @@ steps:
 	}
 
 	// ws2 keeps a survivor warning, covered by TestM71CrossRunWorkspaceSurvivorWarnsOnce.
-	check(t, m2.SelectProject(ctx, p2.ID))
 	if ids, err := r2.survivorRuns(ctx, ws2, ""); err != nil || len(ids) != 1 {
 		t.Fatalf("expected one survivor run in ws2, got %v %v", ids, err)
 	}
 	_ = req2
 
 	// Approve ws1 after restart.
-	check(t, m2.SelectProject(ctx, p1.ID))
 	_, err = r2.DecideApproval(ctx, ApprovalDecisionRequest{
 		RunID:           res1.ID,
 		StepID:          "approve",
@@ -306,7 +303,6 @@ steps:
 	}
 
 	// Resume ws3 (recovered to Paused) and approve it to completion.
-	check(t, m2.SelectProject(ctx, p3.ID))
 	_, err = r2.ResumeRun(ctx, crashPreID)
 	check(t, err)
 	await3 := waitRunSettled(t, ctx, r2, execs2, crashPreID)
@@ -808,7 +804,6 @@ func TestM71Soak(t *testing.T) {
 	m, r, execs, closeApp := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	proj, err := m.SaveProject(ctx, storage.Project{Name: "SoakProj", Root: ws})
 	check(t, err)
-	check(t, m.SelectProject(ctx, proj.ID))
 
 	happySrc := fmt.Sprintf(`version: 1
 name: SoakHappy

@@ -266,7 +266,7 @@ export function RunDialog({ workflow, project, close, onStarted }: {
     </div>
     {/* A long preview may hold nothing that takes focus, so the keyboard scrolls the area itself. */}
     <div className="scroll flex-auto px-6 py-4 max-[701px]:px-3" ref={scroll} aria-busy={running || undefined}
-      {...(preview && !result && !running && { role: 'region', 'aria-label': 'Run preview steps', tabIndex: 0 })}>
+      tabIndex={review ? -1 : undefined} {...(preview && !result && !running && { role: 'region', 'aria-label': 'Run preview steps', tabIndex: 0 })}>
       {result ? <>
         <h3 className={heading}>{result.cleanupUncertain ? 'Cleanup unverified' : result.status === 'awaiting_approval' ? 'Awaiting approval' : 'Run ' + result.status}</h3>
         <p className={note}>Run {result.id} {result.step && ' · Step ' + result.step}</p>
@@ -291,7 +291,9 @@ export function RunDialog({ workflow, project, close, onStarted }: {
     </div>
     {error && <div className="max-h-24 flex-none overflow-auto border-t border-border px-6 max-[701px]:px-3"><Notice>{error}</Notice></div>}
     <div className="flex flex-none flex-wrap items-center justify-end gap-3 border-t border-border px-6 py-3 max-[701px]:px-3">
-      {running ? <Button variant="destructive" disabled={cancelling} aria-busy={cancelling || undefined} onClick={cancel}>Cancel run</Button> : <>
+      {/* Start run and Cancel run each go away with their work: the area above takes focus. */}
+      {running ? <Button variant="destructive" disabled={cancelling} aria-busy={cancelling || undefined}
+        onClick={() => { focusNext('.wf-run .scroll'); void cancel() }}>Cancel run</Button> : <>
         <Button variant="outline" className="mr-auto" disabled={busy} onClick={dismiss}>{result ? 'Done' : 'Close'}</Button>
         {!result && preview && <Button variant="outline" onClick={() => {
           focusNext('.wf-run textarea, .wf-run summary, .wf-run [data-preview]')
@@ -301,7 +303,8 @@ export function RunDialog({ workflow, project, close, onStarted }: {
         {!result && review && (preview
           ? <>
             {blocked && <small id="run-blocked" className="text-warning">Acknowledge the approval warning to start.</small>}
-            <Button disabled={blocked} aria-describedby={blocked ? 'run-blocked' : undefined} onClick={start}>Start run</Button>
+            <Button disabled={blocked} aria-describedby={blocked ? 'run-blocked' : undefined}
+              onClick={() => { focusNext('.wf-run .scroll'); void start() }}>Start run</Button>
           </>
           : <Button data-preview disabled={busy || missing} aria-busy={busy || undefined}
             onClick={() => { focusNext('.wf-run [role="region"]'); void prepare() }}>

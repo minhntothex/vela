@@ -6,7 +6,6 @@ import version from '../../build/version.txt?raw'
 vi.mock('./bindings/github.com/minhntothex/vela/internal/app/management', () => ({
   ListWorkflows: async () => [],
   ListProjects: async () => [],
-  ActiveProject: async () => '',
   ListProfiles: async () => [],
   Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0 }),
 }))

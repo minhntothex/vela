@@ -158,7 +158,6 @@ export function seedWorld(longLogLines: number) {
     project('atlas-infrastructure-and-deployment-tooling', 'operator',
       { root: '~/code/platform/shared/services/atlas-infrastructure-and-deployment-tooling', workingDirectory: 'deploy/environments' }),
   ]
-  world.active = 'atlas'
   world.profiles = structuredClone(profiles)
   world.workflows = structuredClone(workflows)
   world.trusted = new Set(['atlas:feature-review-v1'])

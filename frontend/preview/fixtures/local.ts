@@ -3,7 +3,6 @@ import type { Usage } from '../../src/bindings/github.com/minhntothex/vela/inter
 import { serve, world } from '../world'
 
 export const SetTheme = serve((theme: string): void => { world.settings.theme = theme })
-export const ProjectBranch = serve((id: string): string => world.projects.find(item => item.id === id)?.name === 'atlas' ? 'main' : '')
 
 export const StorageUsage = serve((): Usage => ({ databaseBytes: 1_048_576, artifactBytes: 24_576, artifactCount: 6 }))
 export const PreviewCleanup = serve((): CleanupPreview =>

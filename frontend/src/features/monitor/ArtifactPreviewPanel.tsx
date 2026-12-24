@@ -8,6 +8,7 @@ import { useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
+import { saveReason } from '../workflows/safeBackendReason'
 import { artifactKey, formatBytes } from './liveState'
 
 export interface ArtifactPreviewPanelProps {
@@ -166,8 +167,8 @@ function Preview({ artifact }: { artifact: ArtifactSummary }) {
     setSaveResult(null)
     try {
       setSaveResult(await SaveArtifact({ runId, stepId, attemptId, name, maxBytes: 1024 * 1024 }))
-    } catch {
-      setSaveError('Unable to save exported artifact.')
+    } catch (err) {
+      setSaveError(['Unable to save exported artifact.', saveReason(err)].filter(Boolean).join(' '))
     } finally {
       setSaving(false)
     }

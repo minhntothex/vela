@@ -133,7 +133,6 @@ steps:
 	m1, r1, _, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	projA, err := m1.SaveProject(ctx, storage.Project{Name: "ProjA", Root: wsA})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, projA.ID))
 	wf, err := m1.ImportWorkflow(ctx, source)
 	check(t, err)
 	revA, err := m1.ReviewWorkflow(ctx, projA.ID, wf.ID)
@@ -152,7 +151,6 @@ steps:
 
 	projB, err := m1.SaveProject(ctx, storage.Project{Name: "ProjB", Root: wsB})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, projB.ID))
 	revB, err := m1.ReviewWorkflow(ctx, projB.ID, wf.ID)
 	check(t, err)
 	check(t, m1.ConfirmWorkflow(ctx, projB.ID, wf.ID, wf.VersionID, revB.Digest))
@@ -290,7 +288,6 @@ steps:
 	m1, r1, execs1, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	proj, err := m1.SaveProject(ctx, storage.Project{Name: "SharedWS", Root: ws})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, proj.ID))
 	wf, err := m1.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m1.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -327,7 +324,6 @@ steps:
 	// 3) Create a second project on wsClean to prove other workspaces stay unaffected.
 	projClean, err := m1.SaveProject(ctx, storage.Project{Name: "CleanWS", Root: wsClean})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, projClean.ID))
 	revClean, err := m1.ReviewWorkflow(ctx, projClean.ID, wf.ID)
 	check(t, err)
 	check(t, m1.ConfirmWorkflow(ctx, projClean.ID, wf.ID, wf.VersionID, revClean.Digest))
@@ -335,7 +331,6 @@ steps:
 		ProjectID: projClean.ID, WorkflowID: wf.ID, VersionID: wf.VersionID, Digest: revClean.Digest,
 		Inputs: map[string]string{"task": "clean"},
 	}
-	check(t, m1.SelectProject(ctx, proj.ID))
 
 	// Now create an abandoned crashed run in ws (StartRun + BeginAttempt without CommitOutcome).
 	plan, err := r1.plan(ctx, req)
@@ -351,7 +346,7 @@ steps:
 	}
 
 	// Reopen and run startup recovery -> crashedID transitions to Interrupted (uncertain=1).
-	m2, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
+	_, r2, execs2, close2 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	summary, err := RecoverAbandonedRuns(ctx, r2)
 	check(t, err)
 	if len(summary.Interrupted) != 1 || summary.Interrupted[0] != crashedID {
@@ -389,13 +384,11 @@ steps:
 
 	// Another folder is not affected.
 	accept = true
-	check(t, m2.SelectProject(ctx, projClean.ID))
 	cleanRes, err := start(reqClean)
 	check(t, err)
 	waitRunSettled(t, ctx, r2, execs2, cleanRes.ID)
 
 	// Confirming once clears the warning.
-	check(t, m2.SelectProject(ctx, proj.ID))
 	for range 2 {
 		res, err := start(req)
 		check(t, err)

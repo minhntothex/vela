@@ -42,13 +42,6 @@ export function PreviewCleanup(): $CancellablePromise<$models.CleanupPreview> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Local.PreviewCleanup");
 }
 
-/**
- * Read a conventional Git HEAD only. No Git command or project hooks run.
- */
-export function ProjectBranch(id: string): $CancellablePromise<string> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Local.ProjectBranch", id);
-}
-
 export function SetTheme(theme: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Local.SetTheme", theme);
 }

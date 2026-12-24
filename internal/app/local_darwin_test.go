@@ -90,11 +90,11 @@ func TestLocalReopenAndCleanup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
 	m := open(t, path)
 	root := t.TempDir()
-	check(t, os.Mkdir(filepath.Join(root, ".git"), 0700))
-	check(t, os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/feature/local\n"), 0600))
+	// A file of the user's, which cleanup must leave alone.
+	notes := filepath.Join(root, "notes.txt")
+	check(t, os.WriteFile(notes, []byte("kept"), 0600))
 	p, err := m.SaveProject(ctx, storage.Project{Name: "Demo", Root: root})
 	check(t, err)
-	check(t, m.SelectProject(ctx, p.ID))
 	settings, err := m.Settings(ctx)
 	check(t, err)
 	if settings.RetentionDays != 0 || settings.MaxAttempts != 1 || settings.Notifications {
@@ -118,10 +118,8 @@ func TestLocalReopenAndCleanup(t *testing.T) {
 	ageFixture(t, path)
 	m = open(t, path)
 	l = NewLocal(m, nil)
-	active, err := m.ActiveProject(ctx)
-	check(t, err)
-	if active != p.ID || l.ProjectBranch(ctx, active) != "feature/local" {
-		t.Fatal("wrong selection")
+	if got, err := m.db.Project(ctx, p.ID); err != nil || got.Name != "Demo" || got.Root != p.Root {
+		t.Fatal(got, err)
 	}
 	settings.Theme = "dark"
 	if got, err := m.Settings(ctx); err != nil || got != settings {
@@ -152,8 +150,11 @@ func TestLocalReopenAndCleanup(t *testing.T) {
 	if _, err = m.db.LoadWorkflowVersion(ctx, w.VersionID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
-	if l.ProjectBranch(ctx, p.ID) != "feature/local" {
-		t.Fatal("project modified")
+	if got, err := m.db.Project(ctx, p.ID); err != nil || got.Name != "Demo" || got.Root != p.Root {
+		t.Fatal("project modified", got, err)
+	}
+	if kept, err := os.ReadFile(notes); err != nil || string(kept) != "kept" {
+		t.Fatal("cleanup touched the project folder", err)
 	}
 }
 func ageFixture(t *testing.T, path string) {

@@ -194,7 +194,6 @@ func runFixtureAt(t *testing.T, ctx context.Context, source string, project stor
 	}
 	p, err := m.SaveProject(ctx, project)
 	check(t, err)
-	check(t, m.SelectProject(ctx, p.ID))
 	w, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	v, err := m.ReviewWorkflow(ctx, p.ID, w.ID)
@@ -599,7 +598,7 @@ func TestSnapshotAdmissionAtInsert(t *testing.T) {
 func TestProjectChangeAfterPrepareStart(t *testing.T) {
 	ctx := t.Context()
 	r, q := runFixture(t, markWorkflow, storage.Project{})
-	other, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
+	_, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
 	check(t, err)
 	v, err := r.plan(ctx, q)
 	check(t, err)
@@ -610,9 +609,8 @@ func TestProjectChangeAfterPrepareStart(t *testing.T) {
 		check(t, err)
 		return claim
 	}
-	// The selection does not decide the claim.
-	claim := prepare("selection")
-	check(t, r.m.SelectProject(ctx, other.ID))
+	// The claim is for the project of the run, with another one in the catalog.
+	claim := prepare("two-projects")
 	_, err = claim()
 	check(t, err)
 
@@ -626,15 +624,16 @@ func TestProjectChangeAfterPrepareStart(t *testing.T) {
 	}
 }
 
-func TestDispatchLeaseAndSelection(t *testing.T) {
-	for _, mode := range []string{"switch project", "replace directory", "missing check"} {
+func TestDispatchLease(t *testing.T) {
+	for _, mode := range []string{"lease held", "replace directory", "missing check"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			root := filepath.Join(t.TempDir(), "root")
 			check(t, os.Mkdir(root, 0700))
 			source := markWorkflow + "  - id: second\n    type: command\n    executable: /usr/bin/touch\n    args: [second]\n"
 			r, q := runFixture(t, source, storage.Project{Root: root})
-			other, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
+			// The run keeps its own folder with a second project in the catalog.
+			_, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
 			check(t, err)
 			v, err := r.plan(ctx, q)
 			check(t, err)
@@ -651,9 +650,6 @@ func TestDispatchLeaseAndSelection(t *testing.T) {
 					if runID != id || path != lease.Path() {
 						t.Fatal("wrong lease scope")
 					}
-					if checks == 1 && mode == "switch project" {
-						check(t, r.m.SelectProject(ctx, other.ID))
-					}
 					if checks == 2 && mode == "replace directory" {
 						check(t, os.Rename(root, root+".old"))
 						check(t, os.Mkdir(root, 0700))
@@ -664,10 +660,10 @@ func TestDispatchLeaseAndSelection(t *testing.T) {
 			_, runErr := s.Run(ctx, id)
 			cp, err := r.m.db.LoadCheckpoint(ctx, id)
 			check(t, err)
-			if mode == "switch project" {
+			if mode == "lease held" {
 				check(t, runErr)
 				if checks != 2 || cp.Status != storage.Completed {
-					t.Fatal("selection affected ongoing run")
+					t.Fatal("held lease did not complete the run")
 				}
 				_, err = os.Stat(filepath.Join(root, "second"))
 				check(t, err)

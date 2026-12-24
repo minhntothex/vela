@@ -5,7 +5,6 @@ const paths = {
   Executions: 'M4 6a10 10 0 1 1-1 10 M3 2v6h6 M12 7v6l4 2',
   Agents: 'M4 7h16v13H4z M12 3v4 M9 12v2 M15 12v2 M1 12v3 M23 12v3',
   Settings: 'M3 7h5m4 0h9 M3 17h10m4 0h4 M8 4h4v6H8z M13 14h4v6h-4z',
-  branch: 'M6 3v12 M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M18 9q0 9-9 9',
   sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
   moon: 'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',
   monitor: 'M2 4h20v13H2z M12 17v4m-4 0h8',

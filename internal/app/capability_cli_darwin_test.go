@@ -422,7 +422,6 @@ func TestCapabilityRecordAfterReopen(t *testing.T) {
 	closeApp := open()
 	project, err := c.r.m.SaveProject(c.ctx, storage.Project{Name: "Reopen", Root: c.root})
 	check(t, err)
-	check(t, c.r.m.SelectProject(c.ctx, project.ID))
 	w, err := c.r.m.ImportWorkflow(c.ctx, bothAgents)
 	check(t, err)
 	c.req = RunRequest{ProjectID: project.ID, WorkflowID: w.ID, VersionID: w.VersionID, Inputs: map[string]string{"task": "marker"},

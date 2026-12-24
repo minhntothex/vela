@@ -19,12 +19,9 @@ function upsert<T extends { id: string }>(list: T[], item: T, prefix: string): T
 }
 
 export const ListProjects = serve((): Project[] => world.projects)
-export const ActiveProject = serve((): string => world.active)
-export const SelectProject = serve((id: string): void => { world.active = id })
 export const SaveProject = serve((p: Project): Project => upsert(world.projects, p, 'project'))
 export const RemoveProject = serve((id: string): void => {
   world.projects = world.projects.filter(item => item.id !== id)
-  if (world.active === id) world.active = ''
 })
 
 // One made-up project has a logo and the others have none, so that both can be seen.
