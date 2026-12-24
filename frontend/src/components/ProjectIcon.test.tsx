@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { PROJECTS_CHANGED } from '../features/shared'
 import { ProjectIcon } from './ProjectIcon'
 
 const ProjectLogo = vi.hoisted(() => vi.fn<(id: string) => Promise<string>>())
@@ -20,6 +21,17 @@ test('keeps its size on the briefcase, then shows the logo and asks once', async
   expect(image.style.width).toBe('24px')
   rerender(<ProjectIcon projectID="once" />)
   expect(ProjectLogo).toHaveBeenCalledTimes(1)
+})
+
+test('asks again after the projects changed', async () => {
+  ProjectLogo.mockResolvedValue('')
+  render(<ProjectIcon projectID="moved" />)
+  await waitFor(() => expect(ProjectLogo).toHaveBeenCalledTimes(1))
+  cleanup()
+  window.dispatchEvent(new Event(PROJECTS_CHANGED))
+  ProjectLogo.mockResolvedValue(logo)
+  const { container } = render(<ProjectIcon projectID="moved" />)
+  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
 })
 
 test.each([

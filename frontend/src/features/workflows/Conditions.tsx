@@ -1,3 +1,4 @@
+import { useFocusNext } from '../../components/navigation'
 import { Button } from '../../components/ui/button'
 import { Label } from '../../components/ui/label'
 import { Select } from '../../components/ui/select'
@@ -12,6 +13,8 @@ export function Conditions({ conditions, references, approval, onChange }: {
   onChange: (conditions: Condition[] | null) => void
 }) {
   const rows = conditions ?? []
+  // Removing the last row takes the pressed button with it.
+  const focusNext = useFocusNext()
   const tests = ['present', 'absent', 'equals', 'not_equals', 'contains']
   const needsValue = (test: string) => ['equals', 'not_equals', 'contains'].includes(test)
 
@@ -40,12 +43,13 @@ export function Conditions({ conditions, references, approval, onChange }: {
           </Select></Label>
           {needsValue(condition.Test) && <Label>Value<Textarea rows={2} value={condition.Value ?? ''} onChange={e => update({ Value: e.target.value })} /></Label>}
           <Button type="button" variant="outline" className="self-end justify-self-start" aria-label={'Remove condition ' + (i + 1)} onClick={() => {
+            focusNext('[data-add="condition"]')
             const remaining = rows.filter((_, n) => n !== i)
             onChange(remaining.length ? remaining : null)
           }}>Remove</Button>
         </div>
       </fieldset>
     })}
-    <Button type="button" variant="link" className="self-start" onClick={() => onChange([...rows, { Ref: '', Test: 'present', Value: null }])}>+ Add condition</Button>
+    <Button data-add="condition" type="button" variant="link" className="self-start" onClick={() => onChange([...rows, { Ref: '', Test: 'present', Value: null }])}>+ Add condition</Button>
   </section>
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConditionReferences, ListProfiles } from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import { Button } from '../../components/ui/button'
 import { LoadFailed, useLoad } from '../../components/LoadState'
+import { useFocusNext } from '../../components/navigation'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { Select } from '../../components/ui/select'
@@ -24,6 +25,8 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
   const entries = Object.entries(values ?? {}) as [string, T][]
   // A name that another row holds is not taken over. The field keeps what was typed until it is left.
   const [taken, setTaken] = useState<{ row: number; name: string }>()
+  // Removing the last row takes the pressed button with it.
+  const focusNext = useFocusNext()
   return <div className="flex flex-col gap-2">
     {entries.map(([name, value], i) => {
       function replace(key: string, next: T) {
@@ -43,7 +46,7 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
               }} />
             <label className="flex min-h-[30px] items-center gap-1.5"><input type="checkbox" className="m-0" checked={value.Required}
               onChange={e => replace(name, { ...value, Required: e.target.checked })} />Required</label>
-            <Button variant="outline" onClick={() => change(Object.fromEntries(entries.filter((_, n) => n !== i)))}>Remove {title.toLowerCase()}</Button>
+            <Button variant="outline" onClick={() => { focusNext(`[data-add="${title}"]`); change(Object.fromEntries(entries.filter((_, n) => n !== i))) }}>Remove {title.toLowerCase()}</Button>
           </div>
           {taken?.row === i
             ? <small role="alert" className="text-destructive">This name is already used.</small>
@@ -52,7 +55,7 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
         </div>
       </fieldset>
     })}
-    <Button variant="link" className="self-start" onClick={() => change({ ...Object.fromEntries(entries),
+    <Button data-add={title} variant="link" className="self-start" onClick={() => change({ ...Object.fromEntries(entries),
       [uniqueID(title.toLowerCase(), Object.keys(values ?? {}))]: create() })}>+ Add {title.toLowerCase()}</Button>
   </div>
 }
@@ -66,8 +69,11 @@ export function Settings({ definition, update }: { definition: Definition; updat
         onChange={e => update({ ...definition, Description: e.target.value })} /></Label>
       {description.length >= 450 && <small className="self-end">{description.length} of 500 characters</small>}
     </div>
-    <NamedFields<{ Type: string; Required: boolean }> title="Input" values={definition.Inputs} create={() => ({ Type: 'string', Required: true })}
-      change={Inputs => update({ ...definition, Inputs })} />
+    <section aria-label="Inputs" className="flex flex-col gap-2">
+      <h3 className="text-[13px]">Inputs</h3>
+      <NamedFields<{ Type: string; Required: boolean }> title="Input" values={definition.Inputs} create={() => ({ Type: 'string', Required: true })}
+        change={Inputs => update({ ...definition, Inputs })} />
+    </section>
     <RepeatSteps definition={definition} update={update} />
   </div>
 }
@@ -128,6 +134,7 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
   const [choices, setChoices] = useState<{ key: string; index: number; refs?: string[]; error?: unknown }>()
   const [retries, retry] = useState(0)
   const when = useRef<HTMLDivElement>(null)
+  const focusNext = useFocusNext()
   useEffect(() => {
     if (!active) { setChoices(undefined); return }
     let current = true
@@ -171,9 +178,9 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
         {step.AcceptedExitCodes?.map((code, i) => <div className={line} key={i}>
           <Label className="flex-1 basis-32">Accepted exit code {i + 1}<Input type="number" min={0} max={255} value={code}
             onChange={e => patch({ AcceptedExitCodes: step.AcceptedExitCodes!.map((c, n) => n === i ? Number(e.target.value) : c) })} /></Label>
-          <Button variant="outline" onClick={() => patch({ AcceptedExitCodes: step.AcceptedExitCodes!.filter((_, n) => n !== i) })}>Remove code</Button>
+          <Button variant="outline" onClick={() => { focusNext('[data-add="code"]'); patch({ AcceptedExitCodes: step.AcceptedExitCodes!.filter((_, n) => n !== i) }) }}>Remove code</Button>
         </div>)}
-        <Button variant="link" className="self-start" onClick={() => patch({ AcceptedExitCodes: [...step.AcceptedExitCodes ?? [], 0] })}>+ Add accepted exit code</Button>
+        <Button data-add="code" variant="link" className="self-start" onClick={() => patch({ AcceptedExitCodes: [...step.AcceptedExitCodes ?? [], 0] })}>+ Add accepted exit code</Button>
         {!step.AcceptedExitCodes?.length && <small>Default is 0</small>}
       </div>
     </>}

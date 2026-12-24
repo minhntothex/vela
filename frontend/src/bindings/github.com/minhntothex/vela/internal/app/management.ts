@@ -21,10 +21,6 @@ import * as workflow$0 from "../workflow/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-export function ActiveProject(): $CancellablePromise<string> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ActiveProject");
-}
-
 /**
  * ConditionReferences returns bare choices for a zero-based step index.
  * Context choices come from the project that workflowID last ran in.
@@ -119,10 +115,6 @@ export function SaveWorkflow(w: $models.Workflow): $CancellablePromise<$models.W
 
 export function SaveWorkflowYAML(id: string, versionID: string, source: string): $CancellablePromise<$models.Workflow> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SaveWorkflowYAML", id, versionID, source);
-}
-
-export function SelectProject(id: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SelectProject", id);
 }
 
 export function Settings(): $CancellablePromise<storage$0.Preferences> {

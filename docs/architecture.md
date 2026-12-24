@@ -66,9 +66,9 @@ vela/
 | Area | Choice |
 |---|---|
 | Desktop and engine | Go, Wails v3, standard library process and context APIs |
-| Frontend | React, strict TypeScript, Vite, pnpm |
+| Frontend | React, strict TypeScript, Vite, pnpm, Tailwind CSS, shadcn/ui components on Radix |
 | Local data | SQLite, YAML workflow exchange, Markdown prompts |
-| Proposed libraries | sqlc and Goose for database changes, Tailwind CSS and shadcn/ui for components, dnd-kit for ordering, TanStack Virtual for large lists |
+| Proposed libraries | sqlc and Goose for database changes, dnd-kit for ordering, TanStack Virtual for large lists |
 | Verification | Go tests and benchmarks, Vitest, React Testing Library, Playwright, native smoke tests on both target systems |
 
 Keep Wails imports at the desktop boundary. The production design needs no separate Node.js daemon or local HTTP server. Frontend build tools still use Node.js. Confirm packaging, CLI discovery, and OS support during M0.

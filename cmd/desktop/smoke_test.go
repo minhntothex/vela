@@ -357,8 +357,8 @@ func TestMain(m *testing.M) {
 		log.Fatal(err)
 	}
 	project, err := service.SaveProject(ctx, storage.Project{Name: "Synthetic", Root: os.Getenv("VELA_SMOKE_ROOT")})
-	if err != nil || service.SelectProject(ctx, project.ID) != nil {
-		log.Fatal("cannot select disposable workspace")
+	if err != nil {
+		log.Fatal("cannot save disposable workspace")
 	}
 	store, err := artifacts.Open(os.Getenv("VELA_SMOKE_DIR"), 1<<20)
 	if err != nil {

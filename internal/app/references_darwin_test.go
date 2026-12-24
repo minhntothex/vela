@@ -80,10 +80,8 @@ func TestPromptReferences(t *testing.T) {
 	ran := importEcho(t, m)
 	runIn(t, m, ran, project.ID, "prompt-run")
 	check(t, os.Remove(path))
-	// A selected project alone offers nothing.
-	check(t, m.SelectProject(ctx, project.ID))
+	// A project alone offers nothing: the workflow has to be named.
 	expect(3, want...)
-	check(t, m.SelectProject(ctx, ""))
 	workflowID = ran
 	expect(3, append(want, "{{ project.context.about }}", "{{ project.context.rules }}")...)
 	workflowID = ""

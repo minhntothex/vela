@@ -204,7 +204,6 @@ steps:
 
 	proj, err := m.SaveProject(ctx, storage.Project{Name: "ControlProj", Root: workspace})
 	check(t, err)
-	check(t, m.SelectProject(ctx, proj.ID))
 	wf, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -564,7 +563,6 @@ steps:
 	check(t, err)
 	proj, err := m.SaveProject(ctx, storage.Project{Name: "GuardProj", Root: ws})
 	check(t, err)
-	check(t, m.SelectProject(ctx, proj.ID))
 	wf, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -1254,7 +1252,6 @@ steps:
 	m1, r1, execs1, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	proj, err := m1.SaveProject(ctx, storage.Project{Name: "ReopenProj", Root: ws})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, proj.ID))
 	wf, err := m1.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m1.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -1431,7 +1428,6 @@ steps:
 	m1, r1, execs1, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	proj, err := m1.SaveProject(ctx, storage.Project{Name: "RefuseProj", Root: ws})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, proj.ID))
 	wf, err := m1.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m1.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -1719,13 +1715,13 @@ steps:
 		return detail
 	}
 
-	// Both projects run, one selected or not.
+	// Both projects run side by side.
 	failedA := failed(reqA)
 	failedB := failed(reqB)
 	pausedA, keptPaused := paused(), paused()
 
-	// A ticket previewed for A starts in A, whatever is selected by then. A
-	// later preview for B replaces it.
+	// A later preview replaces a ticket, and a ticket starts in the project it
+	// was previewed for.
 	replaced := preview(reqA)
 	tokenB := preview(reqB)
 	if _, err := r.StartRun(ctx, replaced); !errors.Is(err, errStart) {
@@ -1735,7 +1731,6 @@ steps:
 		t.Fatalf("expected gate in B, got %+v", b)
 	}
 	tokenA := preview(reqA)
-	check(t, r.m.SelectProject(ctx, projB.ID))
 	gateA := start("ticket A", tokenA, projA)
 	if gateA.Status != storage.AwaitingApproval || gateA.PendingApproval == nil {
 		t.Fatalf("expected awaiting_approval run with gate, got %+v", gateA)
@@ -1746,33 +1741,25 @@ steps:
 		t.Fatalf("A's ticket ran in %q", snap.Frozen.Workspace)
 	}
 
-	for _, selected := range []string{projB.ID, ""} {
-		check(t, r.m.SelectProject(ctx, selected))
-		for _, tc := range []struct{ runID, action, stepID string }{
-			{pausedA.RunID, "resume", ""},
-			{failedA.RunID, "retry", "first"},
-			{failedA.RunID, "rerun", "first"},
-			{failedA.RunID, "run_again", ""},
-		} {
-			p, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: tc.runID, Action: tc.action, StepID: tc.stepID})
-			check(t, err)
-			if !p.Allowed {
-				t.Fatalf("selected=%q PreviewControl(%s): %+v", selected, tc.action, p)
-			}
-		}
-		preview(reqA)
-		preview(reqB)
-		if now, err := r.m.ActiveProject(ctx); err != nil || now != selected {
-			t.Fatalf("selection changed from %q to %q: %v", selected, now, err)
+	for _, tc := range []struct{ runID, action, stepID string }{
+		{pausedA.RunID, "resume", ""},
+		{failedA.RunID, "retry", "first"},
+		{failedA.RunID, "rerun", "first"},
+		{failedA.RunID, "run_again", ""},
+	} {
+		p, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: tc.runID, Action: tc.action, StepID: tc.stepID})
+		check(t, err)
+		if !p.Allowed {
+			t.Fatalf("PreviewControl(%s): %+v", tc.action, p)
 		}
 	}
+	preview(reqA)
+	preview(reqB)
 
-	// Every control works on a run of either project, with nothing or the other
-	// project selected.
+	// Every control works on a run of either project.
 	resumed, err := r.ResumeRun(ctx, pausedA.RunID)
 	check(t, err)
 	ran("resume", resumed.ID, projA)
-	check(t, r.m.SelectProject(ctx, projB.ID))
 	child, err := r.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: failedA.RunID, StepID: "first", Sequence: failedA.LastSequence})
 	check(t, err)
 	childGate := ran("rerun", child.ID, projA)
@@ -1793,7 +1780,6 @@ steps:
 	if done := ran("approve", gateA.RunID, projA); done.Status != storage.Completed {
 		t.Fatalf("expected completed run, got %+v", done)
 	}
-	check(t, r.m.SelectProject(ctx, projA))
 	retried, err := r.RetryStep(ctx, StepControlRequest{RunID: failedB.RunID, StepID: "first", Sequence: failedB.LastSequence})
 	check(t, err)
 	ran("retry", retried.ID, projB.ID)

@@ -344,12 +344,11 @@ loops:
 	_, err = r.ContinuePastLimit(t.Context(), old)
 	refused("old sequence", err, staleReason)
 
-	// The run's own project counts, not the selected one.
-	other, err := r.m.SaveProject(t.Context(), storage.Project{Name: "Other", Root: t.TempDir()})
+	// The run's own project counts, with another one in the catalog.
+	_, err = r.m.SaveProject(t.Context(), storage.Project{Name: "Other", Root: t.TempDir()})
 	check(t, err)
-	check(t, r.m.SelectProject(t.Context(), other.ID))
 	if p := preview("continue_limit"); !p.Allowed {
-		t.Errorf("other selected project: %+v", p)
+		t.Errorf("with a second project: %+v", p)
 	}
 
 	// A hand edit leaves the record unfinished.

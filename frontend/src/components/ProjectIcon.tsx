@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { ProjectLogo } from '../bindings/github.com/minhntothex/vela/internal/app/management'
+import { PROJECTS_CHANGED } from '../features/shared'
 
-// One request per project and page load.
+// One request per project until the projects change.
 const logos = new Map<string, Promise<string>>()
+// A saved project may point at another folder. Icons mounted from now on ask again.
+window.addEventListener(PROJECTS_CHANGED, () => logos.clear())
 
 function load(projectID: string) {
   let logo = logos.get(projectID)

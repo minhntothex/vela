@@ -65,9 +65,6 @@ func TestLoopExampleConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.SelectProject(ctx, project.ID); err != nil {
-		t.Fatal(err)
-	}
 
 	preview := func(source string) (app.Review, app.RunPreview) {
 		t.Helper()

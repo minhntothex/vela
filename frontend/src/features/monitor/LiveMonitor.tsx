@@ -12,7 +12,7 @@ import { Status, type RunDetail, type StepDetail } from '../../bindings/github.c
 import { Divider } from '../../components/Divider'
 import { Icon } from '../../components/Icon'
 import { LoadFailed } from '../../components/LoadState'
-import { moveSelection } from '../../components/navigation'
+import { moveSelection, useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
 import { ProjectIcon } from '../../components/ProjectIcon'
@@ -115,6 +115,7 @@ export function LiveMonitor({
   const [prependState, setPrependState] = useState({ count: 0, version: 0 })
 
   const listRef = useRef<HTMLOListElement>(null)
+  const focusNext = useFocusNext()
   const detailRef = useRef<RunDetail | null>(null)
   const bootstrappingRef = useRef(true)
   const pendingBatchesRef = useRef<ExecutionBatch[]>([])
@@ -724,7 +725,11 @@ export function LiveMonitor({
     {progress.failedIndex >= 0 && progress.failedIndex !== activeStepIndex && (
       <div className="em-banner flex flex-none flex-wrap items-center justify-between gap-2.5 border-b border-border bg-destructive/10 px-5 py-2 text-[13px] text-destructive before:hidden" role="status">
         <span>Run failed at step {numbered.indexOf(allSteps[progress.failedIndex]) + 1}: {stepName(allSteps[progress.failedIndex])}</span>
-        <Button variant="link" onClick={() => selectStep(allSteps[progress.failedIndex])}>
+        {/* The banner goes away with the click: the tabs of the step it opens are next. */}
+        <Button variant="link" onClick={() => {
+          focusNext('.em-tabs [aria-selected="true"]')
+          selectStep(allSteps[progress.failedIndex])
+        }}>
           Inspect failure
         </Button>
       </div>

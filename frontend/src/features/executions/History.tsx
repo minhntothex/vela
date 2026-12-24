@@ -4,6 +4,7 @@ import * as management from '../../bindings/github.com/minhntothex/vela/internal
 import type { RunSummary, Status } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
 import { LoadFailed, useLoad } from '../../components/LoadState'
+import { useFocusNext } from '../../components/navigation'
 import { ProjectIcon } from '../../components/ProjectIcon'
 import { SearchMenu, type Choice } from '../../components/SearchMenu'
 import { Skeleton } from '../../components/Skeleton'
@@ -63,6 +64,7 @@ export function History({
   const [failure, setFailure] = useState<unknown>()
   const [turned, setTurned] = useState<'previous' | 'next'>()
   const scroller = useRef<HTMLDivElement>(null)
+  const focusNext = useFocusNext()
   const requestSeq = useRef(0)
   const inFlightRef = useRef(false)
   const queuedRefreshRef = useRef(false)
@@ -204,7 +206,7 @@ export function History({
           />
           Pending decisions only
         </label>
-        {hasFilters && <Button type="button" variant="link" className="flex-none" onClick={clearFilters}>Clear filters</Button>}
+        {hasFilters && <Button type="button" variant="link" className="flex-none" onClick={() => { focusNext('[aria-label="Search executions"]'); clearFilters() }}>Clear filters</Button>}
       </div>
       {/* One row at any width: each control gives up width before the row would wrap. */}
       <div className="flex items-center gap-2">

@@ -95,8 +95,11 @@ test('trust, preview and dispatch require separate actions on the reviewed proje
   expect(api.PreviewRun).toHaveBeenCalledWith({ projectId: 'p', workflowId: 'flow', versionId: 'one',
     digest: 'digest', inputs: { task: 'Test' } })
   expect(api.StartRun).not.toHaveBeenCalled()
+  screen.getByRole('button', { name: 'Start run' }).focus()
   click('Start run')
-  await screen.findByText('Awaiting approval')
+  const outcome = await screen.findByText('Awaiting approval')
+  // Start run is gone: the area that says how it went has focus.
+  expect(document.activeElement).toBe(outcome.parentElement)
   expect(api.StartRun).toHaveBeenCalledExactlyOnceWith('ticket')
   expect(screen.queryByText('Start run')).toBeNull()
 })

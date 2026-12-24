@@ -148,13 +148,3 @@ func (s *Store) RemoveProfile(ctx context.Context, id string) error {
 func (s *Store) RemoveProject(ctx context.Context, id string) error {
 	return oneRequest(s.db.ExecContext(ctx, "DELETE FROM projects WHERE id=?", id))
 }
-
-func (s *Store) SelectProject(ctx context.Context, id string) error {
-	return oneRequest(s.db.ExecContext(ctx, "UPDATE settings SET active_project=nullif(?,'') WHERE id=1", id))
-}
-
-func (s *Store) ActiveProject(ctx context.Context) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, "SELECT coalesce(active_project,'') FROM settings WHERE id=1").Scan(&id)
-	return id, err
-}

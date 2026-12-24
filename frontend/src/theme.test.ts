@@ -67,6 +67,7 @@ const lines: [string[], string[]][] = [
   [['destructive'], ['background', 'muted', 'warning/10 on background']],
   // Also the progress bar on its track.
   [['primary'], ['background', 'muted', 'accent', 'border']],
+  [['success', 'warning', 'destructive'], ['background', 'border']],
   // The dot of a live connection.
   [['success'], ['sidebar']],
 ]

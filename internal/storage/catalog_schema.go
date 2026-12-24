@@ -1,7 +1,8 @@
 package storage
 
 // A configuration change invalidates open reviews, including reviews in
-// another window. Selection alone does not change execution policy.
+// another window. Nothing reads settings.active_project since a run names its
+// own project; the column stays so that older databases open unchanged.
 const catalogSchema = `
 CREATE TABLE agent_profiles(
  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, config TEXT NOT NULL

@@ -40,7 +40,6 @@ function empty() {
     // slow backend still shows the theme of the link.
     started: false,
     projects: [] as Project[],
-    active: '',
     profiles: [] as Profile[],
     workflows: [] as Workflow[],
     trusted: new Set<string>(),

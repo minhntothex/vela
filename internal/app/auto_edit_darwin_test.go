@@ -42,7 +42,6 @@ func TestEditWithoutAskingNeedsClaudeWorkspaceWrite(t *testing.T) {
 	// A profile stored without the field keeps the review over a reopen.
 	project, err := m.SaveProject(t.Context(), storage.Project{Name: "Demo", Root: t.TempDir()})
 	check(t, err)
-	check(t, m.SelectProject(t.Context(), project.ID))
 	w, err := m.ImportWorkflow(t.Context(), "version: 1\nname: a\nsteps: [{id: plan, type: agent, agent: claude, profile: Writer, prompt: plan}]")
 	check(t, err)
 	before, err := m.ReviewWorkflow(t.Context(), project.ID, w.ID)

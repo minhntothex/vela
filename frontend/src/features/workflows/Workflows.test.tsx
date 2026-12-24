@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Workflows } from './Workflows'
+import { Fields } from './Fields'
 import { newStep, OutputSource, stepIssues, StepType, type Workflow } from './definition'
 
 const api = vi.hoisted(() => ({
@@ -165,7 +166,20 @@ test('two loops survive the form, the YAML tab and the form again', async () => 
   expect(stored.definition.Steps![1].Outputs!.verdict!.Values).toEqual(['CHANGES', 'MINOR', 'PASS'])
 })
 
-test('a changed loop or required output reloads the condition choices', async () => {
+// In the app the loop controls sit in a dialog, and closing it reloads the choices by itself.
+// Fields is rendered directly so that only the changed definition can cause the reload.
+test('a changed loop alone reloads the condition choices', async () => {
+  const fields = (definition: Workflow['definition']) => <Fields definition={definition} index={2} step={build}
+    patch={() => {}} file={false} switchSource={() => {}} active />
+  const { rerender } = render(fields(saved.definition))
+  await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(1))
+  const loop = { ID: 'rounds', First: 'plan', Last: 'plan', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 2 }
+  rerender(fields({ ...saved.definition, Loops: [loop] }))
+  await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(2))
+  expect(api.ConditionReferences.mock.lastCall?.[0].Loops).toEqual([loop])
+})
+
+test('closing the workflow settings or changing a required output reloads the condition choices', async () => {
   await editor()
   await waitFor(() => expect(api.ConditionReferences).toHaveBeenCalledTimes(1))
   click('Workflow settings')
@@ -521,6 +535,13 @@ test('create and edit a version with declared inputs, outputs and separate comma
   click('+ New workflow')
   click('Workflow settings')
   fill('Workflow name', 'Deliver')
+  const removed = (what: string, add: string) => {
+    click(add)
+    screen.getByRole('button', { name: what }).focus()
+    click(what)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: add }))
+  }
+  removed('Remove input', '+ Add input')
   click('+ Add input')
   fill('Input name', 'task')
   click('Done')
@@ -554,6 +575,7 @@ test('create and edit a version with declared inputs, outputs and separate comma
   expect(api.SaveWorkflow.mock.lastCall?.[0]).toMatchObject({ id: 'saved', versionId: 'v2' })
   expect(api.ValidateWorkflow).toHaveBeenCalledTimes(3)
   await screen.findByText('Saved locally')
+  removed('Remove code', '+ Add accepted exit code')
 })
 
 test('drag and keyboard reorder report the affected dependency and block saving until fixed', async () => {

@@ -43,7 +43,6 @@ vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', ()
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
   ListWorkflows: async () => [],
   ListProjects: async () => [],
-  ActiveProject: async () => '',
   ListProfiles: async () => [],
   Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0, notifications: false }),
 }))
@@ -493,8 +492,12 @@ test('supports log search, stream filter, loading older pages without duplicates
   await screen.findByText('line four')
 
   // Load older page and confirm overlap line 3 is not duplicated.
-  fireEvent.click(screen.getByRole('button', { name: 'Load older' }))
+  const older = screen.getByRole('button', { name: 'Load older' })
+  older.focus()
+  fireEvent.click(older)
   await screen.findByText('line one')
+  // The last older page takes the button with it.
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Attempt logs' }))
   const rows = within(screen.getByRole('list', { name: 'Log lines' })).getAllByRole('listitem')
   expect(rows).toHaveLength(4)
 
@@ -530,7 +533,8 @@ test('supports log search, stream filter, loading older pages without duplicates
   await screen.findByText('Log export cancelled.')
 
   fireEvent.click(screen.getByRole('button', { name: 'Export' }))
-  expect((await screen.findByRole('alert')).textContent).toContain('Unable to save exported logs.')
+  expect((await screen.findByRole('alert')).textContent)
+    .toContain('Unable to save exported logs. The file could not be written. Choose another folder or file name.')
 })
 
 test('renders resolved inputs and safe artifact previews without executing HTML', async () => {
@@ -1096,8 +1100,11 @@ test('opens on the failed step, says what it blocks and leads back to it', async
   expect(document.activeElement).toBe(blocked)
   screen.getByText('Blocked because step 2 (implement) failed.')
 
-  fireEvent.click(screen.getByRole('button', { name: 'Inspect failure' }))
+  const inspect = screen.getByRole('button', { name: 'Inspect failure' })
+  inspect.focus()
+  fireEvent.click(inspect)
   expect(failed.getAttribute('aria-current')).toBe('step')
+  expect(document.activeElement).toBe(screen.getByRole('tab', { selected: true }))
 })
 
 test('an approval step with no attempts says that it waits for a decision', async () => {

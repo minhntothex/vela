@@ -4,13 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/minhntothex/vela/internal/adapters/claude"
@@ -86,38 +84,6 @@ func (l *Local) ConfirmCleanup(ctx context.Context, token string, confirmed bool
 	}
 	_, err := l.m.db.Cleanup(ctx, &l.plan)
 	return stored(err)
-}
-
-// Read a conventional Git HEAD only. No Git command or project hooks run.
-func (l *Local) ProjectBranch(ctx context.Context, id string) string {
-	p, err := l.m.db.Project(ctx, id)
-	if err != nil {
-		return ""
-	}
-	dir, err := directory(p.Root)
-	if err != nil || dir != p.Root {
-		return ""
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return ""
-	}
-	defer root.Close()
-	info, err := root.Lstat(".git/HEAD")
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024 {
-		return ""
-	}
-	f, err := root.OpenFile(".git/HEAD", os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 1025))
-	name, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "ref: refs/heads/")
-	if err != nil || !ok || !validName(name) || !l.m.public(name) {
-		return ""
-	}
-	return name
 }
 
 type Detection struct {

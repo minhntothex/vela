@@ -205,15 +205,6 @@ func (m *Management) RemoveProject(ctx context.Context, id string) error {
 	return stored(m.db.RemoveProject(ctx, id))
 }
 
-func (m *Management) SelectProject(ctx context.Context, id string) error {
-	return stored(m.db.SelectProject(ctx, id))
-}
-
-func (m *Management) ActiveProject(ctx context.Context) (string, error) {
-	v, err := m.db.ActiveProject(ctx)
-	return result(m, v, err)
-}
-
 func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storage.Profile, error) {
 	if p.Permission == "" {
 		p.Permission = "read-only"

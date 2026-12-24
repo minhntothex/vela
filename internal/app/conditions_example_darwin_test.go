@@ -93,7 +93,6 @@ exec /usr/bin/git "$@"
 	a.open()
 	p, err := a.m.SaveProject(ctx, storage.Project{Name: "Example", Root: a.repo})
 	check(t, err)
-	check(t, a.m.SelectProject(ctx, p.ID))
 	w, err := a.m.ImportWorkflow(ctx, source)
 	check(t, err)
 	v, err := a.m.ReviewWorkflow(ctx, p.ID, w.ID)
