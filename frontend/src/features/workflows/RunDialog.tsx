@@ -88,7 +88,9 @@ function Capabilities({ value }: { value: StepCapabilities }) {
   const writes = value.level === 'workspace-write' || value.level === 'run-commands'
   const tools = value.agent === 'claude'
     && [TOOLS[value.level], writes && !value.editWithoutAsking && 'asks before writing'].filter(Boolean).join(', ')
-  const loads = (Object.keys(SWITCHES) as Switch[]).filter(name => value[name]).map(name => SWITCHES[name])
+  const loads = (Object.keys(SWITCHES) as Switch[]).filter(name => value[name])
+    // Names come from configuration files, so each is quoted. Without a list every server loads.
+    .map(name => SWITCHES[name] + (name === 'mcpServers' && value.mcpServerNames ? ` (${value.mcpServerNames.map(server => JSON.stringify(server)).join(', ')})` : ''))
   return <>
     {tools && <div>{tools}</div>}
     {loads.length > 0 && <div>Also loads: {loads.join(', ')}</div>}

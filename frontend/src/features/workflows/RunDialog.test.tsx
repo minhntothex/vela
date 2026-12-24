@@ -220,7 +220,7 @@ test('agent steps show their level, switches and model in words, with each note 
     agentStep('d', { agent: 'claude', level: 'run-commands', mcpServers: true, editWithoutAsking: true, model: 'sonnet', effort: 'max', notes: [sandbox, asks] }),
     agentStep('e', { agent: 'claude', level: 'run-commands', notes: [sandbox, asks] }),
     agentStep('f', { agent: 'codex', level: 'read-only', notes: [personal] }),
-    agentStep('g', { agent: 'codex', level: 'workspace-write', skills: true, notes: [personal] }),
+    agentStep('g', { agent: 'codex', level: 'workspace-write', skills: true, mcpServers: true, mcpServerNames: ['docs', 'a, b'], notes: [personal] }),
     { id: 'h', executable: '/bin/go', args: ['test'], policy: 'Local command · may modify files', capabilities: null },
   ] })
   await open()
@@ -238,7 +238,7 @@ test('agent steps show their level, switches and model in words, with each note 
     + "Edits files without asking. Later command steps run the edited code with your account's access.")
   expect(row('e')).toContain('Read, edit and command tools, asks before writing')
   expect(row('f')).toContain('Codex · Read-onlyModel:')
-  expect(row('g')).toContain('Codex · Workspace writeAlso loads: Skills')
+  expect(row('g')).toContain('Codex · Workspace writeAlso loads: MCP servers ("docs", "a, b"), Skills')
   expect(row('h')).toContain('h · Local command · may modify files')
   const dialog = screen.getByRole('dialog')
   expect(dialog.textContent).not.toMatch(/POLICY-TEXT|read-only|read-files|workspace-write|run-commands/)
