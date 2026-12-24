@@ -28,33 +28,35 @@ function NamedFields<T extends { Required: boolean }>({ title, values, create, c
   // Removing the last row takes the pressed button with it.
   const focusNext = useFocusNext()
   return <div className="flex flex-col gap-2">
-    {entries.map(([name, value], i) => {
-      function replace(key: string, next: T) {
-        const copy = entries.slice()
-        copy[i] = [key, next]
-        change(Object.fromEntries(copy))
-      }
-      const patch = (updates: Partial<T>) => replace(name, { ...value, ...updates })
-      return <fieldset key={i} className="min-w-0 rounded-md border border-border p-3">
-        <div className="flex flex-col gap-2">
-          <div className={line}>
-            <Input aria-label={title + ' name'} placeholder={title + ' name'} className="w-auto flex-1 basis-32"
-              value={taken?.row === i ? taken.name : name} onBlur={() => setTaken(undefined)} onChange={e => {
-                const key = e.target.value
-                setTaken(key !== name && Object.hasOwn(values!, key) ? { row: i, name: key } : undefined)
-                if (!Object.hasOwn(values!, key)) replace(key, value)
-              }} />
-            <label className="flex min-h-8 items-center gap-1.5"><input type="checkbox" className="m-0" checked={value.Required}
-              onChange={e => replace(name, { ...value, Required: e.target.checked })} />Required</label>
-            <Button variant="outline" onClick={() => { focusNext(`[data-add="${title}"]`); change(Object.fromEntries(entries.filter((_, n) => n !== i))) }}>Remove {title.toLowerCase()}</Button>
+    {entries.length > 0 && <div className="divide-y divide-border">
+      {entries.map(([name, value], i) => {
+        function replace(key: string, next: T) {
+          const copy = entries.slice()
+          copy[i] = [key, next]
+          change(Object.fromEntries(copy))
+        }
+        const patch = (updates: Partial<T>) => replace(name, { ...value, ...updates })
+        return <fieldset key={i} className="min-w-0 py-3 first:pt-0">
+          <div className="flex flex-col gap-2">
+            <div className={line}>
+              <Input aria-label={title + ' name'} placeholder={title + ' name'} className="w-auto flex-1 basis-32"
+                value={taken?.row === i ? taken.name : name} onBlur={() => setTaken(undefined)} onChange={e => {
+                  const key = e.target.value
+                  setTaken(key !== name && Object.hasOwn(values!, key) ? { row: i, name: key } : undefined)
+                  if (!Object.hasOwn(values!, key)) replace(key, value)
+                }} />
+              <label className="flex min-h-8 items-center gap-1.5"><input type="checkbox" className="m-0" checked={value.Required}
+                onChange={e => replace(name, { ...value, Required: e.target.checked })} />Required</label>
+              <Button variant="outline" onClick={() => { focusNext(`[data-add="${title}"]`); change(Object.fromEntries(entries.filter((_, n) => n !== i))) }}>Remove {title.toLowerCase()}</Button>
+            </div>
+            {taken?.row === i
+              ? <small role="alert" className="text-destructive">This name is already used.</small>
+              : !validID(name) && <small className="text-destructive">Enter a unique identifier.</small>}
+            {children?.(value, patch)}
           </div>
-          {taken?.row === i
-            ? <small role="alert" className="text-destructive">This name is already used.</small>
-            : !validID(name) && <small className="text-destructive">Enter a unique identifier.</small>}
-          {children?.(value, patch)}
-        </div>
-      </fieldset>
-    })}
+        </fieldset>
+      })}
+    </div>}
     <Button data-add={title} variant="link" className="self-start" onClick={() => change({ ...Object.fromEntries(entries),
       [uniqueID(title.toLowerCase(), Object.keys(values ?? {}))]: create() })}>+ Add {title.toLowerCase()}</Button>
   </div>
@@ -69,7 +71,7 @@ export function Settings({ definition, update }: { definition: Definition; updat
         onChange={e => update({ ...definition, Description: e.target.value })} /></Label>
       {description.length >= 450 && <small className="self-end">{description.length} of 500 characters</small>}
     </div>
-    <section aria-label="Inputs" className="flex flex-col gap-2">
+    <section aria-label="Inputs" className="flex flex-col gap-2 border-t border-border pt-3">
       <h3 className="text-[13px]">Inputs</h3>
       <NamedFields<{ Type: string; Required: boolean }> title="Input" values={definition.Inputs} create={() => ({ Type: 'string', Required: true })}
         change={Inputs => update({ ...definition, Inputs })} />
@@ -159,7 +161,7 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
       {step.Type === StepType.Approval && <Label>Target step ID<Input value={step.Target}
         onChange={e => patch({ Target: e.target.value })} /></Label>}
     </div>
-    <div ref={when} className="flex flex-col gap-1">
+    <div ref={when} className="flex flex-col gap-1 border-y border-border py-4">
       <Conditions conditions={step.When} references={currentChoices?.refs ?? [...new Set(step.When?.map(c => c.Ref).filter(Boolean) ?? [])]}
         approval={step.Type === StepType.Approval} onChange={When => patch({ When })} />
       {currentChoices && !currentChoices.refs && <LoadFailed name="condition references" error={currentChoices.error} refresh={() => {

@@ -30,7 +30,7 @@ export function StepID({ id, ids, field, commit, onTyping }: {
   }
 
   return <>
-    <h3 className="text-[15px]">
+    <h3 className="text-[19px] tracking-[-.015em]">
       <input ref={field} aria-label="Step ID" aria-invalid={!!reason || undefined} value={typed ?? id} title={typed ?? id}
         placeholder="Unnamed step" spellCheck={false}
         className="-mx-1 my-0 w-full min-w-0 rounded-sm border border-transparent bg-transparent px-1 font-medium text-foreground hover:border-input focus:border-input focus:bg-card aria-invalid:border-destructive"

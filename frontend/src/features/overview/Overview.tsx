@@ -15,7 +15,8 @@ const panel = 'overflow-hidden rounded-xl border border-border bg-card'
 
 // A section is its title above one panel.
 function Title({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="mt-[22px] mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-3">
+  // The first one stands 8px below the page header: the page adds the other 4px.
+  return <div className="mt-[22px] mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-3 first:mt-1">
     <h3 className="text-[14px]">{title}</h3>
     {children}
   </div>

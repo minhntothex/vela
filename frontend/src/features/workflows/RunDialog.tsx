@@ -22,7 +22,7 @@ const heading = 'mt-5 mb-1.5 text-[13px] first:mt-0'
 const note = 'm-0 mb-2 text-xs text-muted-foreground'
 const row = 'border-t border-border py-3'
 const facts = 'grid grid-cols-[minmax(90px,35%)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs'
-// A `pre` is mono, for paths and commands; the other blocks add font-sans.
+// A `pre` is mono, for commands, paths and prompts; the words of an approval add font-sans.
 const block = 'mt-1.5 rounded-md bg-muted p-2.5 text-xs'
 const prose = block + ' font-sans'
 
@@ -39,7 +39,7 @@ function Scope({ review }: { review: Review }) {
     {review.workflow.definition.Steps?.map((step, i) => <section key={step.ID} className={row}>
       <strong>{i + 1}. {step.ID}</strong> · {step.Agent || step.Type} {step.Profile} {step.Disabled && ' · Disabled'}
       {step.PromptFile && <pre className={block}>Prompt file · {step.PromptFile}</pre>}
-      {step.Prompt && <pre className={prose}>{step.Prompt}</pre>}
+      {step.Prompt && <pre className={block}>{step.Prompt}</pre>}
       {step.Executable && <pre className={block}>{JSON.stringify([step.Executable, ...step.Args ?? []])}</pre>}
       {step.Action && <pre className={prose}>{step.Action} → {step.Target}{'\n'}{step.Reason}{'\n'}{step.Evidence?.join(', ')}</pre>}
       {Object.entries(step.Outputs ?? {}).map(([name, out]) => <pre key={name} className={block}>{name} · {out?.Path || out?.Source} → {out?.Filename}</pre>)}
@@ -135,7 +135,7 @@ function Preview({ preview, acknowledged, onAcknowledge }:
       {!step.executable ? <p className={note + ' mt-1.5'}>Command not checked.</p> : <>
         <pre className={block}>{step.executable}</pre>
         {step.pending?.length ? <small className="mt-2 block text-warning">Pending outputs · {step.pending.join(', ')}</small> : null}
-        {(step.prompt || step.args) && <pre className={step.prompt ? prose : block}>{step.prompt || JSON.stringify(step.args)}</pre>}
+        {(step.prompt || step.args) && <pre className={block}>{step.prompt || JSON.stringify(step.args)}</pre>}
       </>}
     </section>)}
   </>
@@ -257,12 +257,13 @@ export function RunDialog({ workflow, project, close, onStarted }: {
   return <dialog ref={dialog} aria-labelledby="run-title"
     className="wf-run m-auto max-h-[90vh] w-[min(680px,94vw)] flex-col overflow-hidden rounded-xl border border-border bg-card p-0 text-[13px] text-foreground wrap-anywhere open:flex backdrop:bg-black/50"
     onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); dismiss() }}>
-    <div className="flex-none border-b border-border px-6 py-3 max-[701px]:px-3">
+    {/* The project is read first and drawn under the title: no small label stands above a heading. */}
+    <div className="flex flex-none flex-col-reverse border-b border-border px-6 py-3 max-[701px]:px-3">
       <small className="flex items-center gap-1.5">
         <ProjectIcon projectID={project.id} size={14} />
         <span className="truncate" title={project.name}>{project.name}</span>
       </small>
-      <h2 id="run-title" className="truncate text-[15px] tracking-[-.2px]" title={workflow.definition.Name}>{workflow.definition.Name}</h2>
+      <h2 id="run-title" className="truncate text-[19px] tracking-[-.015em]" title={workflow.definition.Name}>{workflow.definition.Name}</h2>
     </div>
     {/* A long preview may hold nothing that takes focus, so the keyboard scrolls the area itself. */}
     <div className="scroll flex-auto px-6 py-4 max-[701px]:px-3" ref={scroll} aria-busy={running || undefined}
