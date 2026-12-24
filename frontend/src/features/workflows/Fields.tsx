@@ -103,9 +103,11 @@ function ProfileField({ agent, value, change }: { agent: string; value: string; 
   </Select></Label>
 }
 
-export function Fields({ definition, index, step, patch, file, switchSource, active }: {
+export function Fields({ definition, index, step, patch, file, switchSource, active, workflowID = '' }: {
   definition: Definition
   index: number
+  // The saved workflow's ID; without it no project context is suggested.
+  workflowID?: string
   step: Step
   patch: (changes: Partial<Step>) => void
   file: boolean
@@ -121,12 +123,12 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
     if (!active) { setChoices(undefined); return }
     let current = true
     const timer = setTimeout(() => {
-      Promise.resolve().then(() => ConditionReferences(definition, index)).then(refs => {
+      Promise.resolve().then(() => ConditionReferences(definition, index, workflowID)).then(refs => {
         if (current) setChoices({ key: choiceKey, index, refs: refs ?? [] })
       }, () => { if (current) setChoices({ key: choiceKey, index }) })
     }, 250)
     return () => { current = false; clearTimeout(timer) }
-  }, [active, choiceKey, index])
+  }, [active, choiceKey, index, workflowID])
   const currentChoices = choices?.key === choiceKey && choices.index === index ? choices : undefined
   return <>
     <div className={grid}>
@@ -147,7 +149,7 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
         approval={step.Type === StepType.Approval} onChange={When => patch({ When })} />
       {currentChoices && !currentChoices.refs && <small>Could not load condition references. Try editing again.</small>}
     </div>
-    {agent && <PromptField key={String(file)} definition={definition} index={index} file={file}
+    {agent && <PromptField key={String(file)} definition={definition} index={index} workflowID={workflowID} file={file}
       switchSource={switchSource} value={file ? step.PromptFile : step.Prompt}
       change={value => patch(file ? { PromptFile: value } : { Prompt: value })} />}
     {step.Type === StepType.Command && <>

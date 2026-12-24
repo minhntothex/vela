@@ -288,13 +288,6 @@ func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 // planFrom previews a run that continues from what prior has already decided.
 func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*launchPlan, error) {
 	m := r.m
-	active, err := m.ActiveProject(ctx)
-	if err != nil {
-		return nil, errStore
-	}
-	if active == "" || active != req.ProjectID {
-		return nil, ErrProjectMismatch
-	}
 	if req.VersionID == "" || req.Digest == "" {
 		return nil, ErrReviewRequired
 	}
@@ -306,7 +299,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	if !m.public(req.Inputs) {
 		return nil, errors.New("Remove credentials from run inputs.")
 	}
-	v, err := m.prepareFrom(ctx, active, req.WorkflowID, req.Inputs, false, prior.definition)
+	v, err := m.prepareFrom(ctx, req.ProjectID, req.WorkflowID, req.Inputs, false, prior.definition)
 	if err != nil {
 		if err.Error() == "check required inputs and workspace prompt files" {
 			w, readErr := m.GetWorkflow(ctx, req.WorkflowID)

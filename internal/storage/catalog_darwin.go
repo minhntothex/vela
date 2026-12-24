@@ -98,6 +98,21 @@ func (s *Store) Project(ctx context.Context, id string) (Project, error) {
 	return p, err
 }
 
+// LastRunProject returns the project of the newest run of a workflow. It is
+// sql.ErrNoRows without a run, or when that project was removed.
+func (s *Store) LastRunProject(ctx context.Context, workflowID string) (Project, error) {
+	var data string
+	if err := s.db.QueryRowContext(ctx, `SELECT config FROM projects WHERE id=(
+ SELECT s.project_id FROM workflow_runs r JOIN run_snapshots s USING(run_id)
+ JOIN workflow_versions v ON v.id=s.workflow_version_id
+ WHERE v.workflow_id=? ORDER BY r.rowid DESC LIMIT 1)`, workflowID).Scan(&data); err != nil {
+		return Project{}, err
+	}
+	var p Project
+	err := json.Unmarshal([]byte(data), &p)
+	return p, err
+}
+
 func (s *Store) PutProject(ctx context.Context, p Project) (Project, error) {
 	query := "UPDATE projects SET root=?,profile_id=nullif(?,''),config=? WHERE id=?"
 	if p.ID == "" {

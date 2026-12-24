@@ -383,6 +383,7 @@ export interface WorkflowSummary {
     "id": string;
     "versionId": string;
     "name": string;
+    "description"?: string;
 }
 
 /**

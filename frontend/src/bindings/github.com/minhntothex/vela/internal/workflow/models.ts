@@ -13,6 +13,11 @@ export interface Condition {
 export interface Definition {
     "Version": Version;
     "Name": string;
+
+    /**
+     * Omitted when empty, so stored versions keep their bytes and review digest.
+     */
+    "Description"?: string;
     "Inputs": { [_ in string]?: Input } | null;
     "Steps": Step[] | null;
     "Loops"?: Loop[] | null;

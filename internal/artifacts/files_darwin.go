@@ -76,6 +76,25 @@ func readFile(root *os.Root, name string, limit int64, verify func([]byte, fs.Fi
 	return data, nil
 }
 
+// ReadPlainFile reads a regular file of at most limit bytes below root,
+// refusing a symbolic link in any part of name.
+func ReadPlainFile(root *os.Root, name string, limit int64) ([]byte, error) {
+	// Taken before the link check, so a later swap changes the opened file.
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := plainPath(root, name); err != nil {
+		return nil, err
+	}
+	return readFile(root, name, limit, func(_ []byte, opened fs.FileInfo) error {
+		if !os.SameFile(before, opened) {
+			return errors.New("file changed before read")
+		}
+		return nil
+	})
+}
+
 func sameFile(a, b fs.FileInfo) bool {
 	return b.Mode().IsRegular() && os.SameFile(a, b) &&
 		a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
