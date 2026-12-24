@@ -75,6 +75,7 @@ Not assigned to a version.
 - [Scheduling and triggers](scheduling-and-triggers.md)
 - [Standalone runner and API](standalone-runner-and-api.md)
 - [Usage analytics](usage-analytics.md)
+- VoiceOver check of every screen, by a person at the Mac: names, order, announcements and dialogs
 - [Workflow canvas](workflow-canvas.md)
 
 ## Dropped
