@@ -2,7 +2,7 @@
 
 [Design studies](README.md) · [Steps and status](../../steps.md#ui-redesign) · [Roadmap](../../../backlogs/roadmap.md)
 
-v2.0.0 gives the existing React app the Harbor look with Tailwind CSS and shadcn/ui. The backend and what each screen can do changed only where the user asked for it: see the [first round of changes](change-round-1.md), which wins over this page.
+v2.0.0 gives the existing React app a new look with Tailwind CSS and shadcn/ui. It was built as Harbor first (U1 to U17). On 2026-12-24 the user chose the [Console look](console.md) instead (U18 to U24), and that page wins over this one and over the first round of changes. The backend and what each screen can do changed only where the user asked for it: see the [first round of changes](change-round-1.md), which wins over this page.
 
 ## Source of the design
 
@@ -37,7 +37,7 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 ## Layout decisions
 
 - **Shell.** Sidebar 172 px, rail 56 px. The panel button sits at the left of the page header. The version follows the wordmark, and the sidebar foot holds the connection status.
-- **Monitor.** Steps on the left, the inspector in the middle, a decision column on the right. The column appears only when an approval, a question, a permission request or a loop limit is waiting. Below 1000 px it stacks above the inspector, as it does now. Logs, Resolved inputs and Artifacts stay tabs. The drawing shows the log below the report; that would change behavior, so it waits for a change request.
+- **Monitor.** (Harbor. In the Console look the decision sits above the steps at every width.) Steps on the left, the inspector in the middle, a decision column on the right. The column appears only when an approval, a question, a permission request or a loop limit is waiting. Below 1000 px it stacks above the inspector, as it does now. Logs, Resolved inputs and Artifacts stay tabs. The drawing shows the log below the report; that would change behavior, so it waits for a change request.
 - **Workflows.** Steps on the left, the form in the middle, outputs in the existing resizable panel.
 - **Other screens.** One scrolling column with hairline rows, without cards.
 - **Log rows.** `LiveLog.tsx` draws only the visible rows from a fixed row height. The row height in CSS and the constant change together or not at all.
@@ -64,6 +64,13 @@ It listens on `127.0.0.1` only, replaces the generated function modules with fix
 | U6 Executions and overview | `features/executions/**`, `features/overview/**`, toasts |
 | U7 Management | `Management.tsx`, `management.css`, Settings part of `Screens.tsx` |
 | U8 Cleanup | what is left of `style.css`, old tokens, unused classes without a test or smoke |
+| U18 Console foundation | `theme.css`, `theme.test.ts`, `package.json`, lockfile, `components/ui/**`, `StepProgress.tsx`, fonts and their licenses, and in every other file only color, weight and font classes |
+| U19 Shell | `Vela.tsx`, `Screens.tsx`, `components/*.tsx`, notifications |
+| U20 Run page | `features/monitor/**` |
+| U21 Executions and Overview | `features/executions/**`, `features/overview/**` |
+| U22 Workflows | `features/workflows/**`, `Editor.tsx`, `ModelFields.tsx` |
+| U23 Projects, Agents, Settings | `Projects.tsx`, `Agents.tsx`, `Settings.tsx`, `shared.tsx` |
+| U24 Final checks | documentation, what the checks turn up |
 
 A step that needs a file owned by another running step asks first. Each screen step deletes its own old stylesheet.
 
@@ -89,6 +96,7 @@ The user's requests while previewing are listed here, with a decision and the st
 | Date | Request | Decision |
 |---|---|---|
 | 2026-12-24 | Fifteen changes to the app and its screens, with loading, failures, routes, project logos and MCP servers | Agreed. [First round of changes](change-round-1.md), U10 to U17 |
+| 2026-12-24 | The look still feels generated | Agreed. [Console look](console.md), U18 to U24 |
 
 ## Release
 

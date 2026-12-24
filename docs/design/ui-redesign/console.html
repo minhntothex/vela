@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="console">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vela, Console mockup</title>
+<meta name="description" content="Static mockup of three Vela screens in the Console look.">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (approved) · redesign: full
+ * nav: kept · signature: the run strip and the index of steps joined to its sheet · states: full, waiting
+ * axes: dark/grotesk-sans/neutral · posture: restrained · modes: light+dark · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, a list beside a pane fits any tool; joined the selected step to its sheet like an index card */
+:root {
+  color-scheme: light;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px;
+  --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-md: 0.875rem; --text-lg: 1rem; --text-xl: 1.375rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --dur-micro: 120ms;
+  --color-paper: oklch(96.4% 0.007 58); --color-desk: oklch(92.6% 0.011 60); --color-cotton: oklch(99% 0.004 80);
+  --color-ink: oklch(23% 0.022 38); --color-muted: oklch(46% 0.018 45);
+  --color-rule: oklch(88% 0.010 58); --color-edge: oklch(60% 0.018 50);
+  --color-board: oklch(24% 0.018 38); --color-board-2: oklch(29% 0.018 40); --color-board-type: oklch(94% 0.008 70); --color-board-muted: oklch(74% 0.014 60);
+  /* The orange of the paper boat. */
+  --color-accent: oklch(66% 0.205 38); --color-ember: oklch(52% 0.165 37); --color-focus: oklch(56% 0.18 37);
+  --color-accent-ink: oklch(20% 0.02 38); --color-run: var(--color-ember); --color-run-bar: var(--color-accent);
+  --color-done: oklch(45% 0.085 155); --color-wait: oklch(49% 0.105 72); --color-fail: oklch(46% 0.165 14); --color-skip: oklch(68% 0.012 55);
+  --color-primary: var(--color-board); --color-primary-type: var(--color-board-type);
+  --shade: 32% 0.03 50; --lit: 100% 0.005 80;
+  --edge: inset 0 1px 0 oklch(var(--lit) / 0.9), 0 0 0 0.5px oklch(var(--shade) / 0.26), 0 1px 0 oklch(var(--shade) / 0.12);
+  --cast: 3px 3px 7px -4px oklch(var(--shade) / 0.28);
+  --cast-lift: 5px 5px 10px -5px oklch(var(--shade) / 0.36);
+  --groove: inset 1px 1.5px 2px oklch(var(--shade) / 0.16), inset -1px -1px 0 oklch(var(--lit) / 0.8), 0 0 0 0.5px oklch(var(--shade) / 0.18);
+  --font: ui-sans-serif, system-ui, sans-serif; --font-figure: "Geist Mono", ui-monospace, monospace;
+  --radius-card: 8px; --radius-input: 6px;
+}
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --color-paper: oklch(17.5% 0.011 45); --color-desk: oklch(14.5% 0.010 45); --color-cotton: oklch(22.5% 0.013 45);
+  --color-ink: oklch(93.5% 0.009 70); --color-muted: oklch(73% 0.015 60);
+  --color-rule: oklch(30% 0.014 48); --color-edge: oklch(55% 0.018 52);
+  --color-board: oklch(12.5% 0.009 42); --color-board-2: oklch(19% 0.012 42);
+  --color-accent: oklch(74% 0.155 42); --color-ember: oklch(79% 0.125 44); --color-focus: oklch(76% 0.14 43);
+  --color-done: oklch(79% 0.095 155); --color-wait: oklch(83% 0.115 82); --color-fail: oklch(75% 0.125 12); --color-skip: oklch(55% 0.012 55);
+  --color-primary: oklch(93.5% 0.009 70); --color-primary-type: oklch(20% 0.018 38);
+  --edge: 0 0 0 1px oklch(33% 0.014 48); --cast: 0 0 0 0 transparent; --cast-lift: 0 0 0 0 transparent;
+  --groove: inset 0 0 0 1px oklch(33% 0.014 48);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body { margin: 0; background: var(--color-desk); color: var(--color-ink); font: 400 var(--text-md)/1.45 var(--font); font-synthesis: none; -webkit-font-smoothing: antialiased; }
+::selection { background: color-mix(in oklab, var(--color-accent) 24%, transparent); }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; } ol, ul { list-style: none; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; text-wrap: balance; min-width: 0; overflow-wrap: break-word; }
+.small-head { font-size: var(--text-md); letter-spacing: 0; }
+h1 { font-size: var(--text-xl); letter-spacing: -0.022em; } h2 { font-size: 1.1875rem; } h3 { font-size: var(--text-md); letter-spacing: 0; }
+button, input, select, textarea { font: inherit; color: inherit; margin: 0; }
+button, select { cursor: pointer; }
+svg { display: block; flex: none; }
+.fig { font-family: var(--font-figure); font-size: 0.93em; font-variant-numeric: tabular-nums; }
+.muted { color: var(--color-muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* The strip above belongs to the mockup, not to Vela. */
+.mock { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); }
+.mock a { color: var(--color-ink); text-underline-offset: 0.2em; } .mock a[aria-current] { font-weight: 600; text-decoration-color: var(--color-accent); text-decoration-thickness: 2px; }
+.mock div { display: flex; gap: var(--space-sm); }
+
+.app { container: app / inline-size; width: 1200px; height: 800px; margin: 0 var(--space-md) var(--space-xl); max-width: calc(100% - 32px); border-radius: var(--radius-card); overflow: clip; box-shadow: 0 0 0 1px var(--color-rule); }
+:root[data-size="small"] .app { width: 640px; height: 520px; }
+.shell { display: grid; grid-template-columns: 196px minmax(0, 1fr); height: 100%; background: var(--color-paper); }
+
+.side { display: flex; flex-direction: column; min-height: 0; padding: var(--space-sm) var(--space-xs); background: var(--color-desk); }
+.brand { display: flex; align-items: center; gap: var(--space-xs); height: 32px; margin: 0 0 var(--space-lg); padding: 0 var(--space-xs); }
+.brand small { font-size: var(--text-xs); color: var(--color-muted); }
+.side nav { display: grid; gap: var(--space-3xs); }
+.side nav a { display: flex; align-items: center; gap: var(--space-sm); height: 34px; padding: 0 var(--space-sm); border-radius: var(--radius-card); color: var(--color-muted); font-weight: 500; text-decoration: none; }
+.side nav a:hover { color: var(--color-ink); }
+.side nav a[aria-current] { background: var(--color-cotton); color: var(--color-ink); box-shadow: var(--edge), var(--cast); }
+.side nav a[aria-current] svg { color: var(--color-ember); }
+.link-state { margin-top: auto; padding: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); }
+
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-sm) var(--space-lg); padding: var(--space-md) var(--space-lg) var(--space-sm); }
+.head > div:first-child { min-width: 0; }
+.back { display: inline-flex; align-items: center; gap: var(--space-2xs); margin-bottom: var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); text-decoration: none; }
+.back:hover { color: var(--color-ink); }
+.acts { display: flex; flex: none; align-items: center; gap: var(--space-xs); }
+
+/* Controls: small letterpress cards. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 32px; padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-input); background: var(--color-cotton); color: var(--color-ink); font-weight: 500; font-size: var(--text-sm); white-space: nowrap; box-shadow: var(--edge), var(--cast); transition: transform var(--dur-micro) var(--ease-out); }
+.btn:hover { transform: translateY(-1px); box-shadow: var(--edge), var(--cast-lift); } .btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+.btn--ink { background: var(--color-primary); color: var(--color-primary-type); box-shadow: var(--cast); }
+.btn--fail { color: var(--color-fail); }
+.icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--radius-input); background: transparent; color: var(--color-muted); }
+.icon:hover { color: var(--color-ink); background: color-mix(in oklab, var(--color-ink) 7%, transparent); } .icon:active { transform: translateY(1px); }
+.groove { display: inline-flex; gap: var(--space-3xs); padding: var(--space-2xs); border-radius: 10px; background: color-mix(in oklab, var(--color-ink) 5%, transparent); box-shadow: var(--groove); }
+.groove button { min-height: 28px; padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-input); background: transparent; color: var(--color-muted); font-weight: 500; font-size: var(--text-sm); white-space: nowrap; }
+.groove button:hover { color: var(--color-ink); } .groove button:active { transform: translateY(1px); }
+.groove [aria-selected="true"], .groove [aria-pressed="true"] { background: var(--color-cotton); color: var(--color-ink); box-shadow: var(--edge), var(--cast); }
+.field { min-height: 32px; padding: 0 var(--space-sm); border: 1px solid var(--color-edge); border-radius: var(--radius-input); background: var(--color-cotton); font-size: var(--text-sm); min-width: 0; caret-color: var(--color-accent); }
+select.field { appearance: none; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-size: 5px 5px; background-position: right 15px center, right 10px center; background-repeat: no-repeat; text-overflow: ellipsis; }
+textarea.field { padding: var(--space-xs) var(--space-sm); line-height: 1.55; resize: none; }
+.field:focus-visible { outline-offset: -1px; } .field::placeholder { color: var(--color-muted); opacity: 1; }
+label.lab { display: grid; gap: var(--space-2xs); font-weight: 500; font-size: var(--text-sm); }
+
+.sheet { background: var(--color-cotton); border-radius: var(--radius-card); box-shadow: var(--edge), var(--cast); }
+.state { display: inline-flex; align-items: center; gap: var(--space-xs); font-weight: 500; white-space: nowrap; }
+.s-done { color: var(--color-done); } .s-run { color: var(--color-run); } .s-wait { color: var(--color-wait); } .s-fail { color: var(--color-fail); } .s-skip, .s-next { color: var(--color-muted); }
+
+/* Executions */
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); padding: 0 var(--space-lg) var(--space-md); }
+.filters [type=search] { flex: 1 1 180px; } .filters select { flex: 0 1 132px; }
+.check { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); white-space: nowrap; } .check input { accent-color: var(--color-ember); }
+.ledger { flex: 0 1 auto; min-height: 0; margin: 0 var(--space-lg); overflow: auto; scrollbar-width: thin; }
+table { width: 100%; border-collapse: collapse; }
+th { position: sticky; top: 0; z-index: 1; padding: var(--space-sm) var(--space-sm) var(--space-xs); background: var(--color-cotton); color: var(--color-muted); font-weight: 500; font-size: var(--text-xs); text-align: left; white-space: nowrap; box-shadow: inset 0 -1px 0 var(--color-rule); }
+td { padding: var(--space-sm); border-bottom: 1px solid var(--color-rule); vertical-align: middle; font-size: var(--text-sm); }
+th:first-child, td:first-child { padding-left: var(--space-md); } th:last-child, td:last-child { padding-right: var(--space-md); }
+tr:last-child td { border-bottom: 0; }
+tbody .waiting { background: color-mix(in oklab, var(--color-wait) 9%, transparent); }
+tbody tr:hover { background: color-mix(in oklab, var(--color-ink) 4%, transparent); }
+td .name { display: block; color: inherit; font-weight: 600; font-size: var(--text-md); text-decoration: none; }
+td .why { display: block; max-width: 36ch; overflow: hidden; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
+.proj, .state { vertical-align: middle; } .proj { display: inline-flex; align-items: center; gap: var(--space-xs); white-space: nowrap; }
+.num { text-align: right; } .only-small { display: none; }
+.foot { display: flex; align-items: center; justify-content: space-between; padding: var(--space-sm) var(--space-lg) var(--space-md); font-size: var(--text-sm); }
+
+/* The run strip: the whole run in one line, each step where it stands. */
+.facts { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-lg); margin-top: var(--space-xs); font-size: var(--text-sm); }
+.facts div { display: flex; align-items: center; gap: var(--space-xs); } .facts dt { color: var(--color-muted); }
+.strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2xs); margin: var(--space-2xs) var(--space-lg) var(--space-md); }
+.strip li { min-width: 0; overflow: hidden; color: var(--color-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.strip li::before { content: ""; display: block; height: 8px; margin-bottom: var(--space-2xs); border-radius: 2px; background: var(--bar, transparent); box-shadow: var(--ring, none); }
+.strip li:first-child::before { border-radius: 5px 2px 2px 5px; } .strip li:last-child::before { border-radius: 2px 5px 5px 2px; }
+.strip .s-done { --bar: var(--color-done); } .strip .s-run { --bar: var(--color-run-bar); } .strip .s-wait { --bar: var(--color-wait); } .strip .s-fail { --bar: var(--color-fail); }
+.strip .s-skip { --bar: var(--color-skip); } .strip .s-next { --bar: transparent; --ring: inset 0 0 0 1px var(--color-edge); }
+.strip [aria-current] { color: var(--color-ink); font-weight: 500; }
+
+/* An index of steps; the chosen card runs into its sheet. */
+.desk { display: grid; grid-template-columns: 232px minmax(0, 1fr); flex: 1; min-height: 0; padding: 0 var(--space-lg) var(--space-lg); }
+.index { display: flex; flex-direction: column; min-height: 0; padding-top: var(--space-xs); }
+.index header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 0 var(--space-xs) var(--space-xs) 0; padding-left: var(--space-sm); }
+.index ol { display: grid; gap: var(--space-3xs); align-content: start; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: var(--space-3xs) 0 var(--space-xs) var(--space-3xs); }
+.card { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; width: 100%; min-height: 46px; padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm); border: 0; border-radius: var(--radius-card) 0 0 var(--radius-card); background: transparent; text-align: left; font-size: var(--text-sm); }
+.card:hover { background: color-mix(in oklab, var(--color-ink) 5%, transparent); }
+.card strong { display: block; overflow: hidden; font-weight: 600; font-size: var(--text-md); text-overflow: ellipsis; white-space: nowrap; }
+.card[aria-current] { position: relative; z-index: 2; background: var(--color-cotton); color: var(--color-ink); box-shadow: -0.5px 0 0 0.5px oklch(var(--shade) / 0.2), -1px 1px 0 oklch(var(--shade) / 0.12); clip-path: inset(-4px 0 -4px -4px); }
+:root[data-mode="dark"] .card[aria-current] { box-shadow: 0 0 0 1px var(--color-rule); }
+.tick { display: none; padding-right: var(--space-xs); }
+.record { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-md); overflow: hidden; }
+.record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-sm); }
+.board { display: flex; flex-direction: column; flex: 1; min-height: 150px; margin-top: var(--space-sm); overflow: hidden; border-radius: var(--radius-input); background: var(--color-board); color: var(--color-board-type); box-shadow: inset 0 0 0 1px var(--color-board-2); }
+.board-bar { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-xs); border-bottom: 1px solid var(--color-board-2); font-size: var(--text-xs); color: var(--color-board-muted); }
+.board-bar .field { flex: 1; min-height: 28px; border-color: var(--color-board-muted); background: transparent; color: var(--color-board-type); } .board-bar .field::placeholder { color: var(--color-board-muted); }
+.board-bar button { min-height: 28px; padding: 0 var(--space-xs); border: 0; border-radius: 4px; background: var(--color-board-2); color: var(--color-board-type); font-weight: 500; white-space: nowrap; }
+.board-bar button:hover { background: color-mix(in oklab, var(--color-board-type) 20%, var(--color-board-2)); } .board-bar button:active { transform: translateY(1px); }
+.log { flex: 1; min-height: 0; padding: var(--space-xs) 0; overflow: auto; font: 400 var(--text-xs)/1.75 var(--font-figure); scrollbar-width: thin; scrollbar-color: var(--color-board-muted) transparent; }
+.log li { display: grid; grid-template-columns: 34px 74px minmax(0, 1fr); gap: var(--space-xs); padding-right: var(--space-sm); } .log { white-space: pre-wrap; } .log span { color: var(--color-board-muted); } .log span:first-child { text-align: right; }
+
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-xs) var(--space-lg); margin: 0 var(--space-lg) var(--space-sm); padding: var(--space-md); }
+.ask .links { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-md); margin-top: var(--space-xs); font-size: var(--text-sm); }
+.ask a { color: var(--color-ember); text-underline-offset: 0.2em; font-weight: 500; }
+.ask .answer { display: grid; gap: var(--space-xs); } .ask .answer div { display: flex; gap: var(--space-xs); } .ask .answer .btn--ink { flex: 1; }
+
+/* Workflow form */
+.form { display: grid; gap: var(--space-md); align-content: start; flex: 1; min-height: 0; overflow: auto; padding: var(--space-3xs); scrollbar-width: thin; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-sm); }
+.id { display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 0; border: 0; background: none; font-weight: 600; font-size: 1.1875rem; letter-spacing: -0.015em; border-bottom: 1px dashed var(--color-edge); } .id:hover { border-bottom-style: solid; } .id:active { transform: translateY(1px); }
+.out { display: flex; align-items: baseline; gap: var(--space-xs) var(--space-md); flex-wrap: wrap; margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px solid var(--color-rule); font-size: var(--text-sm); }
+.menu { position: absolute; z-index: 100; right: 8px; top: 40px; display: grid; min-width: 140px; padding: var(--space-2xs); }
+.menu button { min-height: 30px; padding: 0 var(--space-xs); border: 0; border-radius: 4px; background: transparent; text-align: left; } .menu button:hover { background: color-mix(in oklab, var(--color-ink) 7%, transparent); } .menu button:active { transform: translateY(1px); }
+.card-wrap { position: relative; }
+
+@container app (max-width: 1000px) {
+  .shell { grid-template-columns: 52px minmax(0, 1fr); }
+  .brand { justify-content: center; padding: 0; } .brand .word, .brand small, .side nav span, .link-state { display: none; }
+  .side nav a { justify-content: center; padding: 0; }
+  .head { padding: var(--space-sm) var(--space-md) var(--space-xs); } .facts .minor, .head .minor { display: none; } .filters { padding: 0 var(--space-md) var(--space-sm); }
+  .filters [type=search] { flex-basis: 60%; } .filters select { flex: 1 1 100px; }
+  .ledger { margin: 0 var(--space-md); } .foot { padding: var(--space-xs) var(--space-md) var(--space-sm); }
+  .wide { display: none; } .only-small { display: block; color: var(--color-muted); } td .why { display: none; }
+  .strip { margin: 0 var(--space-md) var(--space-sm); } .facts { gap: 0 var(--space-md); margin-top: var(--space-3xs); }
+  .desk { grid-template-columns: 148px minmax(0, 1fr); padding: 0 var(--space-md) var(--space-md); }
+  .card { min-height: 40px; grid-template-columns: 18px minmax(0, 1fr) auto; padding-left: var(--space-xs); } .card .sub { display: none; } .tick { display: block; } .head .acts .state { display: none; }
+  .index header { padding-left: var(--space-xs); margin-right: 0; min-height: 28px; } .index .icon { width: 26px; height: 26px; }
+  .record { padding: var(--space-sm); } .record-head .minor { display: none; }
+  .ask { margin: 0 var(--space-md) var(--space-xs); padding: var(--space-sm); gap: var(--space-xs) var(--space-md); }
+  .board-bar .opt { display: none; } h1 { font-size: 1.125rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } .btn:hover { transform: none; } }
+td { white-space: nowrap; }
+/* Console: one instrument panel. Amber is a person, blue is a machine at work. */
+:root[data-theme="console"] {
+  --color-paper: oklch(98% 0.006 85); --color-desk: oklch(95.5% 0.008 85); --color-cotton: oklch(99.6% 0.002 85); --color-deep: oklch(93.5% 0.009 85);
+  --color-ink: oklch(19% 0.010 60); --color-muted: oklch(45% 0.010 60); --color-rule: oklch(87% 0.008 80); --color-edge: oklch(58% 0.010 70);
+  --color-board: oklch(17% 0.008 250); --color-board-2: oklch(27% 0.010 250); --color-board-type: oklch(95% 0.005 250); --color-board-muted: oklch(71% 0.010 250);
+  --color-accent: oklch(52% 0.125 65); --color-ember: oklch(50% 0.120 65); --color-focus: oklch(52% 0.125 65); --color-run: oklch(49% 0.140 250); --color-run-bar: oklch(52% 0.140 250);
+  --color-done: oklch(46% 0.110 150); --color-wait: oklch(50% 0.120 65); --color-fail: oklch(50% 0.180 25); --color-skip: oklch(68% 0.008 80);
+  --color-primary: oklch(52% 0.125 65); --color-primary-type: oklch(99% 0.006 85);
+  --edge: 0 0 0 1px var(--color-rule); --cast: 0 0 0 0 transparent; --cast-lift: 0 0 0 0 transparent; --groove: 0 0 0 1px var(--color-rule);
+  --font: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif; --font-figure: "Geist Mono", ui-monospace, monospace;
+  --radius-card: 10px; --radius-input: 6px;
+}
+:root[data-theme="console"][data-mode="dark"] {
+  --color-paper: oklch(17% 0.008 250); --color-desk: oklch(13.5% 0.007 250); --color-cotton: oklch(21% 0.009 250); --color-deep: oklch(13.5% 0.007 250);
+  --color-ink: oklch(95% 0.005 250); --color-muted: oklch(71% 0.010 250); --color-rule: oklch(31% 0.010 250); --color-edge: oklch(53% 0.012 250);
+  --color-board: oklch(13.5% 0.007 250); --color-board-2: oklch(27% 0.010 250);
+  --color-accent: oklch(82% 0.150 80); --color-ember: oklch(82% 0.150 80); --color-focus: oklch(82% 0.150 80); --color-run: oklch(77% 0.120 245); --color-run-bar: oklch(77% 0.120 245);
+  --color-done: oklch(76% 0.150 150); --color-wait: oklch(82% 0.150 80); --color-fail: oklch(72% 0.160 25); --color-skip: oklch(52% 0.010 250);
+  --color-primary: oklch(82% 0.150 80); --color-primary-type: oklch(18% 0.040 75);
+}
+[data-theme="console"] :is(h1, h2, h3, .id, .card strong, td .name) { font-weight: 500; }
+[data-theme="console"] .side { border-right: 1px solid var(--color-rule); }
+[data-theme="console"] .side nav a[aria-current] { border-radius: var(--radius-input); }
+[data-theme="console"] .btn:hover { transform: none; background: var(--color-deep); } [data-theme="console"] .btn--ink:hover { background: color-mix(in oklab, var(--color-primary) 88%, var(--color-ink)); }
+[data-theme="console"] .groove { gap: 0; padding: 0; border-radius: var(--radius-input); overflow: clip; background: var(--color-cotton); }
+[data-theme="console"] .groove button { min-height: 32px; border-radius: 0; } [data-theme="console"] .groove button + button { border-left: 1px solid var(--color-rule); }
+[data-theme="console"] .groove :is([aria-selected="true"], [aria-pressed="true"]) { background: var(--color-deep); box-shadow: inset 0 -2px 0 var(--color-ink); }
+[data-theme="console"] .strip { gap: 1px; overflow: clip; border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-rule); }
+[data-theme="console"] .strip li { padding: var(--space-xs) var(--space-sm); background: color-mix(in oklab, var(--bar, transparent) 13%, var(--color-cotton)); box-shadow: inset 0 -2px 0 var(--bar, transparent); font-size: var(--text-sm); }
+[data-theme="console"] .strip li::before { content: none; } [data-theme="console"] .strip .s-skip { background: var(--color-cotton); }
+[data-theme="console"] .index { padding: var(--space-sm) 0 0; border: 1px solid var(--color-rule); border-right: 0; border-radius: var(--radius-card) 0 0 var(--radius-card); background: var(--color-cotton); overflow: clip; }
+[data-theme="console"] .index ol { gap: 0; padding: 0; border-top: 1px solid var(--color-rule); }
+[data-theme="console"] .card-wrap { border-bottom: 1px solid var(--color-rule); }
+[data-theme="console"] .card { border-radius: 0; min-height: 50px; }
+[data-theme="console"] .card[aria-current] { background: var(--color-deep); box-shadow: none; clip-path: none; } [data-theme="console"] .card[aria-current] > .fig { color: var(--color-ember); }
+[data-theme="console"] .record { border: 1px solid var(--color-rule); border-radius: 0 var(--radius-card) var(--radius-card) 0; box-shadow: none; }
+
+@container app (max-width: 1000px) {
+  [data-theme="console"] .strip li { padding: var(--space-2xs) var(--space-xs); font-size: var(--text-xs); }
+  [data-theme="console"] .index { padding-top: var(--space-2xs); } [data-theme="console"] .card { min-height: 38px; }
+}
+</style>
+</head>
+<body>
+<nav class="mock" aria-label="Mockup">
+  <div data-set="screen"><a href="#executions">Executions</a><a href="#run">Run</a><a href="#approval">Run, waiting for you</a><a href="#workflow">Workflow</a></div>
+  <div data-set="size"><a href="#" data-value="large">1200 × 800</a><a href="#" data-value="small">640 × 520</a></div>
+  <div data-set="mode"><a href="#" data-value="light">Light</a><a href="#" data-value="dark">Dark</a></div>
+</nav>
+<div class="app"><div class="shell">
+  <aside class="side">
+    <div class="brand"><img src="../../../build/appicon.png" width="28" height="28" alt="">
+      <svg class="word" width="58" height="26" viewBox="0 0 100 40" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Vela"><path d="M4 7C6 16 10 27 14 33Q16 36 18 32C21 25 25 12 30 5M30 25C36 26 50 23 46 17C42 11 29 16 30 26C31 35 42 36 49 30M55 25C61 19 68 4 62 4C56 4 51 34 59 34Q62 34 65 31M88 18C83 10 70 16 70 27C70 38 84 35 88 21M89 16C87 27 87 36 95 32"/></svg>
+      <small>v2.0.0</small></div>
+    <nav aria-label="Main navigation"></nav>
+    <p class="link-state">Desktop connected</p>
+  </aside>
+  <main></main>
+</div></div>
+<script>
+const paths = {
+  Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z', Projects: 'M2 6V4h7l3 3h10v13H2z', Workflows: 'M4 3h6v6H4z M14 15h6v6h-6z M7 9v9h7',
+  Executions: 'M4 6a10 10 0 1 1-1 10 M3 2v6h6 M12 7v6l4 2', Agents: 'M4 7h16v13H4z M12 3v4 M9 12v2 M15 12v2 M1 12v3 M23 12v3', Settings: 'M3 7h5m4 0h9 M3 17h10m4 0h4 M8 4h4v6H8z M13 14h4v6h-4z',
+  done: 'M4 13l5 5L20 6', run: 'M6 3l14 9-14 9Z', wait: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2', fail: 'M6 6l12 12 M18 6L6 18', skip: 'M5 12h14', next: 'M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0',
+  left: 'M15 6l-6 6 6 6', plus: 'M12 5v14 M5 12h14', pencil: 'M4 20h4L19 9l-4-4L4 16Z M13.5 6.5l4 4', case: 'M3 8h18v12H3z M9 8V4h6v4 M3 13h18',
+  more: 'M12 4a1 1 0 1 1 0 2 1 1 0 1 1 0-2 M12 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2 M12 18a1 1 0 1 1 0 2 1 1 0 1 1 0-2' }
+const icon = (n, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[n]}"/></svg>`
+const words = { done: 'Completed', run: 'Running', wait: 'Needs approval', fail: 'Failed', skip: 'Skipped', next: 'Not started' }
+const state = (s, w = words[s]) => `<span class="state s-${s}">${icon(s, 14)}${w}</span>`
+const project = n => `<span class="proj">${n === 'atlas' ? '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#6d4bd8"/><path d="M6 17 12 6l6 11h-3l-3-6-3 6z" fill="#fff"/></svg>' : icon('case', 16)}${n}</span>`
+const $ = s => document.querySelector(s)
+let step = 3, menu = -1, tab = 0, view = 0
+
+const runs = [
+  ['Feature review', 'atlas', 4, 6, 'review', '3 min ago', '3m 02s', 'run'], ['Feature review', 'atlas', 4, 6, 'approve', '4 min ago', '1m 43s', 'wait'],
+  ['Bug fix', 'beacon', 5, 7, 'review, round 2', '8 min ago', '8m 02s', 'run'], ['Release notes', 'atlas', 3, 3, '', '26 min ago', '1m 42s', 'done'],
+  ['Feature review', 'beacon', 2, 6, 'test', '45 min ago', '1m 21s', 'fail', 'TestCacheExpiry expected a refreshed entry'], ['Feature review', 'atlas', 6, 6, '', '2 hr ago', '3m 03s', 'done'],
+  ['Dependency update', 'platform-tooling', 2, 4, 'rollout check', '3 hr ago', '1m 51s', 'fail', 'The rollout check did not report healthy within 10 minutes'], ['Release notes', 'atlas', 3, 3, '', 'Yesterday', '1m 39s', 'done'],
+  ['Feature review', 'beacon', 6, 6, '', 'Yesterday', '3m 10s', 'done'], ['Bug fix', 'atlas', 7, 7, '', '22 Dec', '6m 44s', 'done'], ['Release notes', 'beacon', 3, 3, '', '21 Dec', '1m 37s', 'done'], ['Feature review', 'atlas', 6, 6, '', '20 Dec', '3m 03s', 'done']]
+
+function executions() {
+  return `<div class="head"><h1>Executions</h1><label class="check"><input type="checkbox">Waiting for a decision</label></div>
+  <div class="filters"><input class="field" type="search" aria-label="Search executions" placeholder="Search run, project, workflow or error">
+    ${['All projects', 'All workflows', 'All statuses', 'Any time'].map(o => `<select class="field" aria-label="${o}"><option>${o}</option></select>`).join('')}</div>
+  <div class="ledger sheet" tabindex="0" role="region" aria-label="Run history"><table><thead><tr><th>Workflow<th class="wide">Project<th class="wide">Step<th class="wide">Started<th class="num">Time<th>Status</tr></thead><tbody>
+  ${runs.map(([name, p, n, of, at, when, time, s, why]) => `<tr ${s === 'wait' ? 'class="waiting"' : ''}><td><a class="name" href="#${s === 'wait' ? 'approval' : 'run'}">${name}</a>${why ? `<span class="why" title="${why}">${why}</span>` : ''}<span class="only-small">${p}, ${when.toLowerCase()}</span></td>
+    <td class="wide">${project(p)}</td><td class="wide"><span class="fig">${n}/${of}</span> <span class="muted">${at}</span></td><td class="wide muted">${when}</td><td class="num fig">${time}</td><td>${state(s)}</td></tr>`).join('')}
+  </tbody></table></div>
+  <div class="foot"><span class="muted">Page 1, 25 runs</span><div class="acts"><button class="btn" disabled>Previous</button><button class="btn">Next</button></div></div>`
+}
+
+const names = ['plan', 'implement', 'migrate', 'test', 'review', 'approve'], kinds = ['Claude Code', 'Codex', 'Command', 'Command', 'Claude Code', 'Approval']
+const times = ['1m 12s', '2m 40s', 'Condition not met', '18s', '34s', '']
+const sts = waiting => waiting ? ['done', 'done', 'skip', 'done', 'done', 'wait'] : ['done', 'done', 'skip', 'run', 'next', 'next']
+const lines = ['$ go test ./...', 'ok   internal/cache      0.412s', 'ok   internal/catalog    1.208s', '=== RUN   TestCacheExpiry', '--- PASS: TestCacheExpiry (0.03s)', '=== RUN   TestCacheRefresh', '--- PASS: TestCacheRefresh (0.11s)', 'ok   internal/events     0.366s', 'ok   internal/engine     3.914s', '=== RUN   TestStorageReopen', '--- PASS: TestStorageReopen (0.24s)', 'ok   internal/storage    2.027s', '=== RUN   TestWorkspaceLease', '--- PASS: TestWorkspaceLease (0.09s)', 'ok   internal/workspace  0.571s']
+
+function index(extra, sub, tick) {
+  return `<section class="index" aria-label="Steps"><header><h2 class="small-head">Steps <span class="muted fig">${names.length}</span></h2>${extra}</header><ol>${names.map((n, i) => `<li class="card-wrap"><div class="card" ${i === step ? 'aria-current="step"' : ''} data-step="${i}" role="button" tabindex="0">
+    <span class="fig muted">${i + 1}</span><span style="min-width:0"><strong>${n}</strong><span class="sub">${sub(i)}</span></span>${tick ? `<span class="tick s-${tick[i]}">${icon(tick[i], 14)}</span>` : ""}${extra ? `<button class="icon" data-menu="${i}" aria-label="Actions for ${n}">${icon('more')}</button>` : ''}</div>
+    ${menu === i ? `<div class="menu sheet"><button>Duplicate</button><button>Disable</button><button class="btn--fail">Delete</button></div>` : ''}</li>`).join('')}</ol></section>`
+}
+
+function run(waiting) {
+  const s = sts(waiting), done = s.filter(x => x === 'done').length
+  return `<div class="head"><div><a class="back" href="#executions">${icon('left', 14)}Executions</a><h1>Feature review</h1>
+    <dl class="facts"><div><dt class="sr">Project</dt><dd>${project('atlas')}</dd></div><div class="minor"><dt>Run</dt><dd class="fig">a1f4c09e2b</dd></div><div><dt>Elapsed</dt><dd class="fig">${waiting ? '4m 44s' : '4m 10s'}</dd></div><div><dt class="sr">Progress</dt><dd>${done} of 6 completed, 1 skipped</dd></div></dl></div>
+    <div class="acts">${state(waiting ? 'wait' : 'run')}${waiting ? '' : '<button class="btn">Pause</button>'}<button class="btn btn--fail">Cancel run</button></div></div>
+  <ol class="strip" role="progressbar" aria-label="Step progress" aria-valuemin="0" aria-valuemax="6" aria-valuenow="${done + 1}" aria-valuetext="${done} of 6 steps completed, 1 skipped">${names.map((n, i) => `<li class="s-${s[i]}" ${i === step ? 'aria-current="step"' : ''}>${n}</li>`).join("")}</ol>
+  ${waiting ? `<section class="ask sheet" aria-label="Decision"><div><h2>Merge the cache change?</h2><p class="muted" style="margin-top:4px">Tests passed and the review found nothing that blocks it.</p><p class="links"><a href="#approval">Read tests.txt</a><a href="#approval">Read review.md</a></p></div>
+    <div class="answer"><textarea class="field" rows="2" aria-label="Feedback, optional" placeholder="Notes or changes you want (optional)"></textarea><div><button class="btn btn--ink">Approve and continue</button><button class="btn btn--fail">Reject</button></div></div></section>` : ''}
+  <div class="desk">${index('', i => state(s[i], s[i] === 'done' || s[i] === 'skip' ? times[i] : undefined), s)}
+    <section class="record sheet" aria-label="Step ${names[step]}"><div class="record-head"><div><h2>${names[step]}</h2><p class="muted" style="font-size:var(--text-sm);margin-top:2px">${kinds[step]}<span class="minor">, attempt 1 of 1</span></p></div>${state(s[step])}</div>
+      ${s[step] === 'wait' || s[step] === 'next' || s[step] === 'skip' ? `<p class="muted" style="max-width:52ch">${{ wait: 'The run is paused here. Nothing else starts until you approve or reject.', next: 'This step has not started, so it has no log yet.', skip: 'Its condition was not met, so this step did not run.' }[s[step]]}</p>` : `
+      <div><div class="groove" role="tablist">${['Log', 'Inputs', 'Artifacts'].map((t, i) => `<button role="tab" data-tab="${i}" aria-selected="${i === tab}">${t}</button>`).join('')}</div></div>
+      <div class="board"><div class="board-bar"><input class="field" type="search" aria-label="Search the log" placeholder="Search the log"><span class="fig opt">15 of 15</span><button class="opt">Copy</button><button class="opt">Export</button><button aria-pressed="true">Follow</button></div>
+      <ol class="log" tabindex="0" aria-label="Log lines">${lines.map((l, i) => `<li><span>${i + 1}</span><span>14:36:${String(20 + i).padStart(2, 0)}</span>${l}</li>`).join('')}</ol></div>`}</section></div>`
+}
+
+function workflow() {
+  return `<div class="head"><div><a class="back" href="#workflow">${icon('left', 14)}Workflows</a><h1>Feature review</h1><p class="muted" style="margin-top:4px;font-size:var(--text-sm)">Plan, build, test and review one change. Saved.</p></div>
+    <div class="acts"><div class="groove" role="group" aria-label="View">${['Form', 'YAML'].map((t, i) => `<button data-view="${i}" aria-pressed="${i === view}">${t}</button>`).join('')}</div><button class="icon" aria-label="Workflow settings">${icon('Settings', 18)}</button><button class="btn minor">Validate</button><button class="btn" disabled>Save</button><button class="btn btn--ink">Run</button></div></div>
+  <div class="desk">${index(`<span><button class="icon" aria-label="Edit steps">${icon('pencil')}</button><button class="icon" aria-label="Add step">${icon('plus')}</button></span>`, i => `<span class="muted">${kinds[i]}</span>`)}
+    <section class="record sheet" aria-label="Step ${names[step]}"><div class="record-head"><div><button class="id" aria-label="Step ID ${names[step]}, change">${names[step]}</button><p class="muted" style="font-size:var(--text-sm);margin-top:6px">Step ${step + 1} of 6, ${kinds[step]}</p></div>
+      <div class="acts"><button class="btn minor">Duplicate</button><button class="btn minor">Disable</button><button class="btn btn--fail">Delete</button></div></div>
+    <div class="form"><div class="pair"><label class="lab">Agent<select class="field"><option>Claude Code</option></select></label><label class="lab">Profile<select class="field"><option>Reviewer</option></select></label></div>
+      <label class="lab">Prompt<textarea class="field fig" rows="6">Review the change for {{ inputs.task }}.
+
+Read {{ steps.implement.outputs.changes }} and the test result
+{{ steps.test.outputs.report }}.
+
+End with PASS or CHANGES on its own line.</textarea></label>
+      <div class="pair"><label class="lab">Timeout<input class="field" value="10 minutes"></label><label class="lab">Retries<input class="field" value="1"></label></div>
+      <div><h3>Run only when</h3><p class="muted" style="font-size:var(--text-sm);margin:4px 0 8px">Runs every time. Add a condition to skip it sometimes.</p><button class="btn">Add condition</button></div></div>
+    <div class="out"><h3>Output</h3><span class="fig">review.md</span><span class="muted">Required. Available after a run.</span></div></section></div>`
+}
+
+const root = document.documentElement, q = new URLSearchParams(location.search)
+root.dataset.mode = q.get('mode') || 'dark'; root.dataset.size = q.get('size') || 'large'
+function draw() {
+  const screen = location.hash.slice(1) || 'executions'
+  $('main').innerHTML = screen === 'run' ? run(false) : screen === 'approval' ? run(true) : screen === 'workflow' ? workflow() : executions()
+  const at = screen === 'workflow' ? 'Workflows' : 'Executions'
+  $('.side nav').innerHTML = ['Overview', 'Projects', 'Workflows', 'Executions', 'Agents', 'Settings'].map(n => `<a href="#${n === 'Workflows' ? 'workflow' : 'executions'}" aria-label="${n}" ${n === at ? 'aria-current="page"' : ''}>${icon(n, 18)}<span>${n}</span></a>`).join('')
+  for (const a of document.querySelectorAll('.mock a')) {
+    const set = a.parentElement.dataset.set
+    a.toggleAttribute('aria-current', set === 'screen' ? a.hash === '#' + screen : root.dataset[set] === a.dataset.value)
+  }
+}
+addEventListener('hashchange', () => { menu = -1; step = location.hash === '#approval' ? 5 : location.hash === '#workflow' ? 4 : 3; draw() })
+document.addEventListener('click', e => {
+  const set = e.target.closest('.mock [data-value]'), m = e.target.closest('[data-menu]'), s = e.target.closest('[data-step]'), t = e.target.closest('[data-tab]'), v = e.target.closest('[data-view]')
+  if (set) { e.preventDefault(); root.dataset[set.parentElement.dataset.set] = set.dataset.value } else if (m) menu = menu === +m.dataset.menu ? -1 : +m.dataset.menu
+  else if (s) { step = +s.dataset.step; menu = -1 } else if (t) tab = +t.dataset.tab; else if (v) view = +v.dataset.view; else if (menu >= 0) menu = -1; else return
+  draw()
+})
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-step]')) e.target.click() })
+step = location.hash === '#approval' ? 5 : location.hash === '#workflow' ? 4 : 3
+draw()
+</script>
+</body>
+</html>
