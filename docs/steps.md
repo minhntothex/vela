@@ -249,7 +249,7 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U18 | C3 | U17 | The Console colors, fonts and shared controls are in place in both themes, a running state no longer shares its color with the primary button, and every page works. | Accepted in `5c12f30` |
 | U19 | C4 | U18 | The sidebar, rail, page header, notifications, loading, failure and empty states follow the Console look. | Accepted in `97434c3` |
 | U20 | C3 | U18 | The run page follows the Console look: run strip with step names, decision above the steps, log in reach at 640×520, log budgets kept. | Assigned |
-| U21 | C4 | U19 | Executions and Overview show runs in columns that line up, with the reason of a failed run. | Assigned |
-| U22 | C4 | U21 | The workflow list, editor, YAML view and Run dialog follow the Console look. | Planned |
+| U21 | C4 | U19 | Executions and Overview show runs in columns that line up, with the reason of a failed run. | Accepted in `b01da65` |
+| U22 | C4 | U21 | The workflow list, editor, YAML view and Run dialog follow the Console look. | Assigned |
 | U23 | C3 | U20 | Projects, Agents and Settings follow the Console look. | Planned |
 | U24 | C4 | U22, U23 | Documentation matches, and all checks of U9 pass again, with the performance profile. | Planned |
