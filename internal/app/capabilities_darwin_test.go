@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -441,7 +442,7 @@ func TestSameRunControlsKeepTheRecord(t *testing.T) {
 			}
 			want := workflow.AgentRecord{Agent: "claude", Profile: c.profile.ID, Level: "workspace-write", Model: "m1"}
 			records := c.records(runID)
-			if len(records) != len(keys) || records[keys[0]] != want || records[keys[1]] != want {
+			if len(records) != len(keys) || !reflect.DeepEqual(records[keys[0]], want) || !reflect.DeepEqual(records[keys[1]], want) {
 				t.Fatalf("records %+v", records)
 			}
 			for _, change := range []func(*storage.Profile){
@@ -497,10 +498,10 @@ func TestRerunAndRunAgainRecordTheCurrentProfile(t *testing.T) {
 	check(t, err)
 	c.settled(child.ID, storage.Failed)
 	want := workflow.AgentRecord{Agent: "claude", Profile: p.ID, Level: "read-files", Model: "m2"}
-	if got := c.records(child.ID); got["first"] != want || got["second"] != want {
+	if got := c.records(child.ID); !reflect.DeepEqual(got["first"], want) || !reflect.DeepEqual(got["second"], want) {
 		t.Fatalf("child records %+v", got)
 	}
-	if got := c.records(parent); got["first"] != old["first"] {
+	if got := c.records(parent); !reflect.DeepEqual(got["first"], old["first"]) {
 		t.Fatalf("parent records changed: %+v", got)
 	}
 	c.refused("retry", parent, retryParent, errProfileChanged)
@@ -532,7 +533,7 @@ func TestRerunAndRunAgainRecordTheCurrentProfile(t *testing.T) {
 	check(t, err)
 	c.settled(again.ID, storage.Completed)
 	want.Model = "m3"
-	if got := c.records(again.ID); got["first"] != want {
+	if got := c.records(again.ID); !reflect.DeepEqual(got["first"], want) {
 		t.Fatalf("new run records %+v", got)
 	}
 }

@@ -52,11 +52,16 @@ type Adapter struct {
 	// What the thread may load besides the prompt. The zero value is all off.
 	ProjectInstructions bool
 	MCPServers          bool
-	Skills              bool
-	Transport           Transport
-	Model               string
-	Effort              string
+	// Servers limits MCPServers to these servers. Nil leaves every one.
+	Servers   []string
+	Skills    bool
+	Transport Transport
+	Model     string
+	Effort    string
 }
+
+// everyServer reports that the user's configuration alone decides what loads.
+func (a Adapter) everyServer() bool { return a.MCPServers && a.Servers == nil }
 
 var _ executor.Adapter = Adapter{}
 var versionLine = regexp.MustCompile(`^codex-cli ([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?)$`)

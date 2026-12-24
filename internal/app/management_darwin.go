@@ -103,6 +103,12 @@ func stored(err error) error {
 	return nil
 }
 
+var errExecutable = errors.New("Enter an absolute executable path or leave it blank to search PATH.")
+
+func validExecutable(path string) bool {
+	return path == "" || filepath.IsAbs(path) && !strings.ContainsAny(path, "\r\n")
+}
+
 func validName(name string) bool {
 	return len(name) <= 200 && strings.TrimSpace(name) != "" && !strings.ContainsAny(name, "\r\n\x00")
 }
@@ -131,7 +137,8 @@ func directory(path string) (string, error) {
 	return dir, nil
 }
 
-func projectPath(p storage.Project) (string, error) {
+// workingPath is the folder a run of the project works in.
+func workingPath(p storage.Project) (string, error) {
 	base, err := directory(p.Root)
 	if err != nil || base != p.Root || !fs.ValidPath(p.WorkingDirectory) {
 		return "", errPath
@@ -143,6 +150,15 @@ func projectPath(p storage.Project) (string, error) {
 	rel, err := filepath.Rel(base, dir)
 	if err != nil || !filepath.IsLocal(rel) {
 		return "", errPath
+	}
+	return dir, nil
+}
+
+// projectPath is workingPath with the project's context files in place.
+func projectPath(p storage.Project) (string, error) {
+	dir, err := workingPath(p)
+	if err != nil {
+		return "", err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -211,8 +227,8 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 		return storage.Profile{}, errInvalid
 	case !slices.Contains([]string{"codex", "claude"}, p.Agent):
 		return storage.Profile{}, errors.New("Choose Claude Code or Codex.")
-	case p.Executable != "" && (!filepath.IsAbs(p.Executable) || strings.ContainsAny(p.Executable, "\r\n")):
-		return storage.Profile{}, errors.New("Enter an absolute executable path or leave it blank to search PATH.")
+	case !validExecutable(p.Executable):
+		return storage.Profile{}, errExecutable
 	}
 	if err := checkCapabilities(p.Agent, p); err != nil {
 		return storage.Profile{}, err
@@ -223,6 +239,10 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 	if err := adapters.ValidateOptions(p.Agent, p.Model, p.Effort); err != nil {
 		return storage.Profile{}, err
 	}
+	if !p.MCPServers {
+		p.MCPServerNames = nil
+	}
+	p.MCPServerNames = serverNames(p.MCPServerNames)
 	v, err := m.db.PutProfile(ctx, p)
 	if errors.Is(err, storage.ErrStale) {
 		return storage.Profile{}, errors.New("This profile no longer exists. Reopen Agents.")

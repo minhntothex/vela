@@ -127,6 +127,9 @@ var migrations = []string{
 	// No table changes. Profiles and snapshots gained levels and switches that
 	// an older app would ignore and so run wider than reviewed; it must refuse.
 	`SELECT 1;`,
+	// No table changes. Profiles and snapshots gained a list of chosen MCP
+	// servers that an older app would ignore and so start every server.
+	`SELECT 1;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

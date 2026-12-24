@@ -315,6 +315,19 @@ export interface RunResult {
 }
 
 /**
+ * ServerList holds server names only: no command, address, argument or variable
+ * of a server leaves the backend.
+ */
+export interface ServerList {
+    "names": string[] | null;
+
+    /**
+     * Unreadable names the projects whose .mcp.json Vela cannot use.
+     */
+    "unreadable": string[] | null;
+}
+
+/**
  * StepCapabilities is what an agent step may do and load, so the interface does
  * not have to read it out of the policy text.
  */
@@ -323,6 +336,11 @@ export interface StepCapabilities {
     "level": string;
     "projectInstructions"?: boolean;
     "mcpServers"?: boolean;
+
+    /**
+     * MCPServerNames are the chosen servers; absent means every server.
+     */
+    "mcpServerNames"?: string[] | null;
     "skills"?: boolean;
     "editWithoutAsking"?: boolean;
     "model"?: string;

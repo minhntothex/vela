@@ -29,10 +29,12 @@ type Profile struct {
 	// field is off.
 	EditWithoutAsking bool `json:"editWithoutAsking,omitempty"`
 	// The switches. Each is off when its field is absent.
-	ProjectInstructions bool     `json:"projectInstructions,omitempty"`
-	MCPServers          bool     `json:"mcpServers,omitempty"`
-	Skills              bool     `json:"skills,omitempty"`
-	EnvironmentRefs     []string `json:"environmentRefs"`
+	ProjectInstructions bool `json:"projectInstructions,omitempty"`
+	MCPServers          bool `json:"mcpServers,omitempty"`
+	// MCPServerNames limits MCPServers to these servers. Absent means every one.
+	MCPServerNames  []string `json:"mcpServerNames,omitempty"`
+	Skills          bool     `json:"skills,omitempty"`
+	EnvironmentRefs []string `json:"environmentRefs"`
 }
 
 type Preferences struct {

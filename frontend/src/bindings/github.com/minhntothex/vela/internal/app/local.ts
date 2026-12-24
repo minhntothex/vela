@@ -29,6 +29,15 @@ export function DetectProfile(id: string): $CancellablePromise<$models.Detection
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Local.DetectProfile", id);
 }
 
+/**
+ * MCPServerNames lists the servers a profile can choose from. Claude Code's come
+ * from the .mcp.json of every added project and nothing runs. Codex's come from
+ * its configuration, which takes running the executable, so Vela asks first.
+ */
+export function MCPServerNames(agent: string, executable: string): $CancellablePromise<$models.ServerList> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Local.MCPServerNames", agent, executable);
+}
+
 export function PreviewCleanup(): $CancellablePromise<$models.CleanupPreview> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Local.PreviewCleanup");
 }
