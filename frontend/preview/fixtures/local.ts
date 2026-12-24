@@ -11,14 +11,16 @@ export const PreviewCleanup = serve((): CleanupPreview =>
 export const ConfirmCleanup = serve((_token: string, _confirmed: boolean): void => {})
 
 export const MCPServerNames = serve((agent: string, _executable: string): ServerList =>
-  ({ names: agent === 'codex' ? ['docs', 'search'] : ['browser', 'tickets'], unreadable: [] }))
+  agent === 'codex' ? { names: ['docs', 'search'], unreadable: [] } : { names: ['browser', 'tickets'], unreadable: ['beacon'] })
 
+// Operator's check fails and Scout is signed out, so the list shows every kind of line.
 export const DetectProfile = serve((id: string): Detection => {
   const profile = world.profiles.find(item => item.id === id)!
+  if (id === 'operator') throw new Error('Enter an absolute executable path or leave it blank to search PATH.')
   const codex = profile.agent === 'codex'
   return {
     profileIds: [id], path: profile.executable || `/usr/local/bin/${profile.agent}`,
-    version: codex ? '0.179.0' : '2.1.346', authentication: codex ? 'Unknown' : 'Available',
+    version: codex ? '0.179.0' : '2.1.346', authentication: codex ? 'Unknown' : id === 'scout' ? 'Unavailable' : 'Available',
     interrupt: 'Available', permissions: codex ? 'Unavailable' : 'Unknown', questions: 'Unknown',
   }
 })

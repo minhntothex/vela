@@ -28,6 +28,8 @@ const profiles: Profile[] = [
   { id: 'scout', name: 'Scout', agent: 'claude', executable: '', model: 'haiku', effort: 'low', permission: 'read-only', environmentRefs: [] },
   { id: 'auditor', name: 'Auditor with every Codex switch turned on', agent: 'codex', executable: '', model: 'gpt-6-luna', effort: 'xhigh',
     permission: 'read-only', projectInstructions: true, mcpServers: true, skills: true, environmentRefs: [] },
+  { id: 'triage', name: 'Triage', agent: 'claude', executable: '', model: 'haiku', effort: 'medium', permission: 'read-only',
+    projectInstructions: true, mcpServers: true, mcpServerNames: ['browser', 'retired-search'], environmentRefs: [] },
 ]
 
 const file = (Source: OutputSource, Filename: string, Values?: string[]): Output =>
