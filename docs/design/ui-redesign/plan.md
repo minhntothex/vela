@@ -2,7 +2,7 @@
 
 [Design studies](README.md) · [Steps and status](../../steps.md#ui-redesign) · [Roadmap](../../../backlogs/roadmap.md)
 
-v2.0.0 gives the existing React app the Harbor look with Tailwind CSS and shadcn/ui. The backend, the bindings and what each screen can do stay the same.
+v2.0.0 gives the existing React app the Harbor look with Tailwind CSS and shadcn/ui. The backend and what each screen can do changed only where the user asked for it: see the [first round of changes](change-round-1.md), which wins over this page.
 
 ## Source of the design
 
@@ -18,10 +18,10 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 
 ## Rules for every step
 
-1. Behavior, wording of errors, keyboard access, focus order and accessible names stay the same.
-2. Tests and window smokes find elements by class, role and name. Keep `.wf*`, `.em*`, `.wf-run`, `.management`, `.choices`, `.state`, `.run-id`, `.step-heading h3`, `.condition-line`, `.toast`, `.brand`, `main h1`, `main [role=status]` and `main[data-theme]` in the markup, even where they no longer carry styles. Do not edit a test or `cmd/desktop/smoke.js` to make a step pass. If one checks only the old look, report it.
+1. Except where a change request says otherwise, behavior, wording of errors, keyboard access, focus order and accessible names stay the same.
+2. Tests and window smokes find elements by class, role and name. Keep `.wf*`, `.em*`, `.wf-run`, `.management`, `.choices`, `.state`, `.run-id`, `.step-heading h3`, `.condition-line`, `.toast`, `.brand`, `main h1`, `main [role=status]` and `main[data-theme]` in the markup, even where they no longer carry styles. Edit a test or `cmd/desktop/smoke.js` only where a change request changes what it checks, and say so. If one checks only the old look, report it.
 3. Page titles stay `h2`. The `h1` still reads "Vela" as text, next to the drawn wordmark. The connection status stays visible. Settings keeps Appearance and Keyboard shortcuts.
-4. Native `<select>`, `<dialog>` and `<details>` stay. Add a shadcn/ui component only when a screen uses it. No animation or icon package.
+4. Native `<select>`, `<dialog>` and `<details>` stay, except where a list shows project logos. Add a shadcn/ui component only when a screen uses it. No animation or icon package.
 5. The window can shrink to 640×520. Nothing overflows sideways, the sidebar becomes a rail, the step list becomes a select, and **Allow tool** and **Deny tool** stay in view.
 6. Text contrast is at least 4.5:1 in both themes. Focus is always visible. State is never shown by color alone.
 7. The app works after every step. Screens not yet moved keep their old layout with the new colors.
@@ -36,7 +36,7 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 
 ## Layout decisions
 
-- **Shell.** Sidebar 172 px, rail 56 px. The panel button sits at the left of the page header. The sidebar foot holds the theme switch, the connection status and the version, so the full-width footer goes away. The active project moves to the right of the page header and still opens Projects.
+- **Shell.** Sidebar 172 px, rail 56 px. The panel button sits at the left of the page header. The version follows the wordmark, and the sidebar foot holds the connection status.
 - **Monitor.** Steps on the left, the inspector in the middle, a decision column on the right. The column appears only when an approval, a question, a permission request or a loop limit is waiting. Below 1000 px it stacks above the inspector, as it does now. Logs, Resolved inputs and Artifacts stay tabs. The drawing shows the log below the report; that would change behavior, so it waits for a change request.
 - **Workflows.** Steps on the left, the form in the middle, outputs in the existing resizable panel.
 - **Other screens.** One scrolling column with hairline rows, without cards.
@@ -88,7 +88,7 @@ The user's requests while previewing are listed here, with a decision and the st
 
 | Date | Request | Decision |
 |---|---|---|
-| | None yet | |
+| 2026-12-24 | Fifteen changes to the app and its screens, with loading, failures, routes, project logos and MCP servers | Agreed. [First round of changes](change-round-1.md), U10 to U17 |
 
 ## Release
 
