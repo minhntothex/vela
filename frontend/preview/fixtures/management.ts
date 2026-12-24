@@ -27,8 +27,11 @@ export const RemoveProject = serve((id: string): void => {
   if (world.active === id) world.active = ''
 })
 
-// The made-up projects have no folder, so none has a logo.
-export const ProjectLogo = serve((_id: string): string => '')
+// One made-up project has a logo and the others have none, so that both can be seen.
+const logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+  + '<rect width="24" height="24" rx="6" fill="#6d4bd8"/><path d="M6 17 12 6l6 11h-3l-3-6-3 6z" fill="#fff"/></svg>'
+export const ProjectLogo = serve((id: string): string =>
+  id === 'atlas' ? 'data:image/svg+xml,' + encodeURIComponent(logo) : '')
 
 export const ListProfiles = serve((): Profile[] => world.profiles)
 export const SaveProfile = serve((p: Profile): Profile => upsert(world.profiles, p, 'profile'))

@@ -16,7 +16,8 @@ test('a link opens its screen in its theme, even when the backend is slow', asyn
   await import('./main')
   await vi.waitFor(() => {
     expect(document.querySelector('main')?.dataset.theme).toBe('Dark')
-    expect(document.body.textContent).toContain('Loading pending decisions…')
+    // Overview's first section, still in its skeleton.
+    expect(document.body.textContent).toMatch(/Pending decisionsView pending\s*Loading/)
   }, { timeout: 10_000 })
   reset()
 })

@@ -395,6 +395,19 @@ test('exercises failure, retry, rejection feedback, linked rerun, and approval t
   await screen.findByText('5 of 5 steps completed')
 })
 
+test('says when tool requests cannot be checked, as one may be waiting', async () => {
+  execApi.GetRunSnapshot.mockResolvedValue({
+    runId: 'run-perm', workflowId: 'wf-1', workflowVersionId: 'ver-1', workflowName: 'Agent Flow', status: Status.Running,
+    nextStep: 0, lastSequence: 3, startedAt: '2026-01-01T10:00:00Z', updatedAt: '2026-01-01T10:00:10Z', inputs: {},
+    steps: [{ stepId: 'plan', position: 0, kind: 'agent', disabled: false, status: Status.Running, agent: 'claude', attempts: [] }],
+    approvals: [], pendingPermissions: [],
+  } satisfies RunDetail)
+  runsApi.PermissionInteractions.mockRejectedValue(new Error('boom'))
+
+  render(<LiveMonitor runId="run-perm" onBack={vi.fn()} />)
+  await screen.findByText('Could not check for tool requests.')
+})
+
 test('distinguishes workflow approvals from agent tool permissions and gates interactive controls on adapter support', async () => {
   const detail: RunDetail = {
     runId: 'run-perm',

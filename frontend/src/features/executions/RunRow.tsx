@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Status, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
+import { ProjectIcon } from '../../components/ProjectIcon'
 import { stateMarks } from '../../components/ui/state-mark'
-import { decisionLabel, formatDuration, formatWhen, shortRunId, statusClass, statusLabel } from './runFormat'
+import { decisionLabel, formatDuration, formatWhen, statusClass, statusLabel } from './runFormat'
 
 export function RunList({
   items,
@@ -43,10 +44,12 @@ export function RunList({
       return <li key={run.runId} className="border-b border-border">
         <button type="button" data-row={'executions/' + run.runId} onClick={() => onOpenRun(run.runId)}
           className="m-0 flex min-h-[52px] w-full flex-wrap items-center justify-start gap-x-3 gap-y-1 rounded-none px-1 py-[7px] text-left font-normal text-foreground hover:enabled:bg-muted">
-          <span className="run-id w-[82px] shrink-0 font-mono text-xs text-muted-foreground" title={run.runId}>#{shortRunId(run.runId)}</span>
           <span className="min-w-[180px] flex-1">
             <strong className="block truncate font-[550]" title={name}>{name}</strong>
-            <small className="block truncate text-xs text-muted-foreground" title={subtitle}>{subtitle}</small>
+            <small className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              {run.projectId && <ProjectIcon projectID={run.projectId} size={14} />}
+              <span className="min-w-0 truncate" title={subtitle}>{subtitle}</span>
+            </small>
           </span>
           <span className="ml-auto flex flex-wrap items-center justify-end gap-3">
             {decision && <span className="text-xs font-[550] whitespace-nowrap text-warning">{decision}</span>}

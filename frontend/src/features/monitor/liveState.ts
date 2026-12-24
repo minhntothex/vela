@@ -44,6 +44,7 @@ export function loadSavedSelection(runId: string): SavedSelection {
     const parsed = JSON.parse(raw) as SavedSelection
     return parsed && typeof parsed === 'object' ? parsed : {}
   } catch {
+    // Silent: the selection is only a convenience, and the run opens on its default step.
     return {}
   }
 }
@@ -52,7 +53,7 @@ export function saveSelection(runId: string, selection: SavedSelection) {
   try {
     window.sessionStorage.setItem(selectionPrefix + runId, JSON.stringify(selection))
   } catch {
-    // Ignore storage quota or restricted-mode errors.
+    // Silent: without storage (quota, restricted mode) only the remembered selection is lost.
   }
 }
 
@@ -194,8 +195,18 @@ export function liveRunProgress(detail: RunDetail) {
   const steps = detail.steps ?? []
   // A limit record is the result of a loop, not a step of the workflow.
   const counted = steps.filter(s => !s.limit)
-  const completed = counted.filter(s => s.status === Status.Completed || s.status === Status.Skipped).length
+  const count = (status: Status) => counted.filter(s => s.status === status).length
+  const completed = count(Status.Completed)
   const total = counted.length
+  const others = [
+    { word: 'skipped', steps: count(Status.Skipped) },
+    { word: 'failed', steps: count(Status.Failed) },
+    { word: 'interrupted', steps: count(Status.Interrupted) },
+    { word: 'cancelled', steps: count(Status.Cancelled) },
+  ].filter(other => other.steps)
+  // A settled step has ended, whatever the outcome.
+  const settled = others.reduce((sum, other) => sum + other.steps, completed)
+  const text = [`${completed} of ${total} steps completed`, ...others.map(other => `${other.steps} ${other.word}`)].join(' · ')
   // Cancelling a run at its loop limit marks the record, which is not a failed step.
   const failedIndex = steps.findIndex(s => !s.limit &&
     (s.status === Status.Failed || s.status === Status.Interrupted || s.status === Status.Cancelled))
@@ -205,7 +216,7 @@ export function liveRunProgress(detail: RunDetail) {
   const next = steps[detail.nextStep]
   const stopped = next?.loop ? next : undefined
   const current = running ?? failed ?? waiting ?? stopped ?? counted[counted.length - 1]
-  return { completed, total, failedIndex, current, status: detail.status }
+  return { counted, completed, settled, total, text, failedIndex, current, status: detail.status }
 }
 
 export function stepArtifacts(detail: RunDetail, step?: StepDetail, attempt?: AttemptDetail): ArtifactSummary[] {

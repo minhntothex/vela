@@ -108,7 +108,8 @@ test('groups loop steps by round and collapses the rounds that were not needed',
   expect(buttonNames(list)).toEqual(['fix · round 1', 'lint · round 1', 'review · round 1',
     'fix · round 2', 'lint · round 2', 'review · round 2', 'after'])
   // The limit record is neither counted nor selectable.
-  screen.getByText('10 of 10 steps completed')
+  screen.getByText('6 of 10 steps completed · 4 skipped')
+  expect(screen.getByRole('progressbar', { name: 'Step progress' }).children).toHaveLength(10)
 
   fireEvent.click(within(list).getByRole('button', { name: /lint · round 2/ }))
   screen.getByText('Its condition was not met. Failed check: inputs.lint (test: present).')

@@ -11,8 +11,12 @@ import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/intern
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Divider } from '../../components/Divider'
 import { Icon } from '../../components/Icon'
+import { LoadFailed } from '../../components/LoadState'
 import { moveSelection } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
+import { ProjectIcon } from '../../components/ProjectIcon'
+import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { Select } from '../../components/ui/select'
 import { stateMarks } from '../../components/ui/state-mark'
@@ -44,6 +48,7 @@ import {
 import { LimitPanel } from './LimitPanel'
 import { atLoopLimit, loopResult, stepName, stepRows } from './loopSteps'
 import { ResolvedInputsPanel } from './ResolvedInputsPanel'
+import { StepProgress } from './StepProgress'
 import './monitor.css'
 
 const batchEventName = 'vela:execution:batch'
@@ -85,7 +90,10 @@ export function LiveMonitor({
 }) {
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError] = useState<{ runId: string; error: unknown }>()
+  const [reload, setReload] = useState(0)
+  // A snapshot read that failed after the first; `busy` marks a retry under way.
+  const [stale, setStale] = useState<{ error: unknown; busy?: boolean }>()
   const [width, setWidth] = useState(19)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [rerunTrigger, setRerunTrigger] = useState<{ stepId: string; feedback: string; version: number } | null>(null)
@@ -100,7 +108,10 @@ export function LiveMonitor({
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [hasOlder, setHasOlder] = useState(false)
   const [logTruncated, setLogTruncated] = useState(false)
-  const [logError, setLogError] = useState('')
+  // `cursor` is where a catch-up stopped: the lines from there on are still missing.
+  const [logFailure, setLogFailure] = useState<{ kind: 'tail' | 'older' | 'latest'; cursor?: number; error: unknown; busy?: boolean }>()
+  const [logReload, setLogReload] = useState(0)
+  const logTargetRef = useRef('')
   const [prependState, setPrependState] = useState({ count: 0, version: 0 })
 
   const listRef = useRef<HTMLOListElement>(null)
@@ -145,6 +156,7 @@ export function LiveMonitor({
   const verdictArtifacts = verdictStep
     ? stepArtifacts(detail!, verdictStep, verdictStep.attempts?.[verdictStep.attempts.length - 1])
     : []
+  const verdict = verdictArtifacts.find(item => item.source === 'final_line')
   const activeAttemptIndex = activeStep && activeAttempt
     ? (activeStep.attempts ?? []).findIndex(a => a.id === activeAttempt.id)
     : -1
@@ -206,8 +218,9 @@ export function LiveMonitor({
     }
     const reqId = logRequestIdRef.current
     catchupInFlightRef.current = true
+    const from = startCursor ?? lastEndOffsetRef.current ?? 0
+    let nextCursor = from
     try {
-      let nextCursor = startCursor ?? lastEndOffsetRef.current ?? 0
       do {
         catchupDirtyRef.current = false
         for (let pageCount = 0; pageCount < 8; pageCount++) {
@@ -235,8 +248,14 @@ export function LiveMonitor({
         }
         nextCursor = lastEndOffsetRef.current ?? nextCursor
       } while (catchupDirtyRef.current && logRequestIdRef.current === reqId)
-    } catch {
-      // Keep already loaded logs visible; next event or manual refresh can retry.
+      // A catch-up that started later says nothing about the lines before its start.
+      setLogFailure(current => current?.kind === 'latest' && from <= current.cursor! ? undefined : current)
+    } catch (error) {
+      // The loaded lines stay, with the failure above them.
+      if (logRequestIdRef.current === reqId) {
+        setLogFailure(current => ({ kind: 'latest', error,
+          cursor: current?.kind === 'latest' ? Math.min(current.cursor!, nextCursor) : nextCursor }))
+      }
     } finally {
       catchupInFlightRef.current = false
     }
@@ -250,7 +269,7 @@ export function LiveMonitor({
     detailRef.current = null
     setDetail(null)
     setLoading(true)
-    setLoadError('')
+    setStale(undefined)
 
     let refreshDirty = false
     const refreshSnapshot = async () => {
@@ -265,12 +284,14 @@ export function LiveMonitor({
             try {
               const fresh = await GetRunSnapshot(runId)
               if (cancelled) return
+              setStale(undefined)
               if (!detailRef.current || fresh.lastSequence >= detailRef.current.lastSequence) {
                 detailRef.current = fresh
                 setDetail(fresh)
               }
-            } catch {
-              // Preserve existing snapshot on transient refresh failure.
+            } catch (error) {
+              // What is shown stays, with the failure above it.
+              if (!cancelled) setStale({ error })
             }
           } while (!cancelled && refreshDirty)
         } finally {
@@ -295,7 +316,14 @@ export function LiveMonitor({
             replayDirty = false
             while (!cancelled && detailRef.current) {
               const after = detailRef.current.lastSequence
-              const page = await ReplayRunEvents(runId, after, 200)
+              let page
+              try {
+                page = await ReplayRunEvents(runId, after, 200)
+              } catch {
+                // Silent: a new snapshot makes up for the replay, and reports its own failure.
+                needSnapshot = true
+                break
+              }
               if (cancelled || !detailRef.current) return needSnapshot
               const events = page.events ?? []
               if (!events.length) break
@@ -412,6 +440,7 @@ export function LiveMonitor({
         detailRef.current = snap
         setDetail(snap)
         setLoading(false)
+        setLoadError(undefined)
 
         const needRefresh = await replayFromCursor()
         if (cancelled) return
@@ -423,10 +452,10 @@ export function LiveMonitor({
           if (cancelled) return
           await processBatch(batch)
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
         // The service reports every storage failure alike, including an unverifiable condition record.
-        setLoadError('Unable to load execution snapshot. The run record may be unavailable or could not be verified.')
+        setLoadError({ runId, error })
         setLoading(false)
       }
     })()
@@ -436,7 +465,7 @@ export function LiveMonitor({
       refreshTriggerRef.current = () => Promise.resolve()
       unsubscribe()
     }
-  }, [runId, catchUpLogs])
+  }, [runId, catchUpLogs, reload])
 
   // Load bounded tail logs whenever the selected attempt or search/stream filter changes.
   useEffect(() => {
@@ -446,7 +475,12 @@ export function LiveMonitor({
     pendingLogChunksRef.current = []
     oldestCursorRef.current = 0
     lastEndOffsetRef.current = null
-    setLogError('')
+    const target = [runId, stepId, attemptId, stream, query].join('\n')
+    // A retry of the same read keeps the lines that arrived since, and its failure, with the
+    // focus on it, until it succeeds.
+    const retried = logTargetRef.current === target
+    logTargetRef.current = target
+    setLogFailure(current => retried && current?.kind === 'tail' ? { ...current, busy: true } : undefined)
     setLogTruncated(false)
     setHasOlder(false)
     setLoadingOlder(false)
@@ -460,7 +494,7 @@ export function LiveMonitor({
 
     logLoadingRef.current = true
     setLogLoading(true)
-    setLogEntries([])
+    if (!retried) setLogEntries([])
 
     void (async () => {
       try {
@@ -494,26 +528,26 @@ export function LiveMonitor({
         lastEndOffsetRef.current = hasGap ? page.endOffset : maxEnd
         logLoadingRef.current = false
 
+        setLogFailure(undefined)
         setLogEntries(merged.entries)
         setHasOlder(page.hasOlder)
         setLogTruncated(Boolean(page.truncated))
         setLogLoading(false)
 
         if (hasGap) void catchUpLogs(page.endOffset)
-      } catch {
+      } catch (error) {
         if (logRequestIdRef.current !== reqId) return
         logLoadingRef.current = false
         setLogLoading(false)
-        setLogError('Unable to load logs for this attempt.')
+        setLogFailure({ kind: 'tail', error })
       }
     })()
-  }, [runId, activeStep?.stepId, activeAttempt?.id, stream, query, catchUpLogs])
+  }, [runId, activeStep?.stepId, activeAttempt?.id, stream, query, catchUpLogs, logReload])
 
   async function handleLoadOlder() {
     if (!activeStep || !activeAttempt || loadingOlder || !hasOlder) return
     const reqId = logRequestIdRef.current
     setLoadingOlder(true)
-    setLogError('')
     try {
       const page = await ReadAttemptLogs({
         runId,
@@ -527,6 +561,7 @@ export function LiveMonitor({
         query,
       })
       if (logRequestIdRef.current !== reqId) return
+      setLogFailure(current => current?.kind === 'older' ? undefined : current)
       oldestCursorRef.current = page.nextCursor
       setHasOlder(page.hasOlder)
       setLogTruncated(Boolean(page.truncated))
@@ -540,9 +575,9 @@ export function LiveMonitor({
           return merged.entries
         })
       }
-    } catch {
+    } catch (error) {
       if (logRequestIdRef.current !== reqId) return
-      setLogError('Unable to load older log lines.')
+      setLogFailure({ kind: 'older', error })
     } finally {
       if (logRequestIdRef.current === reqId) setLoadingOlder(false)
     }
@@ -619,19 +654,20 @@ export function LiveMonitor({
     </div>
   )
 
-  if (loading && !detail) {
-    return <section className="em" aria-label={`Run ${runId}`}>
-      {header('Loading execution…', <span className={runIdClass}>{runId}</span>)}
-      <div className={detailClass}><p className="em-log-empty">Loading execution snapshot…</p></div>
-    </section>
-  }
-
-  if (loadError && !detail) {
+  // The failure comes first: it stays, with its button busy, while the read is tried again.
+  if (!detail && loadError?.runId === runId) {
     return <section className="em" aria-label={`Run ${runId}`}>
       {header('Execution unavailable', <span className={runIdClass}>{runId}</span>)}
       <div className={detailClass}>
-        <div className="em-error" role="alert">{loadError}</div>
+        <LoadFailed name="a verified record of this execution" error={loadError.error} loading={loading} refresh={() => setReload(n => n + 1)} />
       </div>
+    </section>
+  }
+
+  if (loading && !detail) {
+    return <section className="em" aria-label={`Run ${runId}`}>
+      {header('Execution', <span className={runIdClass}>{runId}</span>)}
+      <div className={detailClass}><Skeleton shape="lines" count={6} /></div>
     </section>
   }
 
@@ -653,7 +689,9 @@ export function LiveMonitor({
       detail.workflowName,
       <>
         <span className={runIdClass}>{detail.runId}</span>
-        {detail.projectName && <small>{detail.projectName}</small>}
+        {detail.projectName && <small className="inline-flex items-center gap-1">
+          {detail.projectId && <ProjectIcon projectID={detail.projectId} size={14} />}{detail.projectName}
+        </small>}
         {detail.parentRunId && (
           <Button variant="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
             Parent run #{detail.parentRunId.slice(0, 8)}
@@ -663,14 +701,12 @@ export function LiveMonitor({
           <Icon name="clock" size={13} />
           {formatElapsed(detail.startedAt, finishedAt, nowMs)}
         </small>
-        <span>{progress.completed} of {progress.total} steps completed</span>
-        <progress
-          className="h-1.5 w-24 appearance-none overflow-hidden rounded-full bg-border [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary"
-          value={progress.completed} max={Math.max(1, progress.total)} aria-label="Step progress" />
+        <span>{progress.text}</span>
+        <StepProgress steps={progress.counted} settled={progress.settled} text={progress.text} />
         <small>
-          {detail.status === Status.Completed
-            ? 'All steps completed'
-            : `Current step: ${progress.current ? stepName(progress.current) : '—'}`}
+          {detail.status !== Status.Completed
+            ? `Current step: ${progress.current ? stepName(progress.current) : '—'}`
+            : progress.completed === progress.total ? 'All steps completed' : 'Run completed'}
         </small>
       </>,
       <>
@@ -694,6 +730,13 @@ export function LiveMonitor({
       </div>
     )}
 
+    {stale && <div className="flex-none border-b border-border px-5 py-1 max-[701px]:px-3.5">
+      <LoadFailed name="the latest run state" error={stale.error} loading={stale.busy} refresh={() => {
+        setStale(current => current && { ...current, busy: true })
+        void refreshTriggerRef.current()
+      }} />
+    </div>}
+
     <div className="em-body" style={{ '--em-steps': width + '%' } as CSSProperties}>
       <div className="em-side flex min-h-0 flex-col overflow-auto empty:hidden">
         <DecisionPanel
@@ -704,9 +747,10 @@ export function LiveMonitor({
         />
         {waitingRecord && verdictStep && (
           <LimitPanel
+            key={verdict ? artifactKey(verdict) : 'none'}
             loop={waitingRecord.loop!}
             rounds={verdictStep.round!}
-            verdict={verdictArtifacts.find(item => item.source === 'final_line')}
+            verdict={verdict}
             onShowReport={showLastReport}
           />
         )}
@@ -815,10 +859,10 @@ export function LiveMonitor({
           </button>)}
         </div>}
 
-        {activeAttempt?.reason && <div className="em-error" role="alert">
-          <strong>Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
-          <p>{activeAttempt.reason}</p>
-        </div>}
+        {activeAttempt?.reason && <Notice className="flex-none">
+          <strong className="block">Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
+          <span className="block">{activeAttempt.reason}</span>
+        </Notice>}
 
         {activeAttempt?.uncertain && activeAttempt.status !== Status.Running && <div className="em-inline-note" role="status">
           Outcome uncertainty was flagged for this attempt. Review persisted state before repeating external actions.
@@ -845,7 +889,19 @@ export function LiveMonitor({
             loadingOlder={loadingOlder}
             hasOlder={hasOlder}
             truncated={logTruncated}
-            error={logError}
+            failure={logFailure && {
+              name: { tail: 'the log', older: 'older log lines', latest: 'the latest log lines' }[logFailure.kind],
+              error: logFailure.error,
+              loading: logFailure.kind === 'older' ? loadingOlder : logFailure.busy,
+              refresh: () => {
+                if (logFailure.kind === 'older') return void handleLoadOlder()
+                if (logFailure.kind === 'tail') return setLogReload(n => n + 1)
+                // One under way does not start where this one stopped: press again after it.
+                if (catchupInFlightRef.current) return
+                setLogFailure(current => current && { ...current, busy: true })
+                void catchUpLogs(logFailure.cursor)
+              },
+            }}
             query={query}
             stream={stream}
             onQueryChange={value => updateSelection({ query: value })}
@@ -870,6 +926,7 @@ export function LiveMonitor({
 
         {activeTab === 'inputs' && (
           <ResolvedInputsPanel
+            key={`${runId}:${activeStep.stepId}`}
             detail={detail}
             step={activeStep}
             refreshKey={detail.lastSequence}

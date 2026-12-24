@@ -4,7 +4,7 @@ import type { ArtifactPreview, FileSaveResult, ReplayPage, ResolvedStepInputs } 
 import type { LogEntry, LogPage } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Status, type HistoryPage, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Vela } from '../../Vela'
-import { formatTimestamp, type ExecutionBatch } from './liveState'
+import { formatTimestamp, statusClass, type ExecutionBatch } from './liveState'
 import { LiveMonitor } from './LiveMonitor'
 
 type BatchHandler = (ev: { name: string; data: unknown }) => void
@@ -1087,8 +1087,10 @@ test('opens on the failed step, says what it blocks and leads back to it', async
   const [, failed, blocked] = list.getAllByRole('button')
   expect(failed.getAttribute('aria-current')).toBe('step')
   expect(screen.queryByRole('button', { name: 'Inspect failure' })).toBeNull()
-  const progress = screen.getByRole('progressbar', { name: 'Step progress' }) as HTMLProgressElement
-  expect([progress.value, progress.max]).toEqual([1, 3])
+  const progress = screen.getByRole('progressbar', { name: 'Step progress' })
+  // The failed step counts as settled, not as completed.
+  expect([progress.getAttribute('aria-valuenow'), progress.getAttribute('aria-valuemax')]).toEqual(['2', '3'])
+  screen.getByText('1 of 3 steps completed · 1 failed')
 
   fireEvent.keyDown(failed, { key: 'ArrowDown' })
   expect(document.activeElement).toBe(blocked)
@@ -1154,4 +1156,174 @@ test('a decision that appears keeps focus and the log in place, and comes before
   expect(document.activeElement).toBe(log)
   const steps = screen.getByRole('list', { name: 'Execution steps' })
   expect(decision.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test.each([
+  { name: 'a skipped step between two completed ones', run: Status.Completed, steps: [Status.Completed, Status.Skipped, Status.Completed],
+    text: '2 of 3 steps completed · 1 skipped', settled: '3', summary: 'Run completed' },
+  { name: 'a failure in the middle', run: Status.Failed, steps: [Status.Completed, Status.Failed, Status.Pending],
+    text: '1 of 3 steps completed · 1 failed', settled: '2', summary: 'Current step: s1' },
+  { name: 'every step completed', run: Status.Completed, steps: [Status.Completed, Status.Completed],
+    text: '2 of 2 steps completed', settled: '2', summary: 'All steps completed' },
+  { name: 'no steps', run: Status.Pending, steps: [],
+    text: '0 of 0 steps completed', settled: '0', summary: 'Current step: —' },
+])('draws the progress of $name', async ({ run, steps, text, settled, summary }) => {
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail({
+    status: run,
+    nextStep: 0,
+    steps: steps.map((status, i) => ({ stepId: 's' + i, position: i, kind: 'command', disabled: false, status, attempts: [] })),
+  }))
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  const bar = await screen.findByRole('progressbar', { name: 'Step progress' })
+  screen.getByText(text)
+  screen.getByText(summary)
+  expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual([settled, String(steps.length)])
+  expect(bar.getAttribute('aria-valuetext')).toBe(text.replace(' · ', ', '))
+  // One segment for each step in order, none of them read out.
+  const segments = [...bar.children]
+  expect(segments.map(el => el.getAttribute('data-state'))).toEqual(
+    steps.length ? steps.map(status => statusClass(status)) : ['Pending'])
+  expect(segments.every(el => el.getAttribute('aria-hidden') === 'true')).toBe(true)
+})
+
+test('a first load shows a skeleton, and its failure can be tried again without losing focus', async () => {
+  let release!: (detail: RunDetail) => void
+  api.GetRunSnapshot
+    .mockRejectedValueOnce(new Error('record unavailable, changed or in use'))
+    .mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    .mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockResolvedValue(noLogs)
+
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  screen.getByText('Loading')
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  expect(screen.queryByText('Loading')).toBeNull()
+
+  retry.focus()
+  fireEvent.click(retry)
+  await waitFor(() => expect(retry.getAttribute('aria-busy')).toBe('true'))
+  expect(document.activeElement).toBe(retry)
+  await act(async () => release(makeRunDetail()))
+  await screen.findByRole('heading', { level: 2, name: 'Feature delivery' })
+})
+
+test('a refresh that fails keeps the run on screen and can be tried again', async () => {
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockResolvedValue(noLogs)
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByRole('heading', { level: 3, name: 'implement' })
+
+  api.GetRunSnapshot.mockRejectedValue(new Error('boom'))
+  await act(async () => {
+    emitBatch({ runId: 'run-live', lastSequence: 8, events: [
+      { runId: 'run-live', sequence: 8, status: Status.AwaitingApproval, recordedAt: '2026-01-01T10:01:30Z' },
+    ] })
+  })
+  expect((await screen.findByRole('alert', {})).textContent).toContain('Could not load the latest run state.')
+  screen.getByRole('heading', { level: 3, name: 'implement' })
+
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail({ lastSequence: 9 }))
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull())
+})
+
+test('a replay that fails is made up for by a snapshot, and later batches are still handled', async () => {
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockResolvedValue(noLogs)
+  api.ReplayRunEvents.mockRejectedValue(new Error('boom'))
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await waitFor(() => expect(api.GetRunSnapshot).toHaveBeenCalledTimes(2))
+
+  await act(async () => {
+    emitBatch({ runId: 'run-live', lastSequence: 8, events: [
+      { runId: 'run-live', sequence: 8, status: Status.AwaitingApproval, recordedAt: '2026-01-01T10:01:30Z' },
+    ] })
+  })
+  await waitFor(() => expect(api.GetRunSnapshot.mock.calls.length).toBeGreaterThan(2))
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('a log that fails to load says so instead of being empty, and so do older lines', async () => {
+  const line = (offset: number, text: string): LogEntry =>
+    ({ offset, endOffset: offset + 1, seq: offset, stream: 'stdout', text, timestamp: '2026-01-01T10:00:42Z' })
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockRejectedValueOnce(new Error('boom'))
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByText(/Could not load the log\./)
+  expect(screen.queryByText('No log lines yet.')).toBeNull()
+
+  api.ReadAttemptLogs.mockResolvedValueOnce({ ...noLogs, entries: [line(2, 'newer line')], endOffset: 3, hasOlder: true })
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByText('newer line')
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+
+  api.ReadAttemptLogs.mockRejectedValueOnce(new Error('boom'))
+  fireEvent.click(screen.getByRole('button', { name: 'Load older' }))
+  await screen.findByText(/Could not load older log lines\./)
+  screen.getByText('newer line')
+
+  api.ReadAttemptLogs.mockResolvedValueOnce({ ...noLogs, entries: [line(1, 'older line')] })
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByText('older line')
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+})
+
+const chunk = (seq: number, offset: number, text: string) => ({
+  runId: 'run-live', stepId: 'implement', attemptId: 'att-impl-2', seq, stream: 'stdout', text,
+  offset, endOffset: offset + 20, timestamp: '2026-01-01T10:00:42Z',
+})
+
+test('a retried catch-up reads from where it failed, past what arrived since', async () => {
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockResolvedValue({ ...noLogs, endOffset: 100 })
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByRole('heading', { level: 3, name: 'implement' })
+  // With a filter, a later batch cannot show that lines are missing.
+  fireEvent.change(screen.getByLabelText('Filter stream'), { target: { value: 'stdout' } })
+  await screen.findByText('No matching log lines.')
+
+  api.ReadAttemptLogs.mockRejectedValueOnce(new Error('boom'))
+  await act(async () => { emitBatch({ runId: 'run-live', logsDropped: 2, logs: [] }) })
+  await screen.findByText(/Could not load the latest log lines\./)
+  await act(async () => { emitBatch({ runId: 'run-live', logs: [chunk(9, 500, 'a later line')] }) })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull())
+  expect(api.ReadAttemptLogs).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 100, backward: false }))
+})
+
+test('retrying a log that failed keeps the lines that arrived since', async () => {
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockRejectedValue(new Error('boom'))
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  await screen.findByText(/Could not load the log\./)
+  await act(async () => { emitBatch({ runId: 'run-live', logs: [chunk(3, 0, 'a live line')] }) })
+  await screen.findByText('a live line')
+
+  const reads = api.ReadAttemptLogs.mock.calls.length
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+  expect(api.ReadAttemptLogs.mock.calls.length).toBe(reads + 1)
+  screen.getByText(/Could not load the log\./)
+  screen.getByText('a live line')
+})
+
+test.each([
+  { tab: 'Artifacts (1)', read: 'PreviewArtifact', name: 'a verified artifact preview', shown: 'Delivery Plan',
+    reply: { content: 'Delivery Plan', format: 'text', binary: false, truncated: false } },
+  { tab: 'Resolved inputs', read: 'GetResolvedStepInputs', name: 'the resolved inputs', shown: 'Write the plan',
+    reply: { runId: 'run-live', stepId: 'plan', kind: 'agent', inputs: {}, prompt: 'Write the plan', pending: [] } },
+] as const)('$tab that fails to load says so and can be tried again', async ({ tab, read, name, shown, reply }) => {
+  api.GetRunSnapshot.mockResolvedValue(makeRunDetail())
+  api.ReadAttemptLogs.mockResolvedValue(noLogs)
+  api[read].mockRejectedValueOnce(new Error('boom')).mockResolvedValue(reply)
+  render(<LiveMonitor runId="run-live" onBack={vi.fn()} />)
+  const steps = within(await screen.findByRole('list', { name: 'Execution steps' }))
+  fireEvent.click(steps.getAllByRole('button')[0])
+  fireEvent.click(screen.getByRole('tab', { name: tab }))
+
+  await screen.findByText(new RegExp('Could not load ' + name))
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByText(shown)
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
 })
