@@ -27,6 +27,7 @@ const preview = { workspace: '/demo', token: 'ticket', steps: [
 
 beforeEach(() => {
   vi.resetAllMocks()
+  window.history.replaceState(null, '', '/')
   api.ActiveProject.mockResolvedValue('p')
   api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)

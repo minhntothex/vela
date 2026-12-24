@@ -378,7 +378,7 @@ test('exercises failure, retry, rejection feedback, linked rerun, and approval t
 
   // 4. Vela navigates to the linked child run with its fresh approval gate and parent link.
   await screen.findByLabelText('Run run-child', { selector: 'section' })
-  expect(window.location.hash).toBe('#/runs/run-child')
+  expect(window.location.hash).toBe('#/executions/run-child')
   const parentLink = await screen.findByText(/Parent run #run-pare/, { selector: 'button' })
   buttonRole(parentLink, /Parent run #run-pare/)
 
@@ -739,7 +739,7 @@ test('enables Pause immediately while a retried run is still executing and opens
   fireEvent.click(within(confirmRerun).getByRole('button', { name: 'Confirm' }))
 
   await loadedRun('run-live-child', 'Live Control Flow')
-  expect(window.location.hash).toBe('#/runs/run-live-child')
+  expect(window.location.hash).toBe('#/executions/run-live-child')
   const childPause = buttonRole(await screen.findByText('Pause', { selector: 'button' }), 'Pause') as HTMLButtonElement
   expect(childPause.disabled).toBe(false)
   fireEvent.click(childPause)

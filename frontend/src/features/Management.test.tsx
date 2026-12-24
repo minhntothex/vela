@@ -9,6 +9,7 @@ vi.mock('@wailsio/runtime', () => ({ Call: { ByName: invoke } }))
 let projects: Project[], profiles: Profile[], active: string, settings: Preferences
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/')
   projects = []
   profiles = []
   active = ''
@@ -73,7 +74,7 @@ test('profile Save displays approved causes and hides arbitrary service errors',
   expect(screen.queryByText(/private diagnostic/)).toBeNull()
 })
 
-test('selects a picked workspace and reflects removal in the sidebar', async () => {
+test('selects a picked workspace and removes it after confirmation', async () => {
   await start('Projects')
   await click('Add project')
   change('Project name', 'Demo')
@@ -81,16 +82,15 @@ test('selects a picked workspace and reflects removal in the sidebar', async () 
   await screen.findByDisplayValue('/demo')
   change(/Context files/, 'rules=rules.md')
   await click('Save and select')
-  await screen.findByText('feature/demo')
+  await screen.findByRole('button', { name: 'Remove Demo' })
   expect(projects[0].contextFiles).toEqual({ rules: 'rules.md' })
   expect(active).toBe('p1')
   cleanup()
   await start('Projects')
-  await screen.findByText('feature/demo')
   await click('Remove Demo')
   expect(projects).toHaveLength(1)
   await click('Confirm removal')
-  await screen.findByText('Select project')
+  await screen.findByText('Add a project to run workflows in it.')
   expect(projects).toHaveLength(0)
 })
 
@@ -376,4 +376,26 @@ test('a removed profile leaves focus on the button that adds one', async () => {
   await press('Remove Old')
   await press('Confirm removal')
   await focused('Add profile')
+})
+
+test('a profile page takes focus and gives it back to its row', async () => {
+  profiles = [{ id: 'c1', name: 'Old', agent: 'claude', executable: '', model: '', effort: '', permission: 'read-only', environmentRefs: [] }]
+  await start('Agents')
+  const edit = () => screen.getByRole('button', { name: 'Edit' })
+  const press = (button: Element) => { (button as HTMLElement).focus(); fireEvent.click(button) }
+  await screen.findByText('Old')
+  press(edit())
+  expect(window.location.hash).toBe('#/agents/c1')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Profile name')))
+  press(screen.getByRole('button', { name: 'Cancel' }))
+  expect(window.location.hash).toBe('#/agents')
+  await waitFor(() => expect(document.activeElement).toBe(edit()))
+})
+
+test('an address without its record offers the way back to the list', async () => {
+  window.history.replaceState(null, '', '/#/agents/gone')
+  render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })}/>)
+  await screen.findByText('Could not load the profile.')
+  await click('Back to agents')
+  expect(window.location.hash).toBe('#/agents')
 })

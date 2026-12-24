@@ -3,7 +3,8 @@ import * as executions from '../../bindings/github.com/minhntothex/vela/internal
 import { Status, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
 import { Button } from '../../components/ui/button'
-import { RecentProjects, Section } from '../Management'
+import { RecentProjects } from '../Projects'
+import { Section } from '../shared'
 import { RunList } from '../executions/RunRow'
 import { blankFilter, EXECUTIONS_UPDATED_EVENT } from '../executions/runFormat'
 

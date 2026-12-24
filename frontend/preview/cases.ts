@@ -1,4 +1,4 @@
-import type { Screen } from '../src/features/Screens'
+import type { Screen } from '../src/route'
 import { seedWorld } from './seed'
 import { reset, startTicker, world, type Mode } from './world'
 
@@ -26,6 +26,7 @@ export const cases = {
   empty: { title: 'Empty app', screen: 'Overview', empty: true },
   errors: { title: 'Backend calls that fail', screen: 'Workflows', mode: 'errors' },
   slow: { title: 'Slow backend calls', screen: 'Overview', mode: 'slow' },
+  loading: { title: 'First loads that never finish', screen: 'Projects', mode: 'loading' },
 } satisfies Record<string, Case>
 
 export type CaseID = keyof typeof cases
@@ -45,8 +46,7 @@ export function openCase(id: CaseID, theme: string, { lines = 100_000, delay = 2
   for (const key of Object.keys(window.sessionStorage)) {
     if (key.startsWith('vela:')) window.sessionStorage.removeItem(key)
   }
-  // The app opens a run from the hash.
-  window.history.replaceState(null, '', window.location.pathname + window.location.search
-    + (chosen.run ? '#/runs/' + chosen.run : ''))
+  // The app shows the page that the hash names.
+  window.history.replaceState(null, '', chosen.run ? '#/runs/' + chosen.run : '#/' + chosen.screen!.toLowerCase())
   return chosen
 }

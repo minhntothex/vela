@@ -29,7 +29,7 @@ interface Log {
   command: boolean
 }
 
-export type Mode = 'ok' | 'errors' | 'slow'
+export type Mode = 'ok' | 'errors' | 'slow' | 'loading'
 
 function empty() {
   return {
@@ -95,6 +95,7 @@ export function serve<A extends unknown[], R>(call: (...args: A) => R, startup =
     if (!startup || world.started) {
       if (world.mode === 'slow') await new Promise(resolve => setTimeout(resolve, world.delay))
       if (world.mode === 'errors') throw new Error('The preview backend is set to fail.')
+      if (world.mode === 'loading') await new Promise(() => {})
     }
     return structuredClone(call(...structuredClone(args)))
   }
