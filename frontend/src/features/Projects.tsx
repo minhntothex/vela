@@ -18,10 +18,10 @@ async function projects() { return (await api.ListProjects()) ?? [] }
 
 // The last three on Overview, each opening its project. `open` leads to the list.
 export function RecentProjects({ projects, open }: { projects: Project[]; open: () => void }) {
-  if (!projects.length) return <Button type="button" variant="link" className="mt-2" onClick={open}>Manage projects</Button>
+  if (!projects.length) return <Button type="button" variant="link" className="mx-4 my-2" onClick={open}>Manage projects</Button>
   return projects.slice(-3).reverse().map(p =>
     <button type="button" key={p.id} onClick={() => go('Projects', p.id)}
-      className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-1 py-[7px] text-left font-normal text-foreground hover:enabled:bg-muted">
+      className="m-0 flex min-h-[52px] w-full items-center justify-start gap-3 rounded-none border-b border-border px-4 py-[7px] text-left font-normal text-foreground last:border-b-0 hover:enabled:bg-foreground/4">
       <ProjectIcon projectID={p.id} />
       <strong className="block min-w-0 flex-1 truncate font-medium" title={p.name}>{p.name}</strong>
       <small className="block max-w-[55%] truncate" title={p.workingDirectory}>{p.workingDirectory}</small>

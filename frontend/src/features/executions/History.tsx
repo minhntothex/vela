@@ -7,10 +7,10 @@ import { LoadFailed, useLoad } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
 import { ProjectIcon } from '../../components/ProjectIcon'
 import { SearchMenu, type Choice } from '../../components/SearchMenu'
-import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Select } from '../../components/ui/select'
+import { cn } from '../../lib/utils'
 import { PROJECTS_CHANGED } from '../shared'
 import { RunList } from './RunRow'
 import { blankFilter, EXECUTIONS_UPDATED_EVENT, runStatusOptions } from './runFormat'
@@ -185,9 +185,11 @@ export function History({
   const hasFilters = Boolean(query.trim() || projectId || workflowId || status || timeWindow || pendingOnly)
   // No empty message while another answer is awaited or beside a failure.
   const rows = page && (page.items.length > 0 || (!loading && failure === undefined)) ? page.items : undefined
+  // Rows, or the skeleton that stands for them.
+  const listed = rows !== undefined || failure === undefined
 
   return <div className={fill}>
-    <div className="flex flex-none flex-col gap-2 border-b border-border pt-3.5 pb-3 text-[13px]">
+    <div className="flex flex-none flex-col gap-2 pt-3.5 pb-3 text-[13px]">
       <div className="flex items-center gap-3">
         <Input
           className="min-w-0 flex-1 appearance-none"
@@ -256,9 +258,13 @@ export function History({
       <LoadFailed name="execution history" error={failure} loading={loading} refresh={() => fetchRuns(true)} />
     </div>}
 
-    <div ref={scroller} role="region" aria-label="Run history" tabIndex={0} className="scroll min-h-[156px] flex-1 basis-0">
-      {rows ? <RunList label="Runs" items={rows} empty="No matching executions." onOpenRun={openRun} />
-        : failure === undefined && <Skeleton />}
+    {/* The outer box takes the room left; the panel ends after its last row and scrolls when there are more. */}
+    <div className="flex min-h-[156px] flex-1 basis-0 flex-col">
+      {/* The scroll padding keeps a row focused by keyboard out from under the column heads. */}
+      <div ref={scroller} role="region" aria-label="Run history" tabIndex={0}
+        className={cn('scroll min-h-0 flex-initial', listed && 'scroll-pt-10 rounded-xl border border-border bg-card')}>
+        {listed && <RunList head label="Runs" items={rows} empty="No matching executions." onOpenRun={openRun} />}
+      </div>
     </div>
 
     <nav className="flex flex-none flex-wrap items-center justify-between gap-3 pt-2.5" aria-label="History pagination">

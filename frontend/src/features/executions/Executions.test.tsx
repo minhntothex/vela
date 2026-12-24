@@ -358,10 +358,15 @@ test('a history row names a loop step and keeps any other step ID', () => {
   render(<RunList items={[{ ...at, currentStepName: 'fix · round 2' }, { ...at, runId: 'run-plain' }]}
     empty="None" onOpenRun={vi.fn()} />)
   const [loop, plain] = screen.getAllByRole('listitem')
-  expect(loop.textContent).toContain('2/4 steps · fix · round 2 · timeout')
+  expect(loop.textContent).toContain('2/4 steps fix · round 2')
   expect(loop.textContent).not.toContain('fix-r2')
-  expect(plain.textContent).toContain('2/4 steps · Step fix-r2 · timeout')
+  expect(within(loop).getByTitle('fix · round 2').textContent).toBe('fix · round 2')
+  expect(within(loop).getByTitle('timeout').textContent).toBe('timeout')
+  expect(plain.textContent).toContain('2/4 steps Step fix-r2')
+  expect(within(plain).getByTitle('Step fix-r2').textContent).toBe('Step fix-r2')
+  expect(within(plain).getByTitle('timeout').textContent).toBe('timeout')
 })
+
 
 test('a history row shows the state as a sign and a word and titles the text it may cut', () => {
   const run = { ...fixtureRuns[1], status: Status.Failed, workflowName: 'Feature delivery', failureReason: 'exit status 1' }
@@ -371,7 +376,7 @@ test('a history row shows the state as a sign and a word and titles the text it 
   expect(state.textContent).toBe('Failed')
   expect(state.querySelector('svg[aria-hidden]')).toBeTruthy()
   screen.getByTitle('Feature delivery')
-  screen.getByTitle(/· exit status 1$/)
+  expect(screen.getByTitle('exit status 1').textContent).toBe('exit status 1')
 })
 
 test('shows live elapsed duration instead of 0s for running runs in history rows', () => {

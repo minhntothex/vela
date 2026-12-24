@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as executions from '../../bindings/github.com/minhntothex/vela/internal/app/executions'
 import * as management from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import { Status, type Project, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
@@ -7,9 +7,19 @@ import { LoadFailed } from '../../components/LoadState'
 import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { RecentProjects } from '../Projects'
-import { PROJECTS_CHANGED, Section } from '../shared'
-import { RunList } from '../executions/RunRow'
+import { PROJECTS_CHANGED } from '../shared'
+import { RunList, skeletonInPanel } from '../executions/RunRow'
 import { blankFilter, EXECUTIONS_UPDATED_EVENT } from '../executions/runFormat'
+
+const panel = 'overflow-hidden rounded-xl border border-border bg-card'
+
+// A section is its title above one panel.
+function Title({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className="mt-[22px] mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-3">
+    <h3 className="text-[14px]">{title}</h3>
+    {children}
+  </div>
+}
 
 interface OverviewState {
   pending: RunSummary[]
@@ -88,34 +98,37 @@ export function Overview({
   }, [])
 
   const runs = (label: string, items: RunSummary[] | undefined, empty: string) =>
-    items ? <RunList label={label} items={items} empty={empty} onOpenRun={openRun} /> : <Skeleton count={2} />
+    <div className={panel}><RunList label={label} items={items} empty={empty} onOpenRun={openRun} /></div>
 
   // Also the shape of the first load, with a skeleton in the place of each section.
   const sections = (shown?: OverviewState) => <>
-    <Section title="Pending decisions">
+    <Title title="Pending decisions">
       <Button type="button" variant="link" onClick={() => openExecutions({ pendingOnly: true })}>
         View pending <Icon name="right" size={14} />
       </Button>
-    </Section>
+    </Title>
     {runs('Pending decisions', shown?.pending, 'No pending decisions.')}
 
-    <Section title="Active runs">
+    <Title title="Active runs">
       <Button type="button" variant="link" onClick={() => openExecutions()}>
         All executions <Icon name="right" size={14} />
       </Button>
-    </Section>
+    </Title>
     {runs('Active runs', shown?.active, 'No active runs.')}
 
-    <Section title="Recent failures" />
+    <Title title="Recent failures" />
     {runs('Recent failures', shown?.failures, 'No recent failures.')}
 
-    <Section title="Recent projects" />
-    {shown ? <RecentProjects projects={shown.projects} open={openProjects} /> : <Skeleton count={2} />}
+    <Title title="Recent projects" />
+    <div className={panel}>
+      {shown ? <RecentProjects projects={shown.projects} open={openProjects} />
+        : <div className={skeletonInPanel}><Skeleton count={2} /></div>}
+    </div>
   </>
 
   // LoadState's rule, written out so that the sections stay the same elements when the data
   // arrives: a button that was focused or about to be pressed must not be replaced.
-  return <div className="max-w-[760px] text-[13px]">
+  return <div className="text-[13px]">
     {error !== undefined && <LoadFailed name="the overview" error={error} loading={loading} refresh={() => refreshRef.current()} />}
     {(data !== undefined || error === undefined) && sections(data)}
   </div>
