@@ -100,7 +100,7 @@ The run preview shows what your inputs and project files already decide. A step 
 
 If an approval can be bypassed, **Warning: approval can be bypassed** names each approval and its target, as in "Approval confirm will not be asked before step check." A line that says "may not be asked" instead depends on a later result. The target can still be skipped by its own condition. **Start run** stays disabled until you select **I understand that these approvals can be bypassed**, and a new preview clears the checkbox. The native confirmation repeats the warning.
 
-Resume, retry, rerun and run again show the same warning before **Confirm**, without a checkbox. They list **Steps that may be skipped** and **Steps skipped by a condition** apart from the steps that will run. When you approve a gate, warnings about later approvals appear only in the native confirmation.
+Resume, retry, rerun and run again show the same warning before **Confirm**, without a checkbox. They list **Steps that may be skipped** and **Steps skipped by a condition** apart from the steps that will run. When you approve a gate, warnings about later approvals appear only in the native confirmation. See [Usage limits](#usage-limits) for runs paused by an agent's subscription limit.
 
 ## Repeating steps
 
@@ -239,6 +239,15 @@ The run dialog can use another model or effort for one run, without changing a p
 The run preview marks each step that has a choice with **Chosen for this run**, and the confirmation says the same. A change needs a new preview before you can start. A loop step uses its choice in every round.
 
 **Run again** and rerun keep the choices of the earlier run and list them before you confirm. Steps without a choice use their profile as it is then. You cannot change a choice there: to choose again, start the workflow from the run dialog.
+
+## Usage limits
+
+When Claude Code or Codex reports that a usage or credit limit was reached, Vela pauses the run at that step instead of failing it, keeping completed steps and earlier attempts intact. The run page shows the agent's message and the reset date in local time. That date comes from the agent and can be unknown.
+
+- **Resume** tries the limited step again, either after the reset or earlier. If the limited attempt changed files in the workspace, those changes stay and **Resume** continues with them; both the run page and the confirmation say so. For a credit limit, waiting may not lift the limit.
+- **Protected steps.** If the limited step sits behind an approval gate, the run fails instead of pausing. Use **Rerun from** to go through the approval again.
+- **Automatic resume.** In the Run dialog, you can choose **Resume by itself after a usage limit** (off by default, never remembered, and kept by **Run again** and linked reruns). When a usage limit with a known reset time stops a step whose recorded level is **Read-only** or **Read files** without MCP servers, and the attempt changed no files, Vela plans a resume one minute after the reset, at most 3 times per run. Vela must stay open; after a restart it does not resume by itself until you confirm a manual **Resume**.
+- **Stopping or cancelling.** Use **Cancel automatic resume** on the run page to drop a planned resume; you can still resume by hand. At the due time, Vela checks that the workflow version, review, agent records, executables and workspace still match what you confirmed and that no other run has a possible survivor process. If anything changed, Vela drops the plan, says why on the run page, and notifies you once. If all run slots or the workspace are busy, Vela waits and checks again.
 
 ## Compare two runs
 

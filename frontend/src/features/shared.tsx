@@ -7,6 +7,7 @@ import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 
 export const PROJECTS_CHANGED = 'vela-projects-changed'
+export const AUTO_RESUME_NOTICE = 'If a usage limit stops a read-only step, Vela resumes the run by itself after the reset, at most 3 times.'
 
 export const column = 'management text-[13px] wrap-anywhere'
 // On the first child of a page: its title stands 8px below the page header.

@@ -16,6 +16,7 @@ Want Claude Code to write a plan, Codex to implement it, your test suite to chec
 - **Command steps.** Run any executable, such as your tests. A nonzero exit stops the workflow.
 - **Conditions.** Run or skip a step based on an input or an earlier result. The preview shows what may be skipped and which approvals may not be asked.
 - **Loops.** Repeat implementation, tests and review until the review passes, up to a limit you set. At the limit the run pauses for your decision.
+- **Usage limits.** When an agent hits a usage or credit limit, the run pauses and keeps its work so you can resume it, or let Vela resume read-only steps after the reset.
 - **Approval steps.** Review the evidence, then approve or reject the next action. Rejecting prevents the protected action.
 - **Exact handoff.** Each step receives the saved output of the steps before it. You can inspect what the next step will get.
 - **Local workspaces.** Add a project folder, set its context files, and reuse workflows across projects. Removing a project never touches your source files.

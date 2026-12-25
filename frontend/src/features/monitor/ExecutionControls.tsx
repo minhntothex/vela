@@ -15,6 +15,7 @@ import { Status, type RunDetail, type StepDetail } from '../../bindings/github.c
 import { useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
+import { AUTO_RESUME_NOTICE } from '../shared'
 import { BypassWarning } from '../workflows/ConditionNotes'
 import { safeBackendReason } from '../workflows/safeBackendReason'
 import { formatReset } from '../executions/runFormat'
@@ -342,6 +343,8 @@ export function ExecutionControls({
       <p className="m-0 text-muted-foreground">{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>
       {pendingAction.preview.allowed && pendingAction.action === 'resume' && pendingAction.preview.usageLimit &&
         <p className="m-0 text-muted-foreground">{resetNote(pendingAction.preview.usageLimit.resetsMs)}</p>}
+      {pendingAction.preview.allowed && pendingAction.preview.autoResume &&
+        <p className="m-0 text-muted-foreground">{AUTO_RESUME_NOTICE}</p>}
 
       {pendingAction.preview.allowed && <dl className="em-confirm-plan">
         {names(pendingAction.preview.reusedSteps).length > 0 && (
