@@ -26,7 +26,7 @@ Only the selected prompt source appears in YAML. The form keeps an inactive prom
 - `name` identifies the workflow for display. `inputs` declares named values and required flags. The run dialog supplies those values.
 - `description` is optional text of at most 500 characters, shown in the workflow list and header. Vela v1.4.3 and earlier refuse a YAML file that has it.
 - `steps` is an ordered list. IDs must be unique and usable as references. Reject references to later, missing, or disabled steps and unknown output names.
-- `type` is `agent`, `command`, or `approval`. An agent step selects `codex` or `claude` and may override a project profile. A command declares an executable and separate arguments. An approval identifies the next protected step.
+- `type` is `agent`, `command`, or `approval`. An agent step selects `codex` or `claude`, may override a project profile, and may set `continue` to continue an earlier agent step's session. A command declares an executable and separate arguments. An approval identifies the next protected step.
 - A prompt uses either inline text or a Markdown file. Resolve file references relative to the approved project root. Capture the exact text for each run.
 - A missing required output fails the step. Do not substitute an empty string, the previous attempt's file, or raw diagnostic logs.
 
@@ -239,6 +239,16 @@ The run dialog can use another model or effort for one run, without changing a p
 The run preview marks each step that has a choice with **Chosen for this run**, and the confirmation says the same. A change needs a new preview before you can start. A loop step uses its choice in every round.
 
 **Run again** and rerun keep the choices of the earlier run and list them before you confirm. Steps without a choice use their profile as it is then. You cannot change a choice there: to choose again, start the workflow from the run dialog.
+
+## Session continuity
+
+An agent step can set `continue: STEP` (or choose **Session** in the editor) to continue the session of an earlier agent step in the same run, so a follow-up step such as fixing review findings remembers what it read and tried before. Without `continue`, a step starts a new session.
+
+- **Which steps can be named.** `STEP` must be an enabled earlier agent step using the same agent (`claude` or `codex`). Inside a loop, a step may name itself: round 1 starts a new session, and each later round continues its own session from the round before.
+- **Settings and permissions.** The continuing step keeps its own profile, permission level, model, effort, prompt and outputs. Its tools and sandbox follow its own profile, but it knows everything the earlier session has read, whatever its own permissions are.
+- **Forks and retries.** Every continuation forks the accepted attempt's session, leaving the earlier session untouched so a retry starts from the same point again. A linked rerun can continue a session from its parent run; **Run again** starts fresh.
+- **Skipped steps and missing sessions.** If the named step was skipped, there is no session and the step starts a new session instead. If the CLI can no longer open a saved session, the attempt fails before starting a turn with **The session to continue is no longer available**. Use **Rerun from STEP** to make a new session.
+- **Storage.** Only sessions that a later step continues are kept; the run preview and confirmation list which steps each CLI keeps. The transcript stays in the CLI's own storage under its own cleanup rules. Vela stores only the session ID and which attempt it continued.
 
 ## Usage limits
 

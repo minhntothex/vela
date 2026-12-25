@@ -65,10 +65,12 @@ Vela and copy that Vela directory before you install 2.0.0.
 
 For a full history reset, quit every copy and back up that Vela directory
 before moving it to the Trash. This removes local settings, profiles, workflow
-definitions, history, stored outputs, saved commit identities, and recorded
-publication history (author name and email, commit message, branch, and remote
-address), including data shared with development builds. Do not delete the
-project directory.
+definitions, history, stored outputs, session IDs recorded on attempts, saved
+commit identities, and recorded publication history (author name and email,
+commit message, branch, and remote address), including data shared with
+development builds. When a workflow uses session continuity, the agent CLI keeps
+the session transcript in its own storage under its own rules; resetting Vela
+does not delete CLI transcripts. Do not delete the project directory.
 
 ## Build
 

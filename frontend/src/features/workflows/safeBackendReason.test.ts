@@ -164,4 +164,17 @@ describe('safeBackendReason', () => {
       expect(safeBackendReason(new Error(rejected))).toBeNull()
     }
   })
+
+  it('allows session continuity validation reasons', () => {
+    for (const reason of [
+      'Choose an existing step to continue a session.',
+      'Enable the continued step, or start a new session.',
+      'Choose an agent step to continue a session.',
+      'Choose a step that uses the same agent to continue its session.',
+      'A step can continue its own session only inside a loop.',
+      'Choose an earlier step to continue a session.',
+    ]) {
+      expect(safeBackendReason(new Error(reason))).toBe(reason)
+    }
+  })
 })

@@ -184,10 +184,13 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
     steps: steps.map(step => {
       const profile = world.profiles.find(item => item.name === step.Profile)
       const choice = req.modelChoices?.[step.ID]
+      const kept = steps.some(other => other.Continue === step.ID)
       return {
         id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
         profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '', prompt: step.Prompt,
         args: step.Args, pending: null,
+        continues: step.Continue || undefined,
+        keepsSession: kept || undefined,
         capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
           model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
           editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice) } : undefined,

@@ -42,6 +42,20 @@ func workflowProblem(err error, editing bool) error {
 	} else if step := stepError.FindStringSubmatch(first); editing && step != nil {
 		prefix = "step " + step[1] + ": "
 	}
+	if strings.Contains(first, "continue step ") {
+		for _, rule := range []struct{ match, advice string }{
+			{"does not exist", "Choose an existing step to continue a session."},
+			{"is disabled", "Enable the continued step, or start a new session."},
+			{"must be an agent step", "Choose an agent step to continue a session."},
+			{"must use the same agent", "Choose a step that uses the same agent to continue its session."},
+			{"may name itself only inside a loop", "A step can continue its own session only inside a loop."},
+			{"must precede this step", "Choose an earlier step to continue a session."},
+		} {
+			if strings.Contains(first, rule.match) {
+				return errors.New(prefix + rule.advice)
+			}
+		}
+	}
 	for _, rule := range []struct{ match, advice string }{
 		{"loop IDs must", "Give each loop a unique valid ID."},
 		{"loop requires ordered", "Choose existing loop endpoints in workflow order."},

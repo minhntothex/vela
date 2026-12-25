@@ -165,6 +165,7 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 		// Each note is listed once after the steps, so that a long workflow
 		// still fits the dialog.
 		var notes []string
+		var claudeKept, codexKept []string
 		for _, step := range preview.Steps {
 			if step.Capabilities == nil {
 				continue
@@ -174,6 +175,28 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 					notes = append(notes, note)
 				}
 			}
+			if step.KeepsSession {
+				name := step.ID
+				if step.SourceID != "" {
+					name = step.SourceID
+				}
+				switch step.Capabilities.Agent {
+				case "claude":
+					if !slices.Contains(claudeKept, name) {
+						claudeKept = append(claudeKept, name)
+					}
+				case "codex":
+					if !slices.Contains(codexKept, name) {
+						codexKept = append(codexKept, name)
+					}
+				}
+			}
+		}
+		if len(claudeKept) > 0 {
+			notes = append(notes, "Claude Code keeps the sessions of "+strings.Join(claudeKept, ", ")+" in its own storage.")
+		}
+		if len(codexKept) > 0 {
+			notes = append(notes, "Codex keeps the sessions of "+strings.Join(codexKept, ", ")+" in its own storage.")
 		}
 		for _, g := range groups {
 			step := g.step
@@ -195,7 +218,15 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 			if step.Loop != "" && len(profiles[step.Loop+":"+step.SourceID]) > 1 {
 				profile = " · profile " + step.Profile
 			}
-			lines = append(lines, label+" · "+policy+profile+" "+string(argv))
+			continues := ""
+			if step.Continues != "" {
+				if step.Continues == step.ID || (step.SourceID != "" && step.Continues == step.SourceID) {
+					continues = " · continues its own session from round 2 on"
+				} else {
+					continues = " · continues the session of " + step.Continues
+				}
+			}
+			lines = append(lines, label+" · "+policy+profile+continues+" "+string(argv))
 		}
 		lines = append(lines, notes...)
 	} else {

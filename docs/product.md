@@ -31,7 +31,7 @@ Use an ordered step list with drag and drop, a configuration panel, and a collap
 
 | Step | Developer controls |
 |---|---|
-| Agent | Agent, profile, conditions, inline or Markdown prompt, outputs, timeout and maximum attempts. Model and effort come from the profile and can be changed for one run; the permission level comes from the profile alone. |
+| Agent | Agent, profile, optional session continuity (`continue`), conditions, inline or Markdown prompt, outputs, timeout and maximum attempts. Model and effort come from the profile and can be changed for one run; the permission level comes from the profile alone. |
 | Command | Executable, argument list, accepted exit codes, conditions, outputs, timeout and maximum attempts. There is no shell mode. |
 | Approval | Target step, action, reason, evidence and conditions. Rejecting a request prevents the protected action. |
 

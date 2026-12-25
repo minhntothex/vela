@@ -56,6 +56,8 @@ type StepPreview struct {
 	Advisory   string   `json:"advisory,omitempty"`
 	// Capabilities is set for a checked agent step.
 	Capabilities *StepCapabilities `json:"capabilities,omitempty"`
+	Continues    string            `json:"continues,omitempty"`
+	KeepsSession bool              `json:"keepsSession,omitempty"`
 }
 
 type LoopPreview struct {
@@ -455,6 +457,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	}
 	unfinished := false
 	needsClaudeMCP := false
+	keepSessions := d.KeepSessions()
 	for i, s := range d.Steps {
 		if s.Type.LoopLimit() {
 			if i >= prior.from {
@@ -495,6 +498,12 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			row.SourceID, row.Loop, row.Round = origins[i].SourceID, origins[i].Loop, origins[i].Round
 		}
 		if i >= prior.from && !skipped {
+			if s.Continue != "" {
+				row.Continues = s.Continue
+			}
+			if keepSessions[s.ID] {
+				row.KeepsSession = true
+			}
 			attempts := 1
 			if s.Retry != nil {
 				attempts = s.Retry.MaxAttempts

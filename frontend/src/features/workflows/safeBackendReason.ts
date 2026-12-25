@@ -227,6 +227,13 @@ const safeReasons = new Set([
   'Remove samples that this step does not use.',
   'Choose a listed value for the sample.',
   'Choose a real run of this workflow.',
+  // Session continuity validation.
+  'Choose an existing step to continue a session.',
+  'Enable the continued step, or start a new session.',
+  'Choose an agent step to continue a session.',
+  'Choose a step that uses the same agent to continue its session.',
+  'A step can continue its own session only inside a loop.',
+  'Choose an earlier step to continue a session.',
 ])
 
 function messageOf(err: unknown): string | null {

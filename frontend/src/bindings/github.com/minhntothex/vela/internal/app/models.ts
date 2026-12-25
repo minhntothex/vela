@@ -866,6 +866,8 @@ export interface StepPreview {
      * Capabilities is set for a checked agent step.
      */
     "capabilities"?: StepCapabilities | null;
+    "continues"?: string;
+    "keepsSession"?: boolean;
 }
 
 export interface StepTestDescription {

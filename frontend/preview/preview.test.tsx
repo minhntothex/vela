@@ -74,6 +74,10 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
   review: () => screen.findByRole('button', { name: /internal\/cache\/expiry\.go/ }),
   'review-empty': () => screen.findByText('There is nothing to commit.'),
   'review-push-failed': () => screen.findByRole('button', { name: 'Push…' }),
+  session: async () => {
+    await screen.findByText('The session to continue is no longer available')
+    screen.getByText(/Rerun from fix.*makes a new session\./)
+  },
   compare: () => screen.findByRole('button', { name: /^write/ }),
   overview: () => screen.findByText(/exit status 1: TestCacheExpiry/),
   library: () => screen.findByText('Release notes'),
