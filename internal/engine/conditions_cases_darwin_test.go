@@ -801,6 +801,10 @@ func TestConditionPendingApprovalSurvivesUpgrade(t *testing.T) {
 	check(t, s.Snapshots.Close())
 	raw := openDB(t, path)
 	_, err = raw.ExecContext(ctx, `DROP TABLE condition_decisions;
+		DROP TRIGGER close_attempt_questions;
+		DROP TRIGGER close_run_questions;
+		DROP TRIGGER close_requested_questions;
+		DROP TABLE agent_questions;
 		ALTER TABLE step_attempts DROP COLUMN session_id;
 		ALTER TABLE step_attempts DROP COLUMN continued_run_id;
 		ALTER TABLE step_attempts DROP COLUMN continued_step_id;

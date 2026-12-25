@@ -50,6 +50,8 @@ func checkYAMLTypes(root *yaml.Node) error {
 				switch key {
 				case "continue":
 					return checkString(key, value)
+				case "questions":
+					return checkBool(key, value)
 				case "outputs":
 					return checkFields(value, func(_ string, output *yaml.Node) error {
 						return checkFields(output, func(field string, v *yaml.Node) error {
@@ -100,6 +102,13 @@ func checkYAMLTypes(root *yaml.Node) error {
 func checkString(field string, node *yaml.Node) error {
 	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!str" {
 		return fmt.Errorf("line %d: %s requires a string", node.Line, field)
+	}
+	return nil
+}
+
+func checkBool(field string, node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!bool" {
+		return fmt.Errorf("line %d: %s requires a boolean", node.Line, field)
 	}
 	return nil
 }

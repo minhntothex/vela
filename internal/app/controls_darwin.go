@@ -1019,6 +1019,7 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 		Snapshots:      r.m.db,
 		Artifacts:      r.store,
 		LogSecrets:     r.m.secrets,
+		Ask:            r.askQuestion,
 		Revalidate:     engine.Decisions{Store: r.m.db, Artifacts: r.store}.Revalidate,
 		CheckSurvivors: r.verifyQuiescentCheckpoint,
 		AllowSkip: func(_, stepID string) bool {

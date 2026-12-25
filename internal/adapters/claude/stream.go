@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -52,6 +53,7 @@ type turn struct {
 	tools, servers []string
 	keep           bool
 	from           string
+	inquiries      int
 	// refused ends the attempt with this reason and stops the process.
 	refused string
 
@@ -312,6 +314,58 @@ func resultErrorText(f frame) string {
 		return strings.TrimSpace(f.Result)
 	}
 	return ""
+}
+
+func (t *turn) answerQuestion(ctx context.Context, a executor.Attempt, f frame) []byte {
+	t.inquiries++
+	if t.inquiries > executor.MaxInquiriesPerAttempt {
+		t.refuse(executor.UnshowableAsk)
+		return response(f.RequestID, denial())
+	}
+	var rawInput map[string]json.RawMessage
+	if json.Unmarshal(f.Request.Input, &rawInput) != nil || rawInput == nil {
+		t.refuse(executor.UnshowableAsk)
+		return response(f.RequestID, denial())
+	}
+	var questions []executor.Question
+	if json.Unmarshal(rawInput["questions"], &questions) != nil {
+		t.refuse(executor.UnshowableAsk)
+		return response(f.RequestID, denial())
+	}
+	inq := executor.Inquiry{RequestID: f.RequestID, Questions: questions}
+	if executor.ValidateInquiry(inq) != nil {
+		t.refuse(executor.UnshowableAsk)
+		return response(f.RequestID, denial())
+	}
+	answers, err := a.Ask(ctx, inq)
+	if err != nil {
+		switch {
+		case errors.Is(err, executor.ErrUnanswered):
+			t.refuse(executor.Unanswered)
+		case errors.Is(err, executor.ErrUnshowableAsk):
+			t.refuse(executor.UnshowableAsk)
+		case ctx.Err() != nil:
+			// Let context cancellation or timeout end as for a waiting permission.
+		default:
+			t.refuse(executor.Unanswered)
+		}
+		return response(f.RequestID, denial())
+	}
+	if len(answers) != len(inq.Questions) {
+		t.refuse(executor.Unanswered)
+		return response(f.RequestID, denial())
+	}
+	answerMap := make(map[string]string, len(inq.Questions))
+	for i, q := range inq.Questions {
+		answerMap[q.Question] = answers[i]
+	}
+	encoded, err := json.Marshal(answerMap)
+	if err != nil {
+		t.refuse(executor.UnshowableAsk)
+		return response(f.RequestID, denial())
+	}
+	rawInput["answers"] = encoded
+	return response(f.RequestID, map[string]any{"behavior": "allow", "updatedInput": rawInput})
 }
 
 func (t *turn) outcome(exit int) executor.Result {

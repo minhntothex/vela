@@ -46,8 +46,10 @@ type Scheduler struct {
 	OnStarted func(runID string)
 	// LogSecrets are redacted from persisted attempt logs and live log chunks.
 	LogSecrets []string
-	mu         sync.Mutex
-	active     map[string]context.CancelFunc
+	// Ask delivers an agent's questions to the user when a step has questions: true.
+	Ask    func(ctx context.Context, key executor.AttemptKey, provider string, inquiry executor.Inquiry) ([]string, error)
+	mu     sync.Mutex
+	active map[string]context.CancelFunc
 }
 
 // Execution is an in-memory checkpoint. Evidence follows declaration order
@@ -598,6 +600,29 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		if s.Adapter == nil {
 			return nil, Failed, "", errors.New("missing agent configuration")
 		}
+		if step.Questions {
+			if s.Ask == nil {
+				return nil, Failed, "", fmt.Errorf("%w: agent questions are unavailable", errDefiniteFailure)
+			}
+			askFn := s.Ask
+			agentName := step.Agent
+			attempt.Ask = func(askCtx context.Context, inq executor.Inquiry) ([]string, error) {
+				for _, q := range inq.Questions {
+					recordLogErr(logWriter.WriteEntry(string(executor.Activity), "Question: "+redact.Text(q.Question, s.LogSecrets...)))
+				}
+				answers, askErr := askFn(askCtx, attempt.Key, agentName, inq)
+				if askErr != nil {
+					if errors.Is(askErr, executor.ErrUnanswered) {
+						recordLogErr(logWriter.WriteEntry(string(executor.Activity), executor.Unanswered))
+					}
+					return nil, askErr
+				}
+				for _, ans := range answers {
+					recordLogErr(logWriter.WriteEntry(string(executor.Activity), "Answer: "+redact.Text(ans, s.LogSecrets...)))
+				}
+				return answers, nil
+			}
+		}
 		secrets := append([]string{attempt.Prompt, attempt.Workspace}, s.LogSecrets...)
 		attempt.ProviderError = func(text string) { diagnostic = redact.Provider(text, secrets...) }
 		err = executor.RunAdapter(ctx, s.Adapter(step.Agent, step.Profile), attempt, func(e executor.Event) {
@@ -620,8 +645,10 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			}
 			return nil, errorStatus(err), "", err
 		}
-		// A limit or missing session has a fixed reason of its own.
-		if result.Status == executor.Failed && diagnostic.Error() == "" && result.UsageLimit.Kind == "" && result.Reason != executor.SessionUnavailable {
+		// A limit, missing session, or question refusal has a fixed reason of its own.
+		if result.Status == executor.Failed && diagnostic.Error() == "" && result.UsageLimit.Kind == "" &&
+			result.Reason != executor.SessionUnavailable && result.Reason != executor.Unanswered &&
+			result.Reason != executor.UnshowableAsk && result.Reason != executor.QuestionsOff {
 			diagnostic = redact.Provider(result.Reason, secrets...)
 			result.Reason = "" // Never propagate the unsanitized fallback.
 		}
@@ -661,8 +688,17 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		return nil, Failed, "", err
 	}
 	if result.Status != executor.Completed {
-		if result.Status == executor.Failed && result.Reason == executor.SessionUnavailable {
-			return nil, Failed, "", fmt.Errorf("%w: %w", errDefiniteFailure, executor.ErrSessionUnavailable)
+		if result.Status == executor.Failed {
+			switch result.Reason {
+			case executor.SessionUnavailable:
+				return nil, Failed, "", fmt.Errorf("%w: %w", errDefiniteFailure, executor.ErrSessionUnavailable)
+			case executor.Unanswered:
+				return nil, Failed, "", fmt.Errorf("%w: %w", errDefiniteFailure, executor.ErrUnanswered)
+			case executor.UnshowableAsk:
+				return nil, Failed, "", fmt.Errorf("%w: %w", errDefiniteFailure, executor.ErrUnshowableAsk)
+			case executor.QuestionsOff:
+				return nil, Failed, "", fmt.Errorf("%w: %w", errDefiniteFailure, executor.ErrQuestionsOff)
+			}
 		}
 		err = fmt.Errorf("%s: %s", result.Status, result.Reason)
 		if result.Status == executor.Failed && diagnostic.Error() != "" {
