@@ -381,6 +381,9 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 	if err != nil {
 		return ControlPreview{}, mapSafeError(err, errStore)
 	}
+	if snap.Frozen.Test != nil && action != "cancel" {
+		return ControlPreview{Action: action, Sequence: c.LastSequence, Reason: errStepTestRefusal.Error()}, nil
+	}
 	def := snap.Version.Definition
 	steps := def.Steps
 	name := func(id string) string { return storage.StepName(detail.Steps, id) }
@@ -730,6 +733,9 @@ func (r *Runs) PauseRun(ctx context.Context, runID string) error {
 	if runID == "" {
 		return errInvalid
 	}
+	if r.isTestRun(ctx, runID) {
+		return errStepTestRefusal
+	}
 	w := r.activeByRunID(runID)
 	if w == nil {
 		return errControlStale
@@ -774,6 +780,9 @@ func (r *Runs) SkipStep(ctx context.Context, req StepControlRequest) error {
 	if err != nil {
 		return mapSafeError(err, errStore)
 	}
+	if snap.Frozen.Test != nil {
+		return errStepTestRefusal
+	}
 	if limitStep(snap.Version.Definition, stepID) {
 		return limitRefusal(c)
 	}
@@ -811,6 +820,9 @@ func (r *Runs) ReopenApproval(ctx context.Context, runID, stepID string) (storag
 	stepID = strings.TrimSpace(stepID)
 	if runID == "" || stepID == "" {
 		return storage.ApprovalSummary{}, errInvalid
+	}
+	if r.isTestRun(ctx, runID) {
+		return storage.ApprovalSummary{}, errStepTestRefusal
 	}
 	decisions := engine.Decisions{Store: r.m.db, Artifacts: r.store}
 	gate, err := decisions.OpenGate(ctx, runID, stepID, time.Now().Add(defaultApprovalTTL))
@@ -1240,6 +1252,9 @@ func (r *Runs) ResumeRun(ctx context.Context, runID string) (RunResult, error) {
 	if runID == "" {
 		return RunResult{}, errInvalid
 	}
+	if r.isTestRun(ctx, runID) {
+		return RunResult{}, errStepTestRefusal
+	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
 		return RunResult{}, mapSafeError(err, errStore)
@@ -1264,6 +1279,9 @@ func (r *Runs) ContinuePastLimit(ctx context.Context, req StepControlRequest) (R
 	runID, stepID := strings.TrimSpace(req.RunID), strings.TrimSpace(req.StepID)
 	if runID == "" || stepID == "" || req.Sequence <= 0 {
 		return RunResult{}, errInvalid
+	}
+	if r.isTestRun(ctx, runID) {
+		return RunResult{}, errStepTestRefusal
 	}
 	// Refuse before asking for confirmation. Storage checks again when it writes.
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
@@ -1307,6 +1325,9 @@ func (r *Runs) RetryStep(ctx context.Context, req StepControlRequest) (RunResult
 	if err != nil {
 		return RunResult{}, mapSafeError(err, errStore)
 	}
+	if snap.Frozen.Test != nil {
+		return RunResult{}, errStepTestRefusal
+	}
 	if limitStep(snap.Version.Definition, stepID) {
 		return RunResult{}, limitRefusal(c)
 	}
@@ -1331,6 +1352,9 @@ func (r *Runs) RerunFromStep(ctx context.Context, req LinkedRerunRequest) (RunRe
 	}
 	if !r.m.public(req.Feedback) {
 		return RunResult{}, errInvalid
+	}
+	if r.isTestRun(ctx, parentID) {
+		return RunResult{}, errStepTestRefusal
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, parentID)
 	if err != nil {
@@ -1378,6 +1402,9 @@ func (r *Runs) RunAgain(ctx context.Context, runID string) (RunResult, error) {
 	if runID == "" {
 		return RunResult{}, errInvalid
 	}
+	if r.isTestRun(ctx, runID) {
+		return RunResult{}, errStepTestRefusal
+	}
 	newID := rand.Text()
 	return r.runReviewed(ctx, ConfirmAction{Kind: "run_again"}, runID, newID, "",
 		func(runCtx context.Context, checked *launchPlan) error {
@@ -1409,6 +1436,9 @@ func (r *Runs) DecideApproval(ctx context.Context, req ApprovalDecisionRequest) 
 	}
 	if !r.m.public(req.Feedback) {
 		return RunResult{}, errInvalid
+	}
+	if r.isTestRun(ctx, runID) {
+		return RunResult{}, errStepTestRefusal
 	}
 
 	gate, err := r.m.db.LatestGate(ctx, runID, stepID)

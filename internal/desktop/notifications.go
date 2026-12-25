@@ -28,6 +28,7 @@ type Notification struct {
 type RunDescriptor struct {
 	WorkflowName  string
 	ProjectName   string
+	TestStep      string
 	CurrentStepID string
 	FailureReason string
 	Status        string
@@ -246,7 +247,9 @@ func classifyNotification(status string) (kind, title string, notify bool) {
 
 func formatNotificationBody(kind, runID string, desc RunDescriptor) string {
 	var parts []string
-	if name := strings.TrimSpace(desc.WorkflowName); name != "" {
+	if step := strings.TrimSpace(desc.TestStep); step != "" {
+		parts = append(parts, "Test of step "+step)
+	} else if name := strings.TrimSpace(desc.WorkflowName); name != "" {
 		parts = append(parts, name)
 	} else {
 		parts = append(parts, "Run "+runID)

@@ -122,6 +122,11 @@ func ConfirmDialogCopy(action ConfirmAction, start bool) (title, button string) 
 		return "Continue with the last result?", "Continue"
 	case "run_again":
 		return "Run this workflow again?", "Run again"
+	case "test":
+		if stepID != "" {
+			return "Test step " + stepID + "?", "Test"
+		}
+		return "Test this step?", "Test"
 	default:
 		return "Start this workflow?", "Start"
 	}
@@ -258,6 +263,9 @@ func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context
 func (r *Runs) PreviewRun(ctx context.Context, req RunRequest) (RunPreview, error) {
 	// The ticket keeps what was previewed, whatever the caller does later.
 	req.Inputs, req.ModelChoices = maps.Clone(req.Inputs), maps.Clone(req.ModelChoices)
+	if req.Test != nil {
+		req.Test = &StepTestRequest{StepID: req.Test.StepID, Samples: maps.Clone(req.Test.Samples)}
+	}
 	runID := rand.Text()
 	req.runID = runID
 	l, err := r.plan(ctx, req)
@@ -321,7 +329,8 @@ func (l *launchPlan) reviewedExecutable(stepID string) (string, error) {
 func samePlan(a, b *launchPlan) bool {
 	if a.key != b.key || !reflect.DeepEqual(a.preview, b.preview) || len(a.binaries) != len(b.binaries) ||
 		!reflect.DeepEqual(a.frozen.Agents, b.frozen.Agents) || a.frozen.AutoResumeMax != b.frozen.AutoResumeMax ||
-		a.frozen.Workspace != b.frozen.Workspace || !reflect.DeepEqual(a.frozen.Worktree, b.frozen.Worktree) {
+		a.frozen.Workspace != b.frozen.Workspace || !reflect.DeepEqual(a.frozen.Worktree, b.frozen.Worktree) ||
+		!reflect.DeepEqual(a.frozen.Test, b.frozen.Test) || !reflect.DeepEqual(a.frozen.Inputs, b.frozen.Inputs) {
 		return false
 	}
 	for path, info := range a.binaries {
@@ -411,7 +420,11 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	if len(survivors) > 0 {
 		addWarning(&shown, survivorWarning)
 	}
-	confirmCtx, tooLong := confirmationContext(WithConfirmAction(preCtx, ConfirmAction{Kind: "start"}))
+	action := ConfirmAction{Kind: "start"}
+	if t.plan.preview.Test != nil {
+		action = ConfirmAction{Kind: "test", StepID: t.plan.preview.Test.Step}
+	}
+	confirmCtx, tooLong := confirmationContext(WithConfirmAction(preCtx, action))
 	if r.confirm == nil || !r.confirm(confirmCtx, t.plan.review, shown, true) {
 		if *tooLong {
 			return result, errConfirmationTooLong

@@ -312,6 +312,9 @@ func (e *Executions) compare(ctx context.Context, earlierRunID, laterRunID strin
 	if c.later, err = c.load(laterRunID); err != nil {
 		return nil, err
 	}
+	if c.earlier.snap.Frozen.Test != nil || c.later.snap.Frozen.Test != nil {
+		return nil, errCompareTest
+	}
 	if c.earlier.detail.WorkflowID != c.later.detail.WorkflowID {
 		return nil, errCompareWorkflow
 	}
