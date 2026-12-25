@@ -16,6 +16,7 @@ import (
 	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/events"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/gitrepo"
 	"github.com/minhntothex/vela/internal/redact"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
@@ -444,6 +445,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			out.Reason = reason
 			return out, nil
 		}
+		if err := checkStoredWorktree(ctx, snap.Frozen.Worktree); err != nil {
+			out.Reason = err.Error()
+			return out, nil
+		}
 		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
 			out.Reason = mapSafeError(err, errControlStale).Error()
 			return out, nil
@@ -478,6 +483,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 				out.Reason = reason
 				return out, nil
 			}
+			if err := checkStoredWorktree(ctx, snap.Frozen.Worktree); err != nil {
+				out.Reason = err.Error()
+				return out, nil
+			}
 			if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
 				out.Reason = mapSafeError(err, errControlStale).Error()
 				return out, nil
@@ -506,6 +515,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 			}
 			if reason := checkReopened(); reason != "" {
 				out.Reason = reason
+				return out, nil
+			}
+			if err := checkStoredWorktree(ctx, snap.Frozen.Worktree); err != nil {
+				out.Reason = err.Error()
 				return out, nil
 			}
 			if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
@@ -551,6 +564,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		if reason := checkReopened(); reason != "" {
 			out.Reason = reason
+			return out, nil
+		}
+		if err := checkStoredWorktree(ctx, snap.Frozen.Worktree); err != nil {
+			out.Reason = err.Error()
 			return out, nil
 		}
 		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
@@ -626,6 +643,10 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 		}
 		if reason := checkReopened(); reason != "" {
 			out.Reason = reason
+			return out, nil
+		}
+		if err := checkStoredWorktree(ctx, snap.Frozen.Worktree); err != nil {
+			out.Reason = err.Error()
 			return out, nil
 		}
 		if err := workspace.Verify(ctx, snap.Frozen.Workspace, c.Workspace); err != nil {
@@ -826,7 +847,7 @@ func (r *Runs) ReopenApproval(ctx context.Context, runID, stepID string) (storag
 
 // planExisting enforces the same trust, project, version, and binary checks
 // as StartRun before any continuation, retry, linked rerun, approval dispatch, or run-again.
-func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAction) (*launchPlan, storage.RunDetail, storage.RunSnapshot, error) {
+func (r *Runs) planExisting(ctx context.Context, runID, execRunID string, action ConfirmAction) (*launchPlan, storage.RunDetail, storage.RunSnapshot, error) {
 	detail, err := r.m.db.LoadRunDetail(ctx, runID)
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, mapSafeError(err, errStore)
@@ -846,8 +867,17 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, err
 	}
-	if !v.review.Trusted || v.key.VersionID != snap.Version.ID || v.frozen.Workspace != snap.Frozen.Workspace {
+	expectedProject := snap.Frozen.Workspace
+	if snap.Frozen.Worktree != nil {
+		expectedProject = snap.Frozen.Worktree.Project
+	}
+	if !v.review.Trusted || v.key.VersionID != snap.Version.ID || v.frozen.Workspace != expectedProject {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, ErrReviewRequired
+	}
+	if snap.Frozen.Worktree != nil && action.Kind != "run_again" {
+		if err := checkStoredWorktree(ctx, snap.Frozen.Worktree); err != nil {
+			return nil, storage.RunDetail{}, storage.RunSnapshot{}, err
+		}
 	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
@@ -860,6 +890,8 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 		Digest:     v.key.Digest,
 		Inputs:     snap.Frozen.Inputs,
 		AutoResume: snap.Frozen.AutoResumeMax > 0,
+		Worktree:   snap.Frozen.Worktree != nil,
+		runID:      execRunID,
 	}, continuation(snap, c, action))
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, err
@@ -896,7 +928,7 @@ func (r *Runs) runReviewed(
 	beforeDispatch func(ctx context.Context, checked *launchPlan) error,
 	execute func(runCtx context.Context, s *engine.Scheduler, checked *launchPlan) (engine.Execution, error),
 ) (RunResult, error) {
-	initialPlan, detail, snap, err := r.planExisting(ctx, sourceRunID, action)
+	initialPlan, detail, snap, err := r.planExisting(ctx, sourceRunID, execRunID, action)
 	if err != nil {
 		return RunResult{}, mapSafeError(err, errControlStale)
 	}
@@ -909,6 +941,13 @@ func (r *Runs) runReviewed(
 		return RunResult{}, mapSafeError(err, errControlStale)
 	}
 	shown := initialPlan.preview
+	if initialPlan.preview.Worktree != nil && initialPlan.preview.Worktree.New {
+		lacks, err := fillWorktreeLacks(ctx, initialPlan.repo, initialPlan.preview.Worktree)
+		if err != nil {
+			return RunResult{}, mapSafeError(err, errControlStale)
+		}
+		shown.Worktree = lacks
+	}
 	if len(survivors) > 0 {
 		addWarning(&shown, survivorWarning)
 	}
@@ -1010,6 +1049,7 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 
 	launched := false
 	var lease *workspace.Lease
+	var createdWT *gitrepo.Worktree
 	defer func() {
 		if launched {
 			return
@@ -1018,24 +1058,64 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 		if lease != nil {
 			_ = lease.Release(true)
 		}
+		r.undoWorktreeIfUnstarted(execRunID, createdWT)
 		r.mu.Lock()
 		delete(r.active, key)
 		r.mu.Unlock()
 		r.wg.Done()
 	}()
 
-	var leaseErr error
-	lease, leaseErr = workspace.Acquire(snap.Frozen.Workspace, execRunID, snap.Version.Definition.Steps, nil)
-	if leaseErr != nil {
-		return RunResult{}, mapSafeError(leaseErr, errStart)
-	}
+	var checked *launchPlan
+	var err error
+	newWorktree := initialPlan.preview.Worktree != nil && initialPlan.preview.Worktree.New
+	if newWorktree {
+		checked, _, _, err = r.planExisting(ctx, sourceRunID, execRunID, action)
+		if err != nil {
+			return RunResult{}, mapSafeError(err, errStart)
+		}
+		if !samePlan(initialPlan, checked) {
+			return RunResult{}, errStart
+		}
+		r.mu.Lock()
+		closing := r.closing
+		full := len(r.active) > checked.settings.MaxConcurrentRuns
+		r.mu.Unlock()
+		if closing {
+			return RunResult{}, errStart
+		}
+		if full {
+			return RunResult{}, mapSafeError(errConcurrency, errStart)
+		}
+		if ctx.Err() != nil {
+			return RunResult{}, errStart
+		}
+		wt, wtErr := r.createWorktree(ctx, checked)
+		if wtErr != nil {
+			return RunResult{}, mapSafeError(wtErr, errStart)
+		}
+		createdWT = &wt
+		var leaseErr error
+		lease, leaseErr = workspace.Acquire(checked.frozen.Workspace, execRunID, checked.definition.Steps, nil)
+		if leaseErr != nil {
+			return RunResult{}, mapSafeError(leaseErr, errStart)
+		}
+		if lease.Path() != checked.frozen.Workspace || lease.Check() != nil {
+			return RunResult{}, errStart
+		}
+	} else {
+		var leaseErr error
+		lease, leaseErr = workspace.Acquire(snap.Frozen.Workspace, execRunID, snap.Version.Definition.Steps, nil)
+		if leaseErr != nil {
+			return RunResult{}, mapSafeError(leaseErr, errStart)
+		}
 
-	checked, _, _, err := r.planExisting(ctx, sourceRunID, action)
-	if err != nil {
-		return RunResult{}, mapSafeError(err, errStart)
-	}
-	if !samePlan(initialPlan, checked) || lease.Path() != checked.frozen.Workspace || lease.Check() != nil {
-		return RunResult{}, errStart
+		checked, _, _, err = r.planExisting(ctx, sourceRunID, execRunID, action)
+		if err != nil {
+			return RunResult{}, mapSafeError(err, errStart)
+		}
+		if !samePlan(initialPlan, checked) || lease.Path() != checked.frozen.Workspace || lease.Check() != nil {
+			return RunResult{}, errStart
+		}
 	}
 	r.mu.Lock()
 	closing := r.closing
@@ -1101,6 +1181,7 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 		signalStarted()
 	}
 	earlyErr := make(chan error, 1)
+	workerDone := make(chan struct{})
 
 	launched = true
 	heldLease := lease
@@ -1111,11 +1192,13 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 			if heldLease.Release(!cleanupUncertain) != nil {
 				cleanupUncertain = true
 			}
+			r.undoWorktreeIfUnstarted(execRunID, createdWT)
 			r.mu.Lock()
 			delete(r.active, key)
 			r.autoResumeSettling[execRunID] = true
 			r.mu.Unlock()
 			r.afterWorkerEnd(execRunID)
+			close(workerDone)
 			r.wg.Done()
 		}()
 
@@ -1142,6 +1225,7 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 	case <-started:
 		return RunResult{ID: execRunID, Status: string(storage.Running)}, nil
 	case err := <-earlyErr:
+		<-workerDone
 		if spec.unattended {
 			return RunResult{}, err
 		}

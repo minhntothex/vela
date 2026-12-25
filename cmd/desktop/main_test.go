@@ -123,3 +123,43 @@ func TestConfirmMessageShowsAutoResumeNotice(t *testing.T) {
 		t.Fatalf("missing auto-resume notice:\n%s", got)
 	}
 }
+
+func TestConfirmMessageShowsWorktreeLines(t *testing.T) {
+	review := app.Review{
+		Workflow:  app.Workflow{Definition: workflow.Definition{Name: "Deliver"}},
+		Project:   storage.Project{Name: "Demo"},
+		Workspace: "/demo",
+	}
+	newPreview := app.RunPreview{
+		Worktree: &app.WorktreePreview{
+			Branch:          "vela/deliver-12345678",
+			Base:            "abcdef1234567890abcdef1234567890abcdef12",
+			Folder:          "/data/worktrees/12345678",
+			New:             true,
+			Changes:         3,
+			IgnoredTotal:    12,
+			Submodules:      []string{"lib/a", "lib/b"},
+			SubmodulesTotal: 2,
+		},
+	}
+	got := confirmMessage(review, newPreview, true)
+	wantPrefix := "Deliver\nProject · Demo\nNew worktree · vela/deliver-12345678 from abcdef1\n" +
+		"Not in it: 3 uncommitted changes, 12 ignored files or folders, submodules lib/a, lib/b\n/demo"
+	if !strings.HasPrefix(got, wantPrefix) {
+		t.Fatalf("new worktree message:\n%s\nwant prefix:\n%s", got, wantPrefix)
+	}
+
+	contPreview := app.RunPreview{
+		Worktree: &app.WorktreePreview{
+			Branch: "vela/deliver-12345678",
+			Base:   "abcdef1234567890abcdef1234567890abcdef12",
+			Folder: "/data/worktrees/12345678",
+			New:    false,
+		},
+	}
+	got = confirmMessage(review, contPreview, true)
+	wantPrefix = "Deliver\nProject · Demo\nWorktree · vela/deliver-12345678\n/demo"
+	if !strings.HasPrefix(got, wantPrefix) {
+		t.Fatalf("continued worktree message:\n%s\nwant prefix:\n%s", got, wantPrefix)
+	}
+}

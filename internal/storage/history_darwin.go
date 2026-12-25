@@ -86,6 +86,13 @@ type HistoryPage struct {
 	HasMore    bool         `json:"hasMore"`
 }
 
+// WorktreeSummary is the static worktree identity stored with a run.
+type WorktreeSummary struct {
+	Folder string `json:"folder"`
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+}
+
 // RunDetail is a consistent transactional snapshot of one run at LastSequence.
 type RunDetail struct {
 	RunID              string              `json:"runId"`
@@ -106,6 +113,7 @@ type RunDetail struct {
 	LimitReached       bool                `json:"limitReached,omitempty"`
 	UsageLimit         *UsageLimit         `json:"usageLimit,omitempty"`
 	TestStep           string              `json:"testStep,omitempty"`
+	Worktree           *WorktreeSummary    `json:"worktree,omitempty"`
 	Inputs             map[string]string   `json:"inputs"`
 	Steps              []StepDetail        `json:"steps"`
 	PendingApproval    *ApprovalSummary    `json:"pendingApproval,omitempty"`
@@ -651,6 +659,9 @@ WHERE r.run_id=?`, runID).Scan(
 	detail.Inputs = run.Frozen.Inputs
 	if detail.Inputs == nil {
 		detail.Inputs = map[string]string{}
+	}
+	if wt := run.Frozen.Worktree; wt != nil {
+		detail.Worktree = &WorktreeSummary{Folder: wt.Root, Branch: wt.Branch, Base: wt.Base}
 	}
 
 	stepDefByID := make(map[string]workflow.Step, len(def.Steps))

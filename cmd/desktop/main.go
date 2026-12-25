@@ -80,7 +80,22 @@ func probeMessage(agent, path string, names bool) (title, action, message string
 
 // confirmMessage is the text the native dialog shows before trust or a run.
 func confirmMessage(review app.Review, preview app.RunPreview, start bool) string {
-	lines := []string{review.Workflow.Definition.Name, "Project · " + review.Project.Name, review.Workspace}
+	lines := []string{review.Workflow.Definition.Name, "Project · " + review.Project.Name}
+	if wt := preview.Worktree; wt != nil {
+		if wt.New {
+			short := wt.Base
+			if len(short) > 7 {
+				short = short[:7]
+			}
+			lines = append(lines, "New worktree · "+wt.Branch+" from "+short)
+			if lacks := worktreeLacksLine(wt); lacks != "" {
+				lines = append(lines, lacks)
+			}
+		} else {
+			lines = append(lines, "Worktree · "+wt.Branch)
+		}
+	}
+	lines = append(lines, review.Workspace)
 	if preview.Warning != "" {
 		lines = append(lines, preview.Warning)
 	}
@@ -172,6 +187,35 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 	return strings.Join(lines, "\n")
 }
 
+func worktreeLacksLine(wt *app.WorktreePreview) string {
+	var parts []string
+	if wt.Changes == 1 {
+		parts = append(parts, "1 uncommitted change")
+	} else if wt.Changes > 1 {
+		parts = append(parts, strconv.Itoa(wt.Changes)+" uncommitted changes")
+	}
+	if wt.IgnoredTotal == 1 {
+		parts = append(parts, "1 ignored file or folder")
+	} else if wt.IgnoredTotal > 1 {
+		parts = append(parts, strconv.Itoa(wt.IgnoredTotal)+" ignored files or folders")
+	}
+	if wt.SubmodulesTotal > 0 && len(wt.Submodules) > 0 {
+		label := "submodules "
+		if wt.SubmodulesTotal == 1 {
+			label = "submodule "
+		}
+		item := label + strings.Join(wt.Submodules, ", ")
+		if wt.SubmodulesTotal > len(wt.Submodules) {
+			item += " (+" + strconv.Itoa(wt.SubmodulesTotal-len(wt.Submodules)) + " more)"
+		}
+		parts = append(parts, item)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Not in it: " + strings.Join(parts, ", ")
+}
+
 func confirmRun(ctx context.Context, review app.Review, preview app.RunPreview, start bool) bool {
 	title, action := app.ConfirmDialogCopy(app.ConfirmActionFromContext(ctx), start)
 	message := confirmMessage(review, preview, start)
@@ -254,6 +298,7 @@ func main() {
 	}
 	defer store.Close()
 	runs := app.NewRuns(management, store, confirmRun)
+	app.AttachWorktreesDir(runs, filepath.Join(base, "Vela", "worktrees"))
 	executions := app.NewExecutions(management, store, nil)
 	app.AttachExecutionHub(runs, executions)
 	app.AttachSaveDialog(executions, saveFileDialog)

@@ -124,11 +124,11 @@ func (c call) ready(ctx context.Context, base, head string) error {
 		return err
 	}
 	// Files that sparse checkout left out would read as deleted.
-	sparse, err := c.line(ctx, "config", "--type=bool", "core.sparseCheckout")
-	if err != nil && !exited(err, 1) {
+	sparse, err := c.isSparse(ctx)
+	if err != nil {
 		return err
 	}
-	if sparse == "true" {
+	if sparse {
 		return &Error{Kind: ErrSparse}
 	}
 	return nil

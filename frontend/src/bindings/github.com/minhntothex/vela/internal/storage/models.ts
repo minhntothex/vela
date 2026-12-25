@@ -171,6 +171,7 @@ export interface RunDetail {
     "limitReached"?: boolean;
     "usageLimit"?: UsageLimit | null;
     "testStep"?: string;
+    "worktree"?: WorktreeSummary | null;
     "inputs": { [_ in string]?: string } | null;
     "steps": StepDetail[] | null;
     "pendingApproval"?: ApprovalSummary | null;
@@ -219,13 +220,6 @@ export enum Status {
      */
     $zero = "",
 
-    /**
-     * Requests are run-level events, not run states. The next run transition
-     * supersedes the request in the same transaction as the step boundary.
-     */
-    PauseRequested = "pause_requested",
-    CancelRequested = "cancel_requested",
-
     Pending = "pending",
     Running = "running",
     AwaitingApproval = "awaiting_approval",
@@ -235,6 +229,13 @@ export enum Status {
     Cancelled = "cancelled",
     Skipped = "skipped",
     Interrupted = "interrupted",
+
+    /**
+     * Requests are run-level events, not run states. The next run transition
+     * supersedes the request in the same transaction as the step boundary.
+     */
+    PauseRequested = "pause_requested",
+    CancelRequested = "cancel_requested",
 };
 
 /**
@@ -302,4 +303,13 @@ export interface UsageLimit {
      */
     "resetsMs"?: number;
     "changedWorkspace"?: boolean;
+}
+
+/**
+ * WorktreeSummary is the static worktree identity stored with a run.
+ */
+export interface WorktreeSummary {
+    "folder": string;
+    "branch": string;
+    "base": string;
 }

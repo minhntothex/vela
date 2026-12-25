@@ -553,6 +553,7 @@ export interface RunPreview {
     "conditions"?: StepCondition[] | null;
     "bypasses"?: ApprovalBypass[] | null;
     "autoResume"?: boolean;
+    "worktree"?: WorktreePreview | null;
 }
 
 /**
@@ -577,6 +578,11 @@ export interface RunRequest {
      * usage limit resets, up to 3 times.
      */
     "autoResume"?: boolean;
+
+    /**
+     * Worktree runs the workflow in its own Git worktree.
+     */
+    "worktree"?: boolean;
 }
 
 export interface RunResult {
@@ -700,4 +706,19 @@ export interface WorkflowWarning {
     "producer": string;
     "output": string;
     "message": string;
+}
+
+/**
+ * WorktreePreview describes a run's Git worktree in previews and confirmations.
+ */
+export interface WorktreePreview {
+    "branch": string;
+    "base": string;
+    "folder": string;
+    "new"?: boolean;
+    "changes"?: number;
+    "ignored"?: string[] | null;
+    "ignoredTotal"?: number;
+    "submodules"?: string[] | null;
+    "submodulesTotal"?: number;
 }

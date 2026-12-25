@@ -16,6 +16,7 @@ import (
 	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/events"
 	"github.com/minhntothex/vela/internal/executor"
+	"github.com/minhntothex/vela/internal/gitrepo"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
 	"github.com/minhntothex/vela/internal/workspace"
@@ -39,6 +40,7 @@ type Runs struct {
 	clock              func() time.Time
 	onAutoResumeChange func(runID string)
 	onAutoResumeDrop   func(runID string, sequence int64, reason string)
+	worktreesDir       string
 	closing            bool
 	wg                 sync.WaitGroup
 }
@@ -177,6 +179,8 @@ func mapSafeError(err, fallback error) error {
 		return safeError{cause: errKeptChoice, message: errKeptChoice.Error()}
 	case errors.Is(err, errSlashPrompt):
 		return safeError{cause: errSlashPrompt, message: errSlashPrompt.Error()}
+	case errors.As(err, new(worktreeError)):
+		return err
 	case errors.Is(err, errPreview):
 		return errPreview
 	default:
@@ -209,8 +213,10 @@ func LastGateError(r *Runs, runID string) error {
 
 type ticket struct {
 	token   string
+	runID   string
 	request RunRequest
 	plan    *launchPlan
+	lacks   *WorktreePreview
 	until   time.Time
 }
 type worker struct {
@@ -244,17 +250,25 @@ func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context
 func (r *Runs) PreviewRun(ctx context.Context, req RunRequest) (RunPreview, error) {
 	// The ticket keeps what was previewed, whatever the caller does later.
 	req.Inputs, req.ModelChoices = maps.Clone(req.Inputs), maps.Clone(req.ModelChoices)
+	runID := rand.Text()
+	req.runID = runID
 	l, err := r.plan(ctx, req)
 	if err != nil {
 		return RunPreview{}, err
 	}
+	lacks, err := fillWorktreeLacks(ctx, l.repo, l.preview.Worktree)
+	if err != nil {
+		return RunPreview{}, err
+	}
+	shown := l.preview
+	shown.Worktree = lacks
 	files := len(l.review.Project.ContextFiles) > 0
 	for _, s := range l.review.Workflow.Definition.Steps {
 		files = files || !s.Disabled && s.PromptFile != ""
 	}
 	// The WebView cannot turn its own trust records into a file reader.
 	confirmCtx, tooLong := confirmationContext(ctx)
-	if r.confirm == nil || files && !r.confirm(confirmCtx, l.review, l.preview, false) {
+	if r.confirm == nil || files && !r.confirm(confirmCtx, l.review, shown, false) {
 		if *tooLong {
 			return RunPreview{}, errConfirmationTooLong
 		}
@@ -272,8 +286,8 @@ func (r *Runs) PreviewRun(ctx context.Context, req RunRequest) (RunPreview, erro
 		return RunPreview{}, errStart
 	}
 	token := rand.Text()
-	r.pending = &ticket{token: token, request: req, plan: l, until: time.Now().Add(5 * time.Minute)}
-	out := l.preview
+	r.pending = &ticket{token: token, runID: runID, request: req, plan: l, lacks: lacks, until: time.Now().Add(5 * time.Minute)}
+	out := shown
 	out.Token = token
 	return out, nil
 }
@@ -298,7 +312,8 @@ func (l *launchPlan) reviewedExecutable(stepID string) (string, error) {
 
 func samePlan(a, b *launchPlan) bool {
 	if a.key != b.key || !reflect.DeepEqual(a.preview, b.preview) || len(a.binaries) != len(b.binaries) ||
-		!reflect.DeepEqual(a.frozen.Agents, b.frozen.Agents) || a.frozen.AutoResumeMax != b.frozen.AutoResumeMax {
+		!reflect.DeepEqual(a.frozen.Agents, b.frozen.Agents) || a.frozen.AutoResumeMax != b.frozen.AutoResumeMax ||
+		a.frozen.Workspace != b.frozen.Workspace || !reflect.DeepEqual(a.frozen.Worktree, b.frozen.Worktree) {
 		return false
 	}
 	for path, info := range a.binaries {
@@ -349,13 +364,17 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 			})
 		}
 	}
-	id := rand.Text()
+	id := t.runID
+	if id == "" {
+		id = rand.Text()
+	}
 	r.active[token] = &worker{id, scheduler, cancelAll}
 	r.wg.Add(1)
 	r.mu.Unlock()
 
 	launched := false
 	var lease *workspace.Lease
+	var createdWT *gitrepo.Worktree
 	defer func() {
 		preCancel()
 		if launched {
@@ -365,6 +384,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		if lease != nil {
 			_ = lease.Release(true)
 		}
+		r.undoWorktreeIfUnstarted(id, createdWT)
 		r.mu.Lock()
 		delete(r.active, token)
 		r.mu.Unlock()
@@ -376,6 +396,9 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		return result, mapSafeError(err, errStart)
 	}
 	shown := t.plan.preview
+	if t.lacks != nil {
+		shown.Worktree = t.lacks
+	}
 	if len(survivors) > 0 {
 		addWarning(&shown, survivorWarning)
 	}
@@ -393,16 +416,48 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		return result, errStart
 	}
 	var e error
-	lease, e = workspace.Acquire(t.plan.frozen.Workspace, id, t.plan.definition.Steps, nil)
-	if e != nil {
-		return result, mapSafeError(e, errStart)
-	}
-	l, e := r.plan(preCtx, t.request)
-	if e != nil {
-		return result, mapSafeError(e, errStart)
-	}
-	if !samePlan(t.plan, l) || lease.Path() != l.frozen.Workspace {
-		return result, errStart
+	var l *launchPlan
+	if t.plan.frozen.Worktree != nil {
+		l, e = r.plan(preCtx, t.request)
+		if e != nil {
+			return result, mapSafeError(e, errStart)
+		}
+		if !samePlan(t.plan, l) {
+			return result, errStart
+		}
+		r.mu.Lock()
+		full := len(r.active) > l.settings.MaxConcurrentRuns || r.closing
+		r.mu.Unlock()
+		if full {
+			return result, mapSafeError(errConcurrency, errStart)
+		}
+		if preCtx.Err() != nil {
+			return result, errStart
+		}
+		wt, wtErr := r.createWorktree(preCtx, l)
+		if wtErr != nil {
+			return result, mapSafeError(wtErr, errStart)
+		}
+		createdWT = &wt
+		lease, e = workspace.Acquire(l.frozen.Workspace, id, l.definition.Steps, nil)
+		if e != nil {
+			return result, mapSafeError(e, errStart)
+		}
+		if lease.Path() != l.frozen.Workspace {
+			return result, errStart
+		}
+	} else {
+		lease, e = workspace.Acquire(t.plan.frozen.Workspace, id, t.plan.definition.Steps, nil)
+		if e != nil {
+			return result, mapSafeError(e, errStart)
+		}
+		l, e = r.plan(preCtx, t.request)
+		if e != nil {
+			return result, mapSafeError(e, errStart)
+		}
+		if !samePlan(t.plan, l) || lease.Path() != l.frozen.Workspace {
+			return result, errStart
+		}
 	}
 	if lease.Check() != nil {
 		return result, mapSafeError(workspace.ErrUnverified, errStart)
@@ -453,6 +508,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		signalStarted()
 	}
 	earlyErr := make(chan error, 1)
+	workerDone := make(chan struct{})
 
 	launched = true
 	heldLease := lease
@@ -463,11 +519,13 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 			if heldLease.Release(!cleanupUncertain) != nil {
 				cleanupUncertain = true
 			}
+			r.undoWorktreeIfUnstarted(id, createdWT)
 			r.mu.Lock()
 			delete(r.active, token)
 			r.autoResumeSettling[id] = true
 			r.mu.Unlock()
 			r.afterWorkerEnd(id)
+			close(workerDone)
 			r.wg.Done()
 		}()
 
@@ -494,6 +552,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	case <-started:
 		return RunResult{ID: id, Status: string(storage.Running)}, nil
 	case err := <-earlyErr:
+		<-workerDone
 		return RunResult{}, mapSafeError(err, errStart)
 	}
 }

@@ -62,7 +62,22 @@ func Open(ctx context.Context, folder string) (Repository, error) {
 	if busy(gitDir) {
 		return Repository{}, &Error{Kind: ErrBusy}
 	}
+	sparse, err := c.isSparse(ctx)
+	if err != nil {
+		return Repository{}, err
+	}
+	if sparse {
+		return Repository{}, &Error{Kind: ErrSparse}
+	}
 	return repo, nil
+}
+
+func (c call) isSparse(ctx context.Context) (bool, error) {
+	sparse, err := c.line(ctx, "config", "--type=bool", "core.sparseCheckout")
+	if err != nil && !exited(err, 1) {
+		return false, err
+	}
+	return sparse == "true", nil
 }
 
 // head is the current commit and branch. Either is empty when there is none.
@@ -179,6 +194,40 @@ func Differs(ctx context.Context, repo Repository, commit, path string) (bool, e
 	}
 	id, err := c.line(ctx, args...)
 	return id != fields[2], err
+}
+
+// HasDir reports whether commit contains a tree (directory) at dir, relative
+// to repo.Root. Empty or "." always returns true.
+func HasDir(ctx context.Context, repo Repository, commit, dir string) (bool, error) {
+	clean := filepath.Clean(dir)
+	if dir == "" || clean == "." {
+		return true, nil
+	}
+	if !objectID(commit) || !filepath.IsLocal(clean) {
+		return false, &Error{Kind: ErrArgument}
+	}
+	entry, err := call{dir: repo.Root}.line(ctx, "ls-tree", "-z", "--full-tree", commit, "--", clean)
+	if err != nil {
+		return false, err
+	}
+	info, _, ok := strings.Cut(entry, "\t")
+	fields := strings.Fields(info)
+	return ok && len(fields) == 3 && fields[1] == "tree", nil
+}
+
+// HasFile reports whether commit contains a blob at path, relative to repo.Root.
+func HasFile(ctx context.Context, repo Repository, commit, path string) (bool, error) {
+	clean := filepath.Clean(path)
+	if !objectID(commit) || !filepath.IsLocal(clean) {
+		return false, &Error{Kind: ErrArgument}
+	}
+	entry, err := call{dir: repo.Root}.line(ctx, "ls-tree", "-z", "--full-tree", commit, "--", clean)
+	if err != nil {
+		return false, err
+	}
+	info, _, ok := strings.Cut(entry, "\t")
+	fields := strings.Fields(info)
+	return ok && len(fields) == 3 && fields[1] == "blob", nil
 }
 
 // Identity is a name and an email for a commit.
