@@ -126,6 +126,10 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if a.Transport == nil || emit == nil {
 		return errors.New("Codex transport and event sink required")
 	}
+	if attempt.Session.From != "" && !executor.ValidSessionID(attempt.Session.From) {
+		emit(executor.Event{Key: key, Kind: executor.Terminal, Result: executor.Result{Status: executor.Failed, Reason: "Invalid Codex session ID"}})
+		return nil
+	}
 
 	startup, cancel := context.WithTimeout(ctx, startupLimit)
 	defer cancel()
@@ -166,7 +170,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 			emit(executor.Event{Key: key, Kind: executor.Terminal, Result: *terminal})
 		}
 	}()
-	if err := s.initialize(startup, attempt.Workspace, info, a); err != nil {
+	if err := s.initialize(startup, attempt.Workspace, info, a, attempt.Session); err != nil {
 		var reason refusal
 		if !errors.As(err, &reason) {
 			return err
@@ -208,6 +212,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if err == nil {
 		if result.UsageLimit.Kind == executor.LimitUsage && ctx.Err() == nil {
 			s.readReset(ctx, &result.UsageLimit)
+		}
+		if result.Status == executor.Completed && attempt.Session.Keep {
+			result.Session = s.thread
 		}
 		terminal = &result
 	}

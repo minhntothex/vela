@@ -21,12 +21,13 @@ type refusal string
 func (r refusal) Error() string { return string(r) }
 
 const (
-	noServerList   refusal = "Codex could not report its configured MCP servers"
-	threadRejected refusal = "Codex rejected the thread settings"
-	noSources      refusal = "Codex did not report which instruction files it loaded"
-	sourcesLoaded  refusal = "Codex loaded project instructions although they are off"
-	noThreadList   refusal = "Codex could not report the MCP servers of the thread"
-	serverLeft     refusal = "Codex kept an MCP server that Vela could not turn off"
+	noServerList       refusal = "Codex could not report its configured MCP servers"
+	threadRejected     refusal = "Codex rejected the thread settings"
+	sessionUnavailable refusal = executor.SessionUnavailable
+	noSources          refusal = "Codex did not report which instruction files it loaded"
+	sourcesLoaded      refusal = "Codex loaded project instructions although they are off"
+	noThreadList       refusal = "Codex could not report the MCP servers of the thread"
+	serverLeft         refusal = "Codex kept an MCP server that Vela could not turn off"
 	// These two concern turn/start itself.
 	requestTooLarge refusal = "The request to Codex is too large to send"
 	turnRefused     refusal = "Codex refused to start the turn"

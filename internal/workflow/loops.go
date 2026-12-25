@@ -132,6 +132,47 @@ func (d Definition) Producer(consumer, producer string, previous bool, ran func(
 	return ids[round-1], nil
 }
 
+// ContinueSource returns the step ID whose session consumer continues, or empty
+// when consumer does not continue a session or is round 1 of a self-continuing
+// loop step. It follows the same loop rules as Producer.
+func (d Definition) ContinueSource(consumer string, ran func(stepID string) bool) (string, error) {
+	i := slices.IndexFunc(d.Steps, func(s Step) bool { return s.ID == consumer })
+	if i < 0 {
+		return "", errProducer
+	}
+	target := d.Steps[i].Continue
+	if target == "" {
+		return "", nil
+	}
+	return d.Producer(consumer, target, target == d.SourceID(consumer), ran)
+}
+
+// KeepSessions reports the step IDs of d whose session must be kept because at
+// least one enabled step of the run can continue it.
+func (d Definition) KeepSessions() map[string]bool {
+	keep := make(map[string]bool)
+	if d.testSource != nil {
+		return keep
+	}
+	for _, step := range d.Steps {
+		if step.Disabled || step.Type != Agent || step.Continue == "" {
+			continue
+		}
+		if d.expanded == nil {
+			keep[step.Continue] = true
+			continue
+		}
+		ids, err := d.expanded.reads(step.ID, step.Continue, step.Continue == d.SourceID(step.ID))
+		if err != nil {
+			continue
+		}
+		for _, id := range ids {
+			keep[id] = true
+		}
+	}
+	return keep
+}
+
 // reads returns the steps that a reference can read: none for previous in round
 // 1, one for each round when the consumer is after the loop, otherwise one.
 func (x *expansion) reads(consumer, producer string, previous bool) ([]string, error) {

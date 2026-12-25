@@ -131,6 +131,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if !known {
 		return refuse("Unknown Claude Code level")
 	}
+	if attempt.Session.From != "" && !executor.ValidSessionID(attempt.Session.From) {
+		return refuse("Invalid Claude Code session ID")
+	}
 	// extra holds the arguments that depend on the workspace and the level.
 	var extra, servers []string
 	if a.Instructions {
@@ -198,10 +201,18 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	args = append(args,
 		"--restricted", "--strict-mcp-config", "--disable-slash-commands",
-		"--no-session-persistence", "--verbose", "--input-format", "stream-json",
+	)
+	if !attempt.Session.Keep {
+		args = append(args, "--no-session-persistence")
+	}
+	args = append(args,
+		"--verbose", "--input-format", "stream-json",
 		"--output-format", "stream-json", "--include-partial-messages",
 		"--permission-mode", "manual", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
 	)
+	if attempt.Session.From != "" {
+		args = append(args, "--resume", attempt.Session.From, "--fork-session")
+	}
 	if a.Model != "" {
 		args = append(args, "--model", a.Model)
 	}
@@ -221,7 +232,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		Input:     []byte(`{"type":"user","message":{"role":"user","content":` + string(prompt) + "}}\n"),
 		Interrupt: []byte(`{"type":"control_request","request_id":"stop-1","request":{"subtype":"interrupt"}}` + "\n"),
 	}
-	stream := turn{ctx: ctx, send: send, tools: tools, servers: servers}
+	stream := turn{ctx: ctx, send: send, tools: tools, servers: servers, keep: attempt.Session.Keep, from: attempt.Session.From}
 	req.Stop = func() bool { return stream.refused != "" }
 	if a.Ask != nil || len(tools) > 0 {
 		stream.permission = func(f frame) []byte {
@@ -273,7 +284,11 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	// No first frame means no model request was made.
 	if stream.session == "" {
-		stderr.ReportError(attempt.ProviderError)
+		if stream.failure != "" && attempt.ProviderError != nil {
+			attempt.ProviderError(stream.failure)
+		} else {
+			stderr.ReportError(attempt.ProviderError)
+		}
 		return refuse(missingStart)
 	}
 	if stream.result == nil {

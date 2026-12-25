@@ -59,6 +59,7 @@ func SingleStep(d Definition, stepID string) (Definition, error) {
 	derived := cloneStep(src.Steps[index])
 	derived.When = nil
 	derived.Retry = nil
+	derived.Continue = ""
 	out := Definition{
 		Version:     src.Version,
 		Name:        src.Name,

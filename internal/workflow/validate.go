@@ -140,7 +140,7 @@ func (d Definition) validateStep(step Step, index int, steps map[string]int) err
 	if step.Type == loopLimit && d.expanded != nil {
 		return nil
 	}
-	agentFields := step.Agent != "" || step.Profile != "" || step.Prompt != "" || step.PromptFile != ""
+	agentFields := step.Agent != "" || step.Profile != "" || step.Continue != "" || step.Prompt != "" || step.PromptFile != ""
 	commandFields := step.Executable != "" || len(step.Args) != 0 || len(step.AcceptedExitCodes) != 0
 	approvalFields := step.Action != "" || step.Target != "" || step.Reason != "" || len(step.Evidence) != 0
 
@@ -164,6 +164,11 @@ func (d Definition) validateStep(step Step, index int, steps map[string]int) err
 		}
 		if err := d.validateText(step.Prompt, index, steps); err != nil {
 			return fmt.Errorf("prompt: %w", err)
+		}
+		if step.Continue != "" {
+			if err := d.validateContinue(step, index, steps); err != nil {
+				return err
+			}
 		}
 	case Command:
 		if agentFields || approvalFields {
@@ -271,4 +276,39 @@ func validateOutputs(step Step) error {
 
 func relativeFile(path string) bool {
 	return path != "." && fs.ValidPath(path) && !strings.ContainsAny(path, "\\:\x00")
+}
+
+func (d Definition) validateContinue(step Step, index int, steps map[string]int) error {
+	if d.expanded != nil {
+		// Expand has already validated the source definition.
+		return nil
+	}
+	targetIdx, exists := steps[step.Continue]
+	if !exists {
+		return fmt.Errorf("continue step %q does not exist", step.Continue)
+	}
+	target := d.Steps[targetIdx]
+	if target.Disabled {
+		return fmt.Errorf("continue step %q is disabled", step.Continue)
+	}
+	if target.Type != Agent {
+		return fmt.Errorf("continue step %q must be an agent step", step.Continue)
+	}
+	if target.Agent != step.Agent {
+		return fmt.Errorf("continue step %q must use the same agent", step.Continue)
+	}
+	if targetIdx == index {
+		for _, loop := range d.Loops {
+			first, okFirst := steps[loop.First]
+			last, okLast := steps[loop.Last]
+			if okFirst && okLast && index >= first && index <= last {
+				return nil
+			}
+		}
+		return fmt.Errorf("continue step %q may name itself only inside a loop", step.Continue)
+	}
+	if targetIdx > index {
+		return fmt.Errorf("continue step %q must precede this step", step.Continue)
+	}
+	return nil
 }

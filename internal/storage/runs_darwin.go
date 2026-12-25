@@ -139,6 +139,67 @@ func (s *Store) BeginConditionalAttempt(ctx context.Context, key executor.Attemp
 	return err
 }
 
+type BeginAttemptOptions struct {
+	Decision  *ConditionDecision
+	Sequence  int64
+	Continued *executor.AttemptKey
+}
+
+// BeginAttemptWithOptions claims an attempt with optional condition decision
+// and session continuation source.
+func (s *Store) BeginAttemptWithOptions(ctx context.Context, key executor.AttemptKey, opt BeginAttemptOptions) error {
+	if strings.TrimSpace(key.AttemptID) == "" {
+		return ErrStale
+	}
+	_, err := s.transition(ctx, key, Running, "", nil, OutcomeOptions{
+		decision:  opt.Decision,
+		sequence:  opt.Sequence,
+		Continued: opt.Continued,
+	})
+	return err
+}
+
+// StepSession returns the validated session ID and attempt key of the accepted
+// attempt of stepID in runID, following reused_steps to the parent run if
+// stepID was reused in a linked rerun. A zero AttemptKey means no completed
+// attempt exists; an empty session ID with a non-zero AttemptKey means the
+// completed attempt has no usable session.
+func (s *Store) StepSession(ctx context.Context, runID, stepID string) (string, executor.AttemptKey, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return "", executor.AttemptKey{}, err
+	}
+	defer tx.Rollback()
+
+	var key executor.AttemptKey
+	err = tx.QueryRowContext(ctx, `SELECT source_run, step_id, source_attempt
+ FROM reused_steps WHERE run_id=? AND step_id=?`, runID, stepID).Scan(&key.RunID, &key.StepID, &key.AttemptID)
+	if errors.Is(err, sql.ErrNoRows) {
+		key = executor.AttemptKey{RunID: runID, StepID: stepID}
+		err = tx.QueryRowContext(ctx, `SELECT attempt_id FROM step_attempts
+ WHERE run_id=? AND step_id=? AND status='completed' ORDER BY rowid DESC LIMIT 1`, runID, stepID).Scan(&key.AttemptID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", executor.AttemptKey{}, nil
+		}
+	}
+	if err != nil {
+		return "", executor.AttemptKey{}, err
+	}
+	var sessionID string
+	err = tx.QueryRowContext(ctx, `SELECT session_id FROM step_attempts
+ WHERE run_id=? AND step_id=? AND attempt_id=? AND status='completed'`, key.RunID, key.StepID, key.AttemptID).Scan(&sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", executor.AttemptKey{}, nil
+	}
+	if err != nil {
+		return "", executor.AttemptKey{}, err
+	}
+	if !executor.ValidSessionID(sessionID) {
+		return "", key, nil
+	}
+	return sessionID, key, nil
+}
+
 // FinishPending records a disabled step, a gate or a failure before dispatch.
 // Paused holds the run for fresh review without changing the pending step.
 func (s *Store) FinishPending(ctx context.Context, runID, stepID string, status Status) error {
@@ -172,6 +233,9 @@ func AttemptReason(status Status, cause error) string {
 	case status == Interrupted:
 		return string(status)
 	default:
+		if status == Failed && errors.Is(cause, executor.ErrSessionUnavailable) {
+			return executor.SessionUnavailable
+		}
 		if reason, ok := artifacts.OutputFailure(cause); status == Failed && ok {
 			return reason
 		}
@@ -207,9 +271,12 @@ type OutcomeOptions struct {
 	// PauseAtLimit returns a step stopped by a usage limit to pending and
 	// pauses its run, so that Resume accepts it.
 	PauseAtLimit bool
-	limit        executor.UsageLimit // Of a UsageLimitError cause.
-	decision     *ConditionDecision
-	sequence     int64
+	// Session is stored only when an attempt completes.
+	Session   string
+	Continued *executor.AttemptKey
+	limit     executor.UsageLimit // Of a UsageLimitError cause.
+	decision  *ConditionDecision
+	sequence  int64
 }
 
 func (s *Store) CommitOutcome(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata, opt OutcomeOptions) (Status, error) {
@@ -366,8 +433,15 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 			}
 			changed = opt.Workspace == (workspace.Fingerprint{}) || !bytes.Equal(before, opt.Workspace[:])
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?,uncertain=?,limit_kind=?,limit_resets_ms=?,limit_changed_workspace=?
-   WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, uncertain, kindOfLimit, resetsMS, changed, k.RunID, k.StepID, k.AttemptID)
+		sessionID := ""
+		if status == Completed && opt.Session != "" {
+			if !executor.ValidSessionID(opt.Session) {
+				return "", ErrStale
+			}
+			sessionID = opt.Session
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?,uncertain=?,limit_kind=?,limit_resets_ms=?,limit_changed_workspace=?,session_id=?
+   WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, uncertain, kindOfLimit, resetsMS, changed, sessionID, k.RunID, k.StepID, k.AttemptID)
 		if err == nil && status == Completed {
 			err = insertArtifacts(ctx, tx, k, declarations, outputs)
 		}
@@ -380,8 +454,12 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		if _, err = tx.ExecContext(ctx, "UPDATE workflow_runs SET session=? WHERE run_id=?", s.session, k.RunID); err != nil {
 			return "", err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO step_attempts(run_id,step_id,attempt_id,status)
-    VALUES(?,?,?,?)`, k.RunID, k.StepID, k.AttemptID, Running)
+		var cRun, cStep, cAttempt string
+		if opt.Continued != nil {
+			cRun, cStep, cAttempt = opt.Continued.RunID, opt.Continued.StepID, opt.Continued.AttemptID
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO step_attempts(run_id,step_id,attempt_id,status,continued_run_id,continued_step_id,continued_attempt_id)
+    VALUES(?,?,?,?,?,?,?)`, k.RunID, k.StepID, k.AttemptID, Running, cRun, cStep, cAttempt)
 	case status == Paused:
 		if err = setRunStatus(ctx, tx, &emitted, k.RunID, Paused); err != nil {
 			return "", err
