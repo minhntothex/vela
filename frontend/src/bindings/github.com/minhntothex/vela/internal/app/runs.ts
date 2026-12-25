@@ -76,12 +76,26 @@ export function ContinuePastLimit(req: $models.StepControlRequest): $Cancellable
 }
 
 /**
+ * CopySamples reads accepted outputs from one earlier real run of the same workflow.
+ */
+export function CopySamples(req: $models.CopySamplesRequest): $CancellablePromise<$models.CopiedSample[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.CopySamples", req);
+}
+
+/**
  * DecideApproval records an explicit approval or rejection bound to the shown evidence version.
  * For approval, trust, confirmation, worker reservation, and workspace lease are all established
  * BEFORE committing the approval decision so a pre-dispatch failure never leaves an orphaned Running run.
  */
 export function DecideApproval(req: $models.ApprovalDecisionRequest): $CancellablePromise<$models.RunResult> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.DecideApproval", req);
+}
+
+/**
+ * DescribeStepTest returns the inputs, samples and notices needed to test stepID.
+ */
+export function DescribeStepTest(req: $models.DescribeStepTestRequest): $CancellablePromise<$models.StepTestDescription> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.DescribeStepTest", req);
 }
 
 /**

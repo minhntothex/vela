@@ -7,6 +7,9 @@ import type {
   CommitChangeResult,
   ControlPreview,
   ControlPreviewRequest,
+  CopiedSample,
+  CopySamplesRequest,
+  DescribeStepTestRequest,
   LinkedRerunRequest,
   PermissionInteraction,
   PermissionResponseRequest,
@@ -17,6 +20,7 @@ import type {
   RunRequest,
   RunResult,
   StepControlRequest,
+  StepTestDescription,
   WorktreeRemoval,
   WorktreeUsage as WorktreeUsageSummary,
 } from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
@@ -307,6 +311,11 @@ export const QuestionInteractions = serve((runID: string): QuestionInteraction[]
     id: item.id, stepId: item.stepId, attemptId: item.attemptId, provider: item.provider,
     requestId: item.requestId, questions: item.questions, expiresMs: item.expiresMs, interactive: true,
   })))
+
+export const DescribeStepTest = serve((_req: DescribeStepTestRequest): StepTestDescription => notSimulated('testing one step'))
+
+export const CopySamples = serve((_req: CopySamplesRequest): CopiedSample[] => notSimulated('copying samples from a run'))
+
 
 export const AnswerQuestion = serve((_req: AnswerQuestionRequest): void => notSimulated('answering an agent question'))
 

@@ -444,6 +444,32 @@ export interface ControlPreviewRequest {
     "stepId": string;
 }
 
+export interface CopiedSample {
+    "expression": string;
+    "text"?: string;
+    "found": boolean;
+    "sourceStep"?: string;
+    "round"?: number;
+    "reason"?: string;
+}
+
+export interface CopySamplesRequest {
+    "projectId": string;
+    "workflowId": string;
+    "versionId": string;
+    "digest": string;
+    "stepId": string;
+    "runId": string;
+}
+
+export interface DescribeStepTestRequest {
+    "projectId": string;
+    "workflowId": string;
+    "versionId": string;
+    "digest": string;
+    "stepId": string;
+}
+
 export interface Detection {
     "profileIds": string[] | null;
     "path": string;
@@ -706,6 +732,7 @@ export interface RunPreview {
     "bypasses"?: ApprovalBypass[] | null;
     "autoResume"?: boolean;
     "worktree"?: WorktreePreview | null;
+    "test"?: TestPreview | null;
 }
 
 /**
@@ -735,6 +762,11 @@ export interface RunRequest {
      * Worktree runs the workflow in its own Git worktree.
      */
     "worktree"?: boolean;
+
+    /**
+     * Test runs a single step of the workflow with sample values.
+     */
+    "test"?: StepTestRequest | null;
 }
 
 export interface RunResult {
@@ -834,6 +866,45 @@ export interface StepPreview {
      * Capabilities is set for a checked agent step.
      */
     "capabilities"?: StepCapabilities | null;
+}
+
+export interface StepTestDescription {
+    "inputs": StepTestInput[] | null;
+    "samples": StepTestSample[] | null;
+    "test": TestPreview;
+}
+
+export interface StepTestInput {
+    "name": string;
+    "required"?: boolean;
+}
+
+/**
+ * StepTestRequest asks PreviewRun/StartRun to run a single-step test.
+ */
+export interface StepTestRequest {
+    "stepId": string;
+    "samples": { [_ in string]?: string } | null;
+}
+
+export interface StepTestSample {
+    "expression": string;
+    "producer": string;
+    "output": string;
+    "previous"?: boolean;
+    "finalLine"?: boolean;
+    "values"?: string[] | null;
+}
+
+/**
+ * TestPreview carries the single-step test notices shown in preview and confirmation.
+ */
+export interface TestPreview {
+    "step": string;
+    "conditions"?: ConditionTest[] | null;
+    "loop"?: string;
+    "earlierApprovals"?: string[] | null;
+    "startsNewSession"?: boolean;
 }
 
 export interface Workflow {
