@@ -2,20 +2,18 @@
 
 [Documentation](../docs/README.md) · [Current scope](../docs/product.md) · [Overview](overview.md) · [Roadmap](roadmap.md)
 
-These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them to a version. Promote an item only after defining its scope, dependencies, and acceptance checks. Each item file states the first question to resolve. The [overview](overview.md) groups the items by theme.
+These ideas were outside v1.0.0. The candidates are not fully released, and [Shipped](#shipped) lists the items that are. The [roadmap](roadmap.md) assigns some of them to a version. Promote an item only after defining its scope, dependencies, and acceptance checks. Each item file states the first question to resolve. The [overview](overview.md) groups the items by theme.
 
 | Candidate | Summary |
 |---|---|
 | [AGY adapter](agy-adapter.md) | Antigravity (`agy`) agent adapter |
 | [OpenCode adapter](opencode-adapter.md) | OpenCode agent adapter |
 | [Team workflow parity](team-workflow-parity.md) | Map from a multi-role team chain to the items that make it runnable |
-| [Agent capability profiles](agent-capability-profiles.md) | Per-profile permission levels, skills, project instructions, MCP and shell access |
 | [Session continuity](session-continuity.md) | Resume an earlier agent session in a later step |
 | [Agent questions](agent-questions.md) | Let an agent ask the user a question mid-step |
-| [Insert variable menu](insert-variable-menu.md) | Prompt editor menu that inserts valid template references |
-| [Dependency graphs](dependency-graphs.md) | Dependency graphs, conditions, parallel steps, and transforms |
-| [Bounded loops](bounded-loops.md) | Bounded review and fix loops, reusable sub-workflows |
-| [Workflow canvas](workflow-canvas.md) | Visual workflow canvas, YAML editing mode, undo and redo |
+| [Dependency graphs](dependency-graphs.md) | Dependency graphs, conditions, parallel steps, and transforms. Conditions shipped in v1.2.0 |
+| [Bounded loops](bounded-loops.md) | Bounded review and fix loops, reusable sub-workflows. Loops shipped in v1.3.0 |
+| [Workflow canvas](workflow-canvas.md) | Visual workflow canvas, YAML editing mode, undo and redo. YAML editing shipped in v1.1.0 |
 | [Prompt library and templates](prompt-library-templates.md) | Prompt library, workflow templates, version browsing, and cross-run artifact reuse |
 | [Plugins](plugins.md) | Installable data-only packs of workflows, prompts and agent profiles |
 | [Single step test](single-step-test.md) | Run one step alone with sample inputs |
@@ -31,6 +29,15 @@ These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them t
 | [Remote execution](remote-execution.md) | Authenticated remote execution, mobile controller, and push notifications |
 | [Cloud sync](cloud-sync.md) | Optional cloud synchronization |
 | [GPUI native UI](gpui-native-ui.md) | Dropped. Native Rust UI in place of the WebView and React frontend |
-| [UI redesign](ui-redesign.md) | New design with Tailwind CSS and shadcn/ui on the existing React app |
 
 V1 still supports ordinary local commands, manual reruns, workflow snapshots, and per-run artifact previews. Dedicated integrations and automation remain here.
+
+## Shipped
+
+Fully released items. The [changelog](../CHANGELOG.md) describes each release.
+
+| Item | Version | Summary |
+|---|---|---|
+| [Insert variable menu](insert-variable-menu.md) | v1.1.0 | Prompt editor menu that inserts valid template references |
+| [Agent capability profiles](agent-capability-profiles.md) | v1.4.0 | Per-profile permission levels, skills, project instructions, MCP and shell access |
+| [UI redesign](ui-redesign.md) | v2.0.0 | New design with Tailwind CSS and shadcn/ui on the existing React app |
