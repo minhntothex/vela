@@ -259,6 +259,8 @@ func main() {
 	app.AttachSaveDialog(executions, saveFileDialog)
 	stopRecovery := app.StartRunRecovery(runs)
 	defer stopRecovery()
+	stopAutoResume := app.StartAutoResume(runs)
+	defer stopAutoResume()
 	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
 	window := host.Window.NewWithOptions(windowOptions())
 
@@ -338,6 +340,15 @@ func main() {
 			}
 		})
 	}
+	app.AttachAutoResumeCallbacks(
+		runs,
+		func(runID string) {
+			host.Event.Emit("vela:auto-resume", runID)
+		},
+		func(runID string, sequence int64, reason string) {
+			notifier.NotifyAutoResumeStopped(context.Background(), runID, sequence, reason)
+		},
+	)
 
 	eventsSub := app.SubscribeAllRuns(executions)
 	go func() {
@@ -353,6 +364,7 @@ func main() {
 	}()
 	host.OnShutdown(func() {
 		stopShellPath() // Release anything still waiting for PATH.
+		stopAutoResume()
 		stopRecovery()
 		app.ShutdownRuns(runs)
 		app.ShutdownExecutions(executions)

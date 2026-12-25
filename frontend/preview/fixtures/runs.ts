@@ -1,5 +1,6 @@
 import type {
   ApprovalDecisionRequest,
+  AutoResumeStatus as AutoResumeState,
   ControlPreview,
   ControlPreviewRequest,
   LinkedRerunRequest,
@@ -222,3 +223,13 @@ export const RespondPermission = serve((req: PermissionResponseRequest): void =>
   // The step keeps waiting until every request is answered.
   if (!run.detail.pendingPermissions.length) finishLater(run)
 })
+
+export const AutoResumeStatus = serve((_runID: string): AutoResumeState => ({
+  enabled: false,
+  used: 0,
+  max: 0,
+  plannedMs: 0,
+  waiting: false,
+}))
+
+export const CancelAutoResume = serve((_runID: string): void => {})

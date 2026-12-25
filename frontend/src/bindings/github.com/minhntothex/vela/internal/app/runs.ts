@@ -18,10 +18,25 @@ import * as storage$0 from "../storage/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AutoResumeStatus reports the current automatic-resume state of a run.
+ */
+export function AutoResumeStatus(runID: string): $CancellablePromise<$models.AutoResumeStatus> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.AutoResumeStatus", runID);
+}
+
+/**
  * CancelActiveRun cancels a running, paused, or approval-waiting execution by run ID.
  */
 export function CancelActiveRun(runID: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.CancelActiveRun", runID);
+}
+
+/**
+ * CancelAutoResume cancels a planned automatic resume. The user can still
+ * resume the run manually.
+ */
+export function CancelAutoResume(runID: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.CancelAutoResume", runID);
 }
 
 export function CancelRun(token: string): $CancellablePromise<void> {

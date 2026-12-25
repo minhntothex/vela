@@ -728,6 +728,7 @@ func (r *Runs) CancelActiveRun(ctx context.Context, runID string) error {
 	if err := r.m.db.RequestControl(ctx, runID, storage.CancelRequested, false); err != nil {
 		return errControlStale
 	}
+	r.clearAutoResumeOnStop(runID, true)
 	return nil
 }
 
@@ -768,6 +769,11 @@ func (r *Runs) SkipStep(ctx context.Context, req StepControlRequest) error {
 		}
 		return errControlStale
 	}
+	terminal := false
+	if after, loadErr := r.m.db.LoadCheckpoint(ctx, runID); loadErr == nil {
+		terminal = isTerminalStatus(after.Status)
+	}
+	r.clearAutoResumeOnStop(runID, terminal)
 	return nil
 }
 
@@ -847,11 +853,27 @@ func (r *Runs) planExisting(ctx context.Context, runID string, action ConfirmAct
 		VersionID:  snap.Version.ID,
 		Digest:     v.key.Digest,
 		Inputs:     snap.Frozen.Inputs,
+		AutoResume: snap.Frozen.AutoResumeMax > 0,
 	}, continuation(snap, c, action))
 	if err != nil {
 		return nil, storage.RunDetail{}, storage.RunSnapshot{}, err
 	}
 	return l, detail, snap, nil
+}
+
+type launchSpec struct {
+	action         ConfirmAction
+	sourceRunID    string
+	execRunID      string
+	parentRunID    string
+	excludeRunID   string
+	initialPlan    *launchPlan
+	detail         storage.RunDetail
+	snap           storage.RunSnapshot
+	survivors      []storage.WorkspaceRisk
+	unattended     bool
+	beforeDispatch func(ctx context.Context, checked *launchPlan) error
+	execute        func(runCtx context.Context, s *engine.Scheduler, checked *launchPlan) (engine.Execution, error)
 }
 
 // runReviewed enforces trusted review, an existing project, native confirmation, unique worker
@@ -904,19 +926,47 @@ func (r *Runs) runReviewed(
 	if ctx.Err() != nil {
 		return RunResult{}, errStart
 	}
+	res, _, err := r.launchReviewed(ctx, launchSpec{
+		action:         action,
+		sourceRunID:    sourceRunID,
+		execRunID:      execRunID,
+		parentRunID:    parentRunID,
+		excludeRunID:   excludeRunID,
+		initialPlan:    initialPlan,
+		detail:         detail,
+		snap:           snap,
+		survivors:      survivors,
+		beforeDispatch: beforeDispatch,
+		execute:        execute,
+	})
+	return res, err
+}
+
+// launchReviewed performs reservation, lease acquisition, second planning,
+// survivor checks and asynchronous launch for both confirmed manual controls
+// and unattended automatic resumes.
+func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, *launchPlan, error) {
+	action := spec.action
+	sourceRunID := spec.sourceRunID
+	execRunID := spec.execRunID
+	parentRunID := spec.parentRunID
+	excludeRunID := spec.excludeRunID
+	initialPlan := spec.initialPlan
+	detail := spec.detail
+	snap := spec.snap
 
 	r.mu.Lock()
 	if r.hasActiveRunLocked(execRunID) || (parentRunID != "" && r.hasActiveRunLocked(parentRunID)) {
 		r.mu.Unlock()
-		return RunResult{}, mapSafeError(errControlStale, errControlStale)
+		return RunResult{}, nil, mapSafeError(errControlStale, errControlStale)
 	}
 	if r.closing || ctx.Err() != nil {
 		r.mu.Unlock()
-		return RunResult{}, errStart
+		return RunResult{}, nil, errStart
 	}
 	if len(r.active) >= initialPlan.settings.MaxConcurrentRuns {
 		r.mu.Unlock()
-		return RunResult{}, mapSafeError(errConcurrency, errStart)
+		return RunResult{}, nil, mapSafeError(errConcurrency, errStart)
 	}
 	// Background execution must outlive the Wails request context; CancelActiveRun
 	// and ShutdownRuns own cancellation and wait on r.wg.
@@ -972,33 +1022,47 @@ func (r *Runs) runReviewed(
 	var leaseErr error
 	lease, leaseErr = workspace.Acquire(snap.Frozen.Workspace, execRunID, snap.Version.Definition.Steps, nil)
 	if leaseErr != nil {
-		return RunResult{}, mapSafeError(leaseErr, errStart)
+		return RunResult{}, nil, mapSafeError(leaseErr, errStart)
 	}
 
 	checked, _, _, err := r.planExisting(ctx, sourceRunID, action)
 	if err != nil {
-		return RunResult{}, mapSafeError(err, errStart)
+		return RunResult{}, nil, mapSafeError(err, errStart)
 	}
 	if !samePlan(initialPlan, checked) || lease.Path() != checked.frozen.Workspace || lease.Check() != nil {
-		return RunResult{}, errStart
+		return RunResult{}, nil, errStart
 	}
 	r.mu.Lock()
-	full := len(r.active) > checked.settings.MaxConcurrentRuns || r.closing
+	closing := r.closing
+	full := len(r.active) > checked.settings.MaxConcurrentRuns
 	r.mu.Unlock()
+	if closing {
+		return RunResult{}, nil, errStart
+	}
 	if full {
-		return RunResult{}, mapSafeError(errConcurrency, errStart)
+		return RunResult{}, nil, mapSafeError(errConcurrency, errStart)
 	}
 	if ctx.Err() != nil {
-		return RunResult{}, errStart
+		return RunResult{}, nil, errStart
 	}
 	if _, err := r.m.project(ctx, detail.ProjectID); err != nil {
-		return RunResult{}, mapSafeError(err, errStart)
+		return RunResult{}, nil, mapSafeError(err, errStart)
 	}
 	if lease.Check() != nil {
-		return RunResult{}, errStart
+		return RunResult{}, nil, errStart
 	}
-	if err := r.acknowledgeSurvivors(ctx, checked.frozen.Workspace, excludeRunID, survivors); err != nil {
-		return RunResult{}, mapSafeError(err, errControlStale)
+	if spec.unattended {
+		current, err := r.survivorRuns(ctx, checked.frozen.Workspace, excludeRunID)
+		if err != nil {
+			return RunResult{}, nil, mapSafeError(err, errControlStale)
+		}
+		if len(current) > 0 {
+			return RunResult{}, nil, errAutoResumeSurvivor
+		}
+	} else {
+		if err := r.acknowledgeSurvivors(ctx, checked.frozen.Workspace, excludeRunID, spec.survivors); err != nil {
+			return RunResult{}, nil, mapSafeError(err, errControlStale)
+		}
 	}
 
 	scheduler.RevalidateWorkspace = func(_ context.Context, runID, path string) error {
@@ -1011,9 +1075,12 @@ func (r *Runs) runReviewed(
 	scheduler.ReviewedExecutable = checked.reviewedExecutable
 	scheduler.Adapter = func(_, _ string) executor.Adapter { return checked.adapters }
 
-	if beforeDispatch != nil {
-		if err := beforeDispatch(ctx, checked); err != nil {
-			return RunResult{}, mapSafeError(err, errControlStale)
+	if spec.beforeDispatch != nil {
+		if err := spec.beforeDispatch(ctx, checked); err != nil {
+			if spec.unattended {
+				return RunResult{}, nil, err
+			}
+			return RunResult{}, nil, mapSafeError(err, errControlStale)
 		}
 	}
 
@@ -1022,7 +1089,12 @@ func (r *Runs) runReviewed(
 	signalStarted := func() {
 		startOnce.Do(func() { close(started) })
 	}
-	scheduler.OnStarted = func(string) { signalStarted() }
+	scheduler.OnStarted = func(string) {
+		if !spec.unattended && checked.frozen.AutoResumeMax > 0 {
+			r.setConfirmedPlan(execRunID, checked)
+		}
+		signalStarted()
+	}
 	earlyErr := make(chan error, 1)
 
 	launched = true
@@ -1036,11 +1108,13 @@ func (r *Runs) runReviewed(
 			}
 			r.mu.Lock()
 			delete(r.active, key)
+			r.autoResumeSettling[execRunID] = true
 			r.mu.Unlock()
+			r.afterWorkerEnd(execRunID)
 			r.wg.Done()
 		}()
 
-		out, runErr := execute(runCtx, scheduler, checked)
+		out, runErr := spec.execute(runCtx, scheduler, checked)
 		cleanupUncertain = errors.Is(runErr, executor.ErrCleanup)
 		if runErr == nil || out.ID != "" {
 			if gateErr := r.openPendingGate(runCtx, execRunID, out); gateErr != nil {
@@ -1061,9 +1135,12 @@ func (r *Runs) runReviewed(
 
 	select {
 	case <-started:
-		return RunResult{ID: execRunID, Status: string(storage.Running)}, nil
+		return RunResult{ID: execRunID, Status: string(storage.Running)}, checked, nil
 	case err := <-earlyErr:
-		return RunResult{}, mapSafeError(err, errControlStale)
+		if spec.unattended {
+			return RunResult{}, nil, err
+		}
+		return RunResult{}, nil, mapSafeError(err, errControlStale)
 	}
 }
 
@@ -1257,6 +1334,7 @@ func (r *Runs) DecideApproval(ctx context.Context, req ApprovalDecisionRequest) 
 		if err := decisions.DecideGate(ctx, gate, storage.Rejected, req.Feedback); err != nil {
 			return RunResult{}, mapSafeError(err, errControlStale)
 		}
+		r.clearAutoResumeOnStop(runID, true)
 		return RunResult{
 			ID:     runID,
 			Status: string(storage.Cancelled),

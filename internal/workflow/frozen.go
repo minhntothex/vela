@@ -53,4 +53,7 @@ type Frozen struct {
 	Agents map[string]AgentRecord `json:",omitempty"`
 	// Expansion is set only for a workflow with loops.
 	Expansion *Expansion `json:",omitempty"`
+	// AutoResumeMax is the maximum number of automatic resumes after usage
+	// limits. Absent means automatic resume is off.
+	AutoResumeMax int `json:",omitempty"`
 }

@@ -23,6 +23,7 @@ type Checkpoint struct {
 	Uncertain    bool
 	Conditions   map[string]ConditionDecision
 	LimitReached bool
+	AutoResumes  int
 }
 
 // LoadCheckpoint only reads state. It neither dispatches nor repairs attempts.
@@ -40,8 +41,8 @@ func (s *Store) LoadCheckpoint(ctx context.Context, id string) (Checkpoint, erro
 func loadCheckpoint(ctx context.Context, tx *sql.Tx, id string) (Checkpoint, runSteps, error) {
 	var c Checkpoint
 	var fingerprint []byte
-	err := tx.QueryRowContext(ctx, `SELECT r.run_id,s.workflow_version_id,r.status,r.next_step,r.last_sequence,coalesce(r.parent_id,''),r.workspace_hash,r.session,EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)
- FROM workflow_runs r JOIN run_snapshots s USING(run_id) WHERE r.run_id=?`, id).Scan(&c.ID, &c.WorkflowVersionID, &c.Status, &c.NextStep, &c.LastSequence, &c.ParentRunID, &fingerprint, &c.session, &c.Uncertain)
+	err := tx.QueryRowContext(ctx, `SELECT r.run_id,s.workflow_version_id,r.status,r.next_step,r.last_sequence,coalesce(r.parent_id,''),r.workspace_hash,r.session,r.auto_resumes,EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=r.run_id AND a.uncertain)
+ FROM workflow_runs r JOIN run_snapshots s USING(run_id) WHERE r.run_id=?`, id).Scan(&c.ID, &c.WorkflowVersionID, &c.Status, &c.NextStep, &c.LastSequence, &c.ParentRunID, &fingerprint, &c.session, &c.AutoResumes, &c.Uncertain)
 	copy(c.Workspace[:], fingerprint)
 	if err != nil {
 		return Checkpoint{}, runSteps{}, err

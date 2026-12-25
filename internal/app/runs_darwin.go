@@ -23,17 +23,24 @@ import (
 
 // Runs accepts only a single-use reference to the preview shown in this desktop.
 type Runs struct {
-	m               *Management
-	store           *artifacts.Store
-	confirm         func(context.Context, Review, RunPreview, bool) bool
-	mu              sync.Mutex
-	hub             *events.Hub
-	pending         *ticket
-	active          map[string]*worker
-	livePermissions map[string]*livePermissionEntry
-	gateErrors      map[string]error
-	closing         bool
-	wg              sync.WaitGroup
+	m                  *Management
+	store              *artifacts.Store
+	confirm            func(context.Context, Review, RunPreview, bool) bool
+	mu                 sync.Mutex
+	hub                *events.Hub
+	pending            *ticket
+	active             map[string]*worker
+	livePermissions    map[string]*livePermissionEntry
+	gateErrors         map[string]error
+	confirmed          map[string]*launchPlan
+	autoResume         map[string]*autoResumePlan
+	autoResumeSettling map[string]bool
+	autoResumeInFlight map[string]bool
+	clock              func() time.Time
+	onAutoResumeChange func(runID string)
+	onAutoResumeDrop   func(runID string, sequence int64, reason string)
+	closing            bool
+	wg                 sync.WaitGroup
 }
 
 // ConfirmAction identifies the desktop action requesting native confirmation.
@@ -221,12 +228,16 @@ type RunResult struct {
 
 func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context, Review, RunPreview, bool) bool) *Runs {
 	return &Runs{
-		m:               m,
-		store:           store,
-		confirm:         confirm,
-		active:          make(map[string]*worker),
-		livePermissions: make(map[string]*livePermissionEntry),
-		gateErrors:      make(map[string]error),
+		m:                  m,
+		store:              store,
+		confirm:            confirm,
+		active:             make(map[string]*worker),
+		livePermissions:    make(map[string]*livePermissionEntry),
+		gateErrors:         make(map[string]error),
+		confirmed:          make(map[string]*launchPlan),
+		autoResume:         make(map[string]*autoResumePlan),
+		autoResumeSettling: make(map[string]bool),
+		autoResumeInFlight: make(map[string]bool),
 	}
 }
 
@@ -287,7 +298,7 @@ func (l *launchPlan) reviewedExecutable(stepID string) (string, error) {
 
 func samePlan(a, b *launchPlan) bool {
 	if a.key != b.key || !reflect.DeepEqual(a.preview, b.preview) || len(a.binaries) != len(b.binaries) ||
-		!reflect.DeepEqual(a.frozen.Agents, b.frozen.Agents) {
+		!reflect.DeepEqual(a.frozen.Agents, b.frozen.Agents) || a.frozen.AutoResumeMax != b.frozen.AutoResumeMax {
 		return false
 	}
 	for path, info := range a.binaries {
@@ -435,7 +446,12 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	signalStarted := func() {
 		startOnce.Do(func() { close(started) })
 	}
-	scheduler.OnStarted = func(string) { signalStarted() }
+	scheduler.OnStarted = func(string) {
+		if l.frozen.AutoResumeMax > 0 {
+			r.setConfirmedPlan(id, l)
+		}
+		signalStarted()
+	}
 	earlyErr := make(chan error, 1)
 
 	launched = true
@@ -449,7 +465,9 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 			}
 			r.mu.Lock()
 			delete(r.active, token)
+			r.autoResumeSettling[id] = true
 			r.mu.Unlock()
+			r.afterWorkerEnd(id)
 			r.wg.Done()
 		}()
 
@@ -505,6 +523,8 @@ func ShutdownRuns(r *Runs) {
 	r.mu.Lock()
 	r.closing = true
 	r.pending = nil
+	clear(r.confirmed)
+	clear(r.autoResume)
 	active := maps.Clone(r.active)
 	r.mu.Unlock()
 	for token := range active {
