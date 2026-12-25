@@ -72,6 +72,190 @@ export interface CleanupPreview {
 }
 
 /**
+ * CompareStepRequest names a row of RunComparison. A step ID is empty for the
+ * side that lacks the step, and an attempt ID is empty for the last attempt.
+ */
+export interface CompareStepRequest {
+    "earlierRunId": string;
+    "laterRunId": string;
+    "earlierStepId": string;
+    "laterStepId": string;
+    "earlierAttemptId": string;
+    "laterAttemptId": string;
+}
+
+/**
+ * ComparedItem is one compared text. Its parts are redacted and bounded.
+ */
+export interface ComparedItem {
+    "name"?: string;
+    "match": ComparisonMatch;
+    "comparison": Comparison;
+
+    /**
+     * Lines is set when both sides are known and neither is binary.
+     */
+    "lines"?: LineBlock[] | null;
+    "coarse"?: boolean;
+
+    /**
+     * EarlierText and LaterText show a known side that has no Lines.
+     */
+    "earlierText"?: string;
+    "laterText"?: string;
+    "earlierTruncated"?: boolean;
+    "laterTruncated"?: boolean;
+    "earlierBinary"?: boolean;
+    "laterBinary"?: boolean;
+}
+
+/**
+ * Comparison is the result for one value.
+ */
+export interface Comparison {
+    "result": ComparisonResult;
+    "earlierReason"?: ComparisonReason;
+    "laterReason"?: ComparisonReason;
+}
+
+/**
+ * ComparisonAgent is what the run that produced a step recorded for it. An empty
+ * Model or Effort of a recorded step is the CLI default.
+ */
+export interface ComparisonAgent {
+    "agent": string;
+    "profile": ComparisonProfile;
+    "profileName"?: string;
+    "model"?: string;
+    "effort"?: string;
+}
+
+/**
+ * ComparisonAttempt is one attempt that a side can show.
+ */
+export interface ComparisonAttempt {
+    "id": string;
+    "number": number;
+    "status": storage$0.Status;
+    "durationMs"?: number | null;
+}
+
+/**
+ * ComparisonMatch says which runs have a step, an input or an argument.
+ */
+export enum ComparisonMatch {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    MatchBoth = "both",
+    MatchOnlyEarlier = "only_earlier",
+    MatchOnlyLater = "only_later",
+};
+
+/**
+ * ComparisonProfile says what a run recorded about an agent step's profile.
+ */
+export enum ComparisonProfile {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ProfileNotRecorded = "not_recorded",
+    ProfileCLIDefault = "cli_default",
+    ProfileNamed = "named",
+    ProfileRemoved = "removed",
+};
+
+/**
+ * ComparisonReason says why one side cannot be compared.
+ */
+export enum ComparisonReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ReasonNeverStarted = "never_started",
+    ReasonSkipped = "skipped",
+    ReasonNoOutput = "no_output",
+    ReasonFileUnavailable = "file_unavailable",
+    ReasonCannotRebuild = "cannot_rebuild",
+    ReasonNotRecorded = "not_recorded",
+};
+
+/**
+ * ComparisonResult is how one value of two runs compares.
+ */
+export enum ComparisonResult {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ComparisonSame = "same",
+    ComparisonDifferent = "different",
+
+    /**
+     * ComparisonHidden differs only in removed secrets or past the shown part.
+     */
+    ComparisonHidden = "hidden",
+    ComparisonUnknown = "unknown",
+};
+
+/**
+ * ComparisonRun is the overview of one side. Elapsed time runs from the start to
+ * the last event, so it includes waiting.
+ */
+export interface ComparisonRun {
+    "runId": string;
+    "parentRunId"?: string;
+    "workflowName": string;
+    "workflowVersionId": string;
+    "status": storage$0.Status;
+    "startedAt": string;
+    "elapsedMs"?: number | null;
+}
+
+/**
+ * ComparisonStep is one row. Profile, Model and Effort are set for an agent step
+ * that both runs have.
+ */
+export interface ComparisonStep {
+    "sourceId"?: string;
+    "loop"?: string;
+    "round"?: number;
+    "limit"?: boolean;
+    "kind": string;
+    "match": ComparisonMatch;
+    "earlier"?: ComparisonStepSide | null;
+    "later"?: ComparisonStepSide | null;
+    "profile"?: Comparison | null;
+    "model"?: Comparison | null;
+    "effort"?: Comparison | null;
+}
+
+/**
+ * ComparisonStepSide is a matched step in one run.
+ */
+export interface ComparisonStepSide {
+    "stepId": string;
+    "status": storage$0.Status;
+    "skipReason"?: string;
+    "reused": boolean;
+
+    /**
+     * ReusedFromRunID names the run that a reused result came from. Its
+     * attempts are not repeated here.
+     */
+    "reusedFromRunId"?: string;
+    "attempts": ComparisonAttempt[] | null;
+    "agent"?: ComparisonAgent | null;
+}
+
+/**
  * ConditionTest names a condition without the value it compares against.
  */
 export interface ConditionTest {
@@ -138,6 +322,37 @@ export interface FileSaveResult {
     "bytes": number;
     "truncated"?: boolean;
 }
+
+/**
+ * LineBlock is a run of lines. Each line keeps its terminator, so that a CRLF or
+ * a missing final newline is a visible difference.
+ */
+export interface LineBlock {
+    "op": LineOp;
+    "lines": string[] | null;
+}
+
+/**
+ * LineOp says which side a block of lines belongs to.
+ */
+export enum LineOp {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    LineSame = "same",
+
+    /**
+     * Only in the earlier text.
+     */
+    LineRemoved = "removed",
+
+    /**
+     * Only in the later text.
+     */
+    LineAdded = "added",
+};
 
 /**
  * LinkedRerunRequest starts a linked child run from StepID with optional literal agent feedback.
@@ -276,6 +491,23 @@ export interface Review {
     "trusted": boolean;
 }
 
+/**
+ * RunComparison is the overview and the matched steps of two runs, without file
+ * content. Earlier is the run that started first.
+ */
+export interface RunComparison {
+    "earlier": ComparisonRun;
+    "later": ComparisonRun;
+    "sameVersion": boolean;
+    "inputs": ComparedItem[] | null;
+    "steps": ComparisonStep[] | null;
+
+    /**
+     * Reordered reports that the matched steps run in another order.
+     */
+    "reordered"?: boolean;
+}
+
 export interface RunPreview {
     "loops"?: LoopPreview[] | null;
     "maxAgentTurns"?: number;
@@ -351,6 +583,21 @@ export interface StepCapabilities {
      */
     "changedForRun"?: boolean;
     "notes"?: string[] | null;
+}
+
+/**
+ * StepComparison is the content of one row for the chosen attempts.
+ */
+export interface StepComparison {
+    "earlierRunId": string;
+    "laterRunId": string;
+    "step": ComparisonStep;
+    "earlierAttemptId"?: string;
+    "laterAttemptId"?: string;
+    "prompt"?: ComparedItem | null;
+    "executable"?: ComparedItem | null;
+    "args": ComparedItem[] | null;
+    "outputs": ComparedItem[] | null;
 }
 
 /**
