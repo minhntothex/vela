@@ -74,6 +74,7 @@ export interface Step {
     "When"?: Condition[] | null;
     "Agent": string;
     "Profile": string;
+    "Continue"?: string;
     "Prompt": string;
     "PromptFile": string;
     "Executable": string;

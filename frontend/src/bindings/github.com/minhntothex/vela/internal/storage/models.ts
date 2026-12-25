@@ -37,6 +37,8 @@ export interface AttemptDetail {
     "uncertain"?: boolean;
     "startedAt"?: string;
     "finishedAt"?: string;
+    "sessionId"?: string;
+    "continuedFrom"?: ReusedAttemptRef | null;
     "artifacts": ArtifactSummary[] | null;
 }
 
