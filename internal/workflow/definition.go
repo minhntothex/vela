@@ -20,7 +20,8 @@ type Definition struct {
 	Steps       []Step           `yaml:"steps"`
 	Loops       []Loop           `yaml:"loops,omitempty" json:",omitempty"`
 
-	expanded *expansion // Set only by Expand, so no document can supply it.
+	expanded   *expansion  // Set only by Expand, so no document can supply it.
+	testSource *Definition // Set only by SingleStep, so no document can supply it.
 }
 
 // MaxDescriptionRunes is the longest description a workflow may have.

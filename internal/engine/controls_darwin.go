@@ -107,6 +107,9 @@ func (s *Scheduler) continueRun(ctx context.Context, id string, expected Status)
 	if err != nil {
 		return Execution{}, err
 	}
+	if snap.Frozen.Test != nil {
+		return Execution{}, storage.ErrStale
+	}
 	if expected == Running && (c.NextStep < 1 || c.NextStep >= len(snap.Version.Definition.Steps) || snap.Version.Definition.Steps[c.NextStep-1].Type != workflow.Approval) {
 		return Execution{}, storage.ErrStale
 	}

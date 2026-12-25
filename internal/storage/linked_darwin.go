@@ -48,7 +48,7 @@ func loadSources(ctx context.Context, tx *sql.Tx, id string) (map[string]executo
 // RerunStart returns the earliest step requiring fresh execution or review.
 // Never silently rewind over intervening executable work.
 func RerunStart(snap RunSnapshot, req RerunRequest) (int, error) {
-	if snap.RunID != req.ParentID || strings.TrimSpace(req.RunID) == "" || req.RunID == req.ParentID ||
+	if snap.Frozen.Test != nil || snap.RunID != req.ParentID || strings.TrimSpace(req.RunID) == "" || req.RunID == req.ParentID ||
 		!utf8.ValidString(req.Feedback) || len(req.Feedback) > 64<<10 || strings.ContainsRune(req.Feedback, 0) {
 		return 0, ErrStale
 	}
@@ -81,6 +81,9 @@ func (s *Store) LinkRun(ctx context.Context, req RerunRequest) error {
 		return err
 	}
 	snap := run.RunSnapshot
+	if snap.Frozen.Test != nil {
+		return ErrStale
+	}
 	start, err := RerunStart(snap, req)
 	if err != nil {
 		return err

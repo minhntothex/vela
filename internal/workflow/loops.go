@@ -37,7 +37,7 @@ type expansion struct {
 // function makes an expanded definition: the expansion is not serialized, and
 // Validate refuses a copy that lost it.
 func Expand(d Definition) (Definition, error) {
-	if d.expanded != nil {
+	if d.expanded != nil || d.testSource != nil {
 		return Definition{}, errors.New("definition is already expanded")
 	}
 	if err := d.Validate(); err != nil {

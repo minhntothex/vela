@@ -92,7 +92,7 @@ func loadRunSteps(ctx context.Context, q interface {
 	if err := json.Unmarshal(frozen, &run.Frozen); err != nil {
 		return runSteps{}, err
 	}
-	run.Version.Definition, err = workflow.Restore(reviewed, run.Frozen.Expansion)
+	run.Version.Definition, err = workflow.Restore(reviewed, run.Frozen)
 	if err != nil {
 		return runSteps{}, err
 	}

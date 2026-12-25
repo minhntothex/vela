@@ -40,7 +40,7 @@ func TestFreezeAndRestoreExpansion(t *testing.T) {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := Restore(source, stored.Expansion)
+	restored, err := Restore(source, stored)
 	if err != nil || !reflect.DeepEqual(restored.Steps, out.Steps) || !slices.Equal(restored.Origins(), out.Origins()) {
 		t.Fatalf("restore: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestFreezeAndRestoreExpansion(t *testing.T) {
 		"additional origins":  {source, tamper(func(x *Expansion) { x.Origins = append(x.Origins, x.Origins...) })},
 		"empty stored record": {source, &Expansion{}},
 	} {
-		if _, err := Restore(tc.d, tc.stored); !errors.Is(err, ErrExpansionMismatch) {
+		if _, err := Restore(tc.d, Frozen{Expansion: tc.stored}); !errors.Is(err, ErrExpansionMismatch) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
