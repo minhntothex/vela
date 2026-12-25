@@ -56,4 +56,12 @@ type Frozen struct {
 	// AutoResumeMax is the maximum number of automatic resumes after usage
 	// limits. Absent means automatic resume is off.
 	AutoResumeMax int `json:",omitempty"`
+	// Test is set only for a single-step test run.
+	Test *StepTest `json:",omitempty"`
+}
+
+// StepTest records the tested step ID and its sample values.
+type StepTest struct {
+	Step    string
+	Samples map[string]string
 }

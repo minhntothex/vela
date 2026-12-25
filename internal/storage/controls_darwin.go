@@ -51,6 +51,7 @@ func (s *Store) CheckApprovedCursor(ctx context.Context, id string, sequence int
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_runs r JOIN step_runs s
  ON s.run_id=r.run_id AND s.position=r.next_step
  WHERE r.run_id=? AND r.last_sequence=? AND `+approvedBoundary+`
+ AND coalesce(json_extract((SELECT frozen_json FROM run_snapshots WHERE run_id=r.run_id),'$.Test.Step'),'')=''
  AND (SELECT status FROM run_events WHERE run_id=r.run_id AND step_id IS NULL
  ORDER BY sequence DESC LIMIT 1) NOT IN ('pause_requested','cancel_requested'))`, id, sequence).Scan(&ok)
 	if err != nil {
@@ -129,7 +130,8 @@ func (s *Store) ResumeRun(ctx context.Context, id string, sequence int64) error 
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET status=?,session=?
- WHERE run_id=? AND status=? AND last_sequence=?`, Running, s.session, id, Paused, sequence)
+ WHERE run_id=? AND status=? AND last_sequence=?
+ AND coalesce(json_extract((SELECT frozen_json FROM run_snapshots WHERE run_id=workflow_runs.run_id),'$.Test.Step'),'')=''`, Running, s.session, id, Paused, sequence)
 	if err != nil {
 		return err
 	}
@@ -156,6 +158,9 @@ func (s *Store) SkipStep(ctx context.Context, id, stepID string, sequence int64,
 	snap, err := s.LoadRunSnapshot(ctx, id)
 	if err != nil {
 		return err
+	}
+	if snap.Frozen.Test != nil {
+		return ErrStale
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -218,6 +223,9 @@ func (s *Store) ContinuePastLimit(ctx context.Context, id, stepID string, sequen
 	}
 	if err != nil {
 		return err
+	}
+	if run.Frozen.Test != nil {
+		return ErrStale
 	}
 	if c.Status != Paused || c.LastSequence != sequence || c.Uncertain || c.NextStep >= len(c.Steps) ||
 		c.Steps[c.NextStep].StepID != stepID || c.Steps[c.NextStep].Status != Pending || !limitReached(run.Version.Definition, c, stepID) {
@@ -342,7 +350,8 @@ func (s *Store) UseAutoResume(ctx context.Context, id string, sequence int64, ma
 	defer tx.Rollback()
 	if err := oneRequest(tx.ExecContext(ctx, `UPDATE workflow_runs
  SET auto_resumes=auto_resumes+1
- WHERE run_id=? AND status='paused' AND last_sequence=? AND auto_resumes<?`, id, sequence, max)); err != nil {
+ WHERE run_id=? AND status='paused' AND last_sequence=? AND auto_resumes<?
+ AND coalesce(json_extract((SELECT frozen_json FROM run_snapshots WHERE run_id=workflow_runs.run_id),'$.Test.Step'),'')=''`, id, sequence, max)); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -95,6 +95,9 @@ func (s *Scheduler) Retry(ctx context.Context, id, step string, sequence int64) 
 	if err != nil {
 		return Execution{}, err
 	}
+	if snap.Frozen.Test != nil {
+		return Execution{}, storage.ErrStale
+	}
 	if protected(snap.Version.Definition, step) {
 		return Execution{}, ErrReviewRequired
 	}
@@ -127,6 +130,9 @@ func (s *Scheduler) Rerun(ctx context.Context, req storage.RerunRequest) (Execut
 	if err != nil {
 		return Execution{}, err
 	}
+	if snap.Frozen.Test != nil {
+		return Execution{}, storage.ErrStale
+	}
 	start, err := storage.RerunStart(snap, req)
 	if err != nil {
 		return Execution{}, err
@@ -149,11 +155,14 @@ func (s *Scheduler) RunAgain(ctx context.Context, reviewed storage.RunSnapshot) 
 	if s.Snapshots == nil || s.Artifacts == nil {
 		return Execution{}, errors.New("snapshot and artifact stores required")
 	}
+	if reviewed.Frozen.Test != nil {
+		return Execution{}, storage.ErrStale
+	}
 	stored, err := s.Snapshots.LoadRunSnapshot(ctx, reviewed.RunID)
 	if err != nil {
 		return Execution{}, err
 	}
-	if stored.FromStep != "" || !reflect.DeepEqual(stored, reviewed) {
+	if stored.Frozen.Test != nil || stored.FromStep != "" || !reflect.DeepEqual(stored, reviewed) {
 		return Execution{}, storage.ErrStale
 	}
 	return s.Run(ctx, reviewed.RunID)

@@ -371,7 +371,7 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		// protects cannot be run again in place, so it stays failed.
 		var limit storage.UsageLimitError
 		limited := status == Failed && !options.Uncertain && errors.As(err, &limit)
-		options.PauseAtLimit = limited && !protected(d, step.ID)
+		options.PauseAtLimit = limited && !protected(d, step.ID) && snap.Frozen.Test == nil
 		if status == Failed && !options.Uncertain && !limited && step.Retry != nil && countedAttempts(record.Attempts) < step.Retry.MaxAttempts &&
 			ctx.Err() == nil && s.Repeatable != nil && s.Repeatable(out.ID, d.SourceID(step.ID)) && !protected(d, step.ID) {
 			prior, readErr := s.Snapshots.LoadCheckpoint(ctx, out.ID)

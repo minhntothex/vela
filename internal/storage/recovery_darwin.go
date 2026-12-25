@@ -20,6 +20,7 @@ func (s *Store) Reopened(c Checkpoint) bool { return c.session != s.session }
 func resetFailed(ctx context.Context, tx *sql.Tx, emitted *[]RunEvent, id, step string) error {
 	if err := oneRequest(tx.ExecContext(ctx, `UPDATE step_runs SET status='pending'
  WHERE run_id=? AND step_id=? AND status='failed' AND disabled=0 AND kind!='approval'
+ AND coalesce(json_extract((SELECT frozen_json FROM run_snapshots WHERE run_id=step_runs.run_id),'$.Test.Step'),'')=''
  AND EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=? AND a.step_id=? AND a.status='failed')
  AND NOT EXISTS(SELECT 1 FROM step_attempts a WHERE a.run_id=? AND a.uncertain)`, id, step, id, step, id)); err != nil {
 		return err
@@ -37,8 +38,11 @@ func (s *Store) PrepareRetry(ctx context.Context, id, step string, sequence int6
 	defer tx.Rollback()
 	var ok bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM decision_runs r JOIN step_runs s
- ON r.run_id=s.run_id AND r.next_step=s.position WHERE r.run_id=? AND r.status='failed'
- AND s.step_id=? AND r.last_sequence=?)`, id, step, sequence).Scan(&ok)
+ ON r.run_id=s.run_id AND r.next_step=s.position
+ JOIN run_snapshots rs ON rs.run_id=r.run_id
+ WHERE r.run_id=? AND r.status='failed'
+ AND s.step_id=? AND r.last_sequence=?
+ AND coalesce(json_extract(rs.frozen_json,'$.Test.Step'),'')='')`, id, step, sequence).Scan(&ok)
 	if err != nil {
 		return err
 	}

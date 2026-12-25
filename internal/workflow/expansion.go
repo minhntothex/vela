@@ -15,6 +15,10 @@ const expansionVersion = 1
 // never quotes the workflow or the stored data.
 var ErrExpansionMismatch = errors.New("The stored loop rounds do not match the reviewed workflow.")
 
+// ErrTestMismatch makes a stored step test unavailable. Its text is fixed: it
+// never quotes the workflow or the stored data.
+var ErrTestMismatch = errors.New("The stored step test does not match the reviewed workflow.")
+
 // Expansion records how a run's loops were expanded when the run was frozen.
 type Expansion struct {
 	Version int
@@ -35,8 +39,15 @@ func (d Definition) expansion() (*Expansion, error) {
 }
 
 // Restore returns the steps of a stored run: d is its reviewed definition and
-// stored is what the run froze. A definition without loops comes back as is.
-func Restore(d Definition, stored *Expansion) (Definition, error) {
+// frozen is what the run froze. A plain definition comes back as is.
+func Restore(d Definition, frozen Frozen) (Definition, error) {
+	if frozen.Test != nil {
+		if frozen.Expansion != nil {
+			return Definition{}, ErrTestMismatch
+		}
+		return restoreTest(d, frozen)
+	}
+	stored := frozen.Expansion
 	if len(d.Loops) == 0 && stored == nil {
 		return d, nil
 	}

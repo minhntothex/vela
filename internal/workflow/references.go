@@ -107,6 +107,13 @@ func parseReference(expression string, evidence bool) (reference, error) {
 }
 
 func (d Definition) validateText(text string, index int, steps map[string]int) error {
+	if d.testSource != nil {
+		srcSteps, srcIndex, ok := d.testSourcePosition(index)
+		if !ok {
+			return errProducer
+		}
+		return d.testSource.validateText(text, srcIndex, srcSteps)
+	}
 	for {
 		_, rest, found := strings.Cut(text, "{{")
 		if !found {
@@ -136,6 +143,13 @@ func (d Definition) validateText(text string, index int, steps map[string]int) e
 }
 
 func (d Definition) validateProducer(ref reference, consumer int, steps map[string]int) error {
+	if d.testSource != nil {
+		srcSteps, srcConsumer, ok := d.testSourcePosition(consumer)
+		if !ok {
+			return errProducer
+		}
+		return d.testSource.validateProducer(ref, srcConsumer, srcSteps)
+	}
 	if d.expanded != nil {
 		// Check every round that could be read, so that skipping one copy by
 		// hand is refused when a later reference might land on it.

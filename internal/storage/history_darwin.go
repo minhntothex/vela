@@ -40,6 +40,7 @@ type HistoryFilter struct {
 	After               string   `json:"after"`
 	Before              string   `json:"before"`
 	PendingDecisionOnly bool     `json:"pendingDecisionOnly"`
+	Tests               string   `json:"tests,omitempty"`
 	Limit               int      `json:"limit"`
 	Cursor              string   `json:"cursor"`
 }
@@ -66,6 +67,7 @@ type RunSummary struct {
 	PendingPermissionCount int    `json:"pendingPermissionCount,omitempty"`
 	Uncertain              bool   `json:"uncertain,omitempty"`
 	UsageLimit             bool   `json:"usageLimit,omitempty"` // Paused or failed at a usage limit.
+	TestStep               string `json:"testStep,omitempty"`
 }
 
 // UsageLimit is the subscription limit that stopped the current step.
@@ -103,6 +105,7 @@ type RunDetail struct {
 	Uncertain          bool                `json:"uncertain,omitempty"`
 	LimitReached       bool                `json:"limitReached,omitempty"`
 	UsageLimit         *UsageLimit         `json:"usageLimit,omitempty"`
+	TestStep           string              `json:"testStep,omitempty"`
 	Inputs             map[string]string   `json:"inputs"`
 	Steps              []StepDetail        `json:"steps"`
 	PendingApproval    *ApprovalSummary    `json:"pendingApproval,omitempty"`
@@ -324,6 +327,9 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
 			return HistoryPage{}, ErrInvalidFilter
 		}
 	}
+	if filter.Tests != "" && filter.Tests != "exclude" && filter.Tests != "only" {
+		return HistoryPage{}, ErrInvalidFilter
+	}
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = defaultHistoryLimit
@@ -352,6 +358,12 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
 	if filter.WorkflowID != "" {
 		where = append(where, "v.workflow_id = ?")
 		args = append(args, filter.WorkflowID)
+	}
+	switch filter.Tests {
+	case "exclude":
+		where = append(where, "coalesce(json_extract(s.frozen_json,'$.Test.Step'),'') = ''")
+	case "only":
+		where = append(where, "coalesce(json_extract(s.frozen_json,'$.Test.Step'),'') <> ''")
 	}
 	if len(filter.Statuses) > 0 {
 		placeholders := make([]string, len(filter.Statuses))
@@ -385,7 +397,8 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
  v.workflow_id, v.id,
  coalesce((SELECT sr.step_id FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.position=r.next_step),
   coalesce((SELECT sr.step_id FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.status IN ('failed','cancelled','interrupted','awaiting_approval') ORDER BY sr.position DESC LIMIT 1),'')),
- coalesce((SELECT sa.reason FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.reason<>'' ORDER BY sa.rowid DESC LIMIT 1),'')`
+ coalesce((SELECT sa.reason FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.reason<>'' ORDER BY sa.rowid DESC LIMIT 1),''),
+ coalesce(json_extract(s.frozen_json,'$.Test.Step'),'')`
 	const details = `coalesce(r.parent_id,''), r.status, r.last_sequence,
  (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.kind<>'loop_limit' AND sr.status IN ('completed','skipped')),
  (SELECT count(*) FROM step_runs sr WHERE sr.run_id=r.run_id AND sr.kind<>'loop_limit'),
@@ -448,7 +461,7 @@ LEFT JOIN projects p ON p.id=s.project_id`
 		var projectConfig string
 		var item RunSummary
 		fields := []any{&rowID, &item.RunID, &item.ProjectID, &projectConfig,
-			&item.WorkflowID, &item.WorkflowVersionID, &item.CurrentStepID, &item.FailureReason}
+			&item.WorkflowID, &item.WorkflowVersionID, &item.CurrentStepID, &item.FailureReason, &item.TestStep}
 		extra := []any{&item.ParentRunID, &item.Status, &item.LastSequence,
 			&item.CompletedSteps, &item.TotalSteps, &item.StartedAt, &item.UpdatedAt,
 			&item.PendingApprovalID, &item.PendingPermissionCount, &item.Uncertain, &item.UsageLimit,
@@ -479,8 +492,10 @@ LEFT JOIN projects p ON p.id=s.project_id`
 			versions[item.WorkflowVersionID] = version
 		}
 		item.WorkflowName = version.workflow
-		if name := StepName(version.steps, item.CurrentStepID); name != item.CurrentStepID {
-			item.CurrentStepName = name
+		if item.TestStep == "" {
+			if name := StepName(version.steps, item.CurrentStepID); name != item.CurrentStepID {
+				item.CurrentStepName = name
+			}
 		}
 
 		if detailStmt != nil {
@@ -578,6 +593,7 @@ func matchesRunQuery(item RunSummary, queryLower string) bool {
 		strings.Contains(strings.ToLower(item.WorkflowName), queryLower) ||
 		strings.Contains(strings.ToLower(item.ProjectName), queryLower) ||
 		strings.Contains(strings.ToLower(item.CurrentStepID), queryLower) ||
+		strings.Contains(strings.ToLower(item.TestStep), queryLower) ||
 		strings.Contains(strings.ToLower(item.FailureReason), queryLower)
 }
 
@@ -629,6 +645,9 @@ WHERE r.run_id=?`, runID).Scan(
 	}
 	def := run.Version.Definition
 	detail.WorkflowName = def.Name
+	if run.Frozen.Test != nil {
+		detail.TestStep = run.Frozen.Test.Step
+	}
 	detail.Inputs = run.Frozen.Inputs
 	if detail.Inputs == nil {
 		detail.Inputs = map[string]string{}

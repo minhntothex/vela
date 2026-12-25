@@ -295,6 +295,20 @@ func (r *resolver) load(key valueKey) (string, error) {
 	case "project":
 		return r.context(ref.name)
 	case "steps", "previous":
+		if r.def.testSource != nil {
+			if key.path {
+				return "", errors.New("consumer has no artifact path access")
+			}
+			if r.def.validateProducer(ref, r.consumer, r.positions) != nil || r.frozen.Test == nil {
+				return "", errors.New("unavailable producer output")
+			}
+			expr := ref.root + "." + ref.producer + ".outputs." + ref.name + ".content"
+			value, ok := r.frozen.Test.Samples[expr]
+			if !ok {
+				return "", errors.New("missing test sample")
+			}
+			return value, nil
+		}
 		if r.def.validateProducer(ref, r.consumer, r.positions) != nil || r.options.ReadOutput == nil {
 			return "", errors.New("unavailable producer output")
 		}
