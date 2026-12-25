@@ -46,6 +46,12 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
     await screen.findByText('Loop fix_rounds used all 2 rounds')
     await screen.findByText('CHANGES')
   },
+  'usage-limit': async () => {
+    await screen.findByText('Codex stopped at step implement.')
+    screen.getByText(/^Resets .+, in 3 hr\.$/)
+  },
+  'usage-limit-unknown': () => screen.findByText('The reset time is unknown.'),
+  'usage-limit-protected': () => screen.findByText(/The step needs its approval again\. Use Rerun from confirm\./),
   'long-log': async () => {
     const shown = /–[\d,]+ of [\d,]+$/
     const count = () => Number(screen.getByText(shown).textContent!.split(' of ')[1].replace(',', ''))
@@ -117,6 +123,16 @@ test('continuing past the limit completes the run', async () => {
   await press('Continue with last result')
   await press('Confirm')
   await waitFor(() => expect(runState()).toBe('Completed'))
+})
+
+test('resuming after a usage limit runs the step again', async () => {
+  open('usage-limit')
+  await press('Resume')
+  await screen.findByText(/^The limit may still be active until /)
+  await press('Confirm')
+  // The run goes on to its own approval, and the limit is gone.
+  await screen.findByLabelText('Workflow approval')
+  expect(screen.queryByText('Usage limit reached')).toBeNull()
 })
 
 test('retrying adds an attempt and cancelling stops the run', async () => {

@@ -30,7 +30,7 @@ function openRun(runId: string) {
 }
 
 // The title already says the state in words; the sign and color go with it.
-const TOASTS: Record<string, string> = { awaiting_approval: 'Awaiting', loop_limit: 'Paused', failed: 'Failed', completed: 'Completed' }
+const TOASTS: Record<string, string> = { awaiting_approval: 'Awaiting', loop_limit: 'Paused', usage_limit: 'Paused', failed: 'Failed', completed: 'Completed' }
 
 function Connection({ info }: { info: PromiseLike<Info> }) {
   const [status, setStatus] = useState('Connecting to desktop…')

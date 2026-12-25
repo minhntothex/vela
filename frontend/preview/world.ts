@@ -190,6 +190,7 @@ export function startAttempt(run: Run, step: StepDetail, at = Date.now(), lines 
     status: Status.Running, startedAt: iso(at), artifacts: [] }]
   world.logs.set(id, { count: lines, from: at, command: step.kind === 'command' })
   run.detail.status = Status.Running
+  run.detail.usageLimit = undefined
   run.detail.updatedAt = iso(at)
 }
 

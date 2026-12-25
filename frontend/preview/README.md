@@ -18,6 +18,9 @@ A link is `app.html?case=NAME&theme=light|dark`. `frame.html?case=NAME&theme=lig
 | `question` | Agent question with a 4 KiB command |
 | `failed` | Failed run with two attempts, ready to retry |
 | `loop-limit` | Loop that used all its rounds |
+| `usage-limit` | Run paused at a usage limit that changed files, with a long message |
+| `usage-limit-unknown` | Run out of credits, reset time unknown |
+| `usage-limit-protected` | Usage limit on a step behind an approval, so the run failed |
 | `long-log` | Running step with 100,000 log lines, read in pages, still growing |
 | `completed` | Completed run with a skipped step |
 | `overview`, `library`, `history`, `projects`, `agents`, `settings` | That screen, with a filled app |

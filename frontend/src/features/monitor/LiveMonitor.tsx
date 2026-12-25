@@ -50,6 +50,7 @@ import { LimitPanel } from './LimitPanel'
 import { atLoopLimit, loopResult, stepName, stepRows } from './loopSteps'
 import { ResolvedInputsPanel } from './ResolvedInputsPanel'
 import { StepProgress } from './StepProgress'
+import { UsageLimitPanel } from './UsageLimitPanel'
 import './monitor.css'
 
 const batchEventName = 'vela:execution:batch'
@@ -161,6 +162,9 @@ export function LiveMonitor({
     ? stepArtifacts(detail!, verdictStep, verdictStep.attempts?.[verdictStep.attempts.length - 1])
     : []
   const verdict = verdictArtifacts.find(item => item.source === 'final_line')
+  // A live event can move the status on before the snapshot that drops the limit arrives.
+  const usageLimit = (detail?.status === Status.Paused || detail?.status === Status.Failed) &&
+    detail.usageLimit?.stepId === allSteps[detail.nextStep]?.stepId ? detail.usageLimit : undefined
   const activeAttemptIndex = activeStep && activeAttempt
     ? (activeStep.attempts ?? []).findIndex(a => a.id === activeAttempt.id)
     : -1
@@ -206,12 +210,15 @@ export function LiveMonitor({
     listRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView?.({ block: 'nearest' })
   }, [activeStep?.stepId])
 
-  // Tick elapsed timer while the run is actively running.
+  // Tick elapsed timer while the run is actively running, and slower while a reset time is counted down.
+  const resetsMs = detail?.usageLimit?.resetsMs
   useEffect(() => {
-    if (detail?.status !== Status.Running) return
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    const running = detail?.status === Status.Running
+    if (!running && !resetsMs) return
+    setNowMs(Date.now())
+    const id = window.setInterval(() => setNowMs(Date.now()), running ? 1000 : 30_000)
     return () => window.clearInterval(id)
-  }, [detail?.status])
+  }, [detail?.status, resetsMs])
 
   const catchUpLogs = useCallback(async (startCursor?: number) => {
     const target = activeTargetRef.current
@@ -767,6 +774,7 @@ export function LiveMonitor({
             onShowReport={showLastReport}
           />
         )}
+        {usageLimit && <UsageLimitPanel detail={detail} limit={usageLimit} selectedStepId={activeStep?.stepId} nowMs={nowMs} />}
       </div>
 
       <div className="em-work mx-6 mb-3 overflow-hidden rounded-xl border border-border bg-card narrow:mx-4 narrow:mb-2">

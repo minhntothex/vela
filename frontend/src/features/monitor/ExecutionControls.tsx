@@ -17,7 +17,8 @@ import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
 import { BypassWarning } from '../workflows/ConditionNotes'
 import { safeBackendReason } from '../workflows/safeBackendReason'
-import { atLoopLimit, stepNameById } from './loopSteps'
+import { formatReset } from '../executions/runFormat'
+import { atLoopLimit, isProtected, rerunStart, stepNameById } from './loopSteps'
 
 export type ControlAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'skip' | 'run_again' | 'continue_limit'
 
@@ -39,15 +40,6 @@ function currentStepId(detail: RunDetail): string {
   return steps[0]?.stepId ?? ''
 }
 
-function effectiveRerunStartStepId(steps: StepDetail[], requestedStepId: string): string {
-  let index = steps.findIndex(step => step.stepId === requestedStepId)
-  if (index < 0) return requestedStepId
-  while (index > 0 && steps[index - 1]?.kind === 'approval') {
-    index -= 1
-  }
-  return steps[index]?.stepId || requestedStepId
-}
-
 function actionHeading(action: string, stepId: string): string {
   switch (action) {
     case 'resume': return 'Resume execution'
@@ -59,6 +51,13 @@ function actionHeading(action: string, stepId: string): string {
     case 'continue_limit': return 'Continue with last result'
     default: return 'Confirm action'
   }
+}
+
+// Resuming early is allowed, so the confirmation says what that means.
+function resetNote(ms?: number): string {
+  if (!ms) return 'The reset time is unknown.'
+  const { at, left } = formatReset(ms)
+  return left ? `The limit may still be active until ${at}. Resuming early is allowed.` : `The limit was due to reset on ${at}.`
 }
 
 export function ExecutionControls({
@@ -93,7 +92,7 @@ export function ExecutionControls({
   const steps = detail.steps ?? []
   const activeStepId = currentStepId(detail)
   const requestedRerunStepId = selectedStep?.stepId || activeStepId
-  const rerunStartStepId = effectiveRerunStartStepId(steps, requestedRerunStepId)
+  const rerunStartStepId = rerunStart(steps, requestedRerunStepId)
   const name = (stepId: string) => stepNameById(steps, stepId)
   // A limit record is the result of a loop: it is never skipped, retried or rerun.
   const isLimit = (stepId: string) => steps.some(step => step.stepId === stepId && step.limit)
@@ -253,9 +252,7 @@ export function ExecutionControls({
     steps[detail.nextStep]?.status === Status.Pending &&
     (steps[detail.nextStep]?.attempts?.length ?? 0) === 0
 
-  const activeStepProtected = Boolean(activeStepId) && steps.some(step =>
-    step.kind === 'approval' && !step.disabled && step.target === activeStepId,
-  )
+  const activeStepProtected = Boolean(activeStepId) && isProtected(steps, activeStepId)
   const canRetry = status === Status.Failed && Boolean(activeStepId) && !activeStepProtected && !detail.uncertain
   const canRerun = status === Status.Completed || status === Status.Failed || status === Status.Cancelled
   const canRunAgain = canRerun || status === Status.Interrupted
@@ -263,7 +260,7 @@ export function ExecutionControls({
   // Not stepsToRun[0]: a start step that its condition skips is not in that list.
   const pendingDisplayStepId = pendingAction
     ? (pendingAction.action === 'rerun'
-      ? effectiveRerunStartStepId(steps, pendingAction.stepId)
+      ? rerunStart(steps, pendingAction.stepId)
       : pendingAction.stepId)
     : ''
 
@@ -343,6 +340,8 @@ export function ExecutionControls({
         <Button type="button" variant="ghost" onClick={dismiss}>Dismiss</Button>
       </div>
       <p className="m-0 text-muted-foreground">{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>
+      {pendingAction.preview.allowed && pendingAction.action === 'resume' && pendingAction.preview.usageLimit &&
+        <p className="m-0 text-muted-foreground">{resetNote(pendingAction.preview.usageLimit.resetsMs)}</p>}
 
       {pendingAction.preview.allowed && <dl className="em-confirm-plan">
         {names(pendingAction.preview.reusedSteps).length > 0 && (

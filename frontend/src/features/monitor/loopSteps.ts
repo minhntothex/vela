@@ -79,3 +79,16 @@ export function stepRows(steps: StepDetail[]): StepRow[] {
   }
   return rows
 }
+
+// An enabled approval protects the step: it cannot be run again in place.
+export function isProtected(steps: StepDetail[], stepId: string): boolean {
+  return steps.some(step => step.kind === 'approval' && !step.disabled && step.target === stepId)
+}
+
+// A rerun starts at the gates in front of the requested step.
+export function rerunStart(steps: StepDetail[], stepId: string): string {
+  let index = steps.findIndex(step => step.stepId === stepId)
+  if (index < 0) return stepId
+  while (index > 0 && steps[index - 1]?.kind === 'approval') index -= 1
+  return steps[index]?.stepId || stepId
+}

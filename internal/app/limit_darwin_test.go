@@ -62,6 +62,10 @@ steps:
 				t.Fatalf("resumed run: %+v", detail)
 			}
 			a.wantStarts("checklist", "checklist")
+			// The native dialog of the resume says it too.
+			if warning := a.warnings["resume"]; strings.Contains(warning, "changed files") != edit {
+				t.Fatalf("confirmation: %q", warning)
+			}
 		})
 	}
 }
