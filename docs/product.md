@@ -51,6 +51,7 @@ The working directory and context files belong to the project.
 - Run a workflow in its own Git worktree, inspect the branch, folder and base commit from the run page, review the complete change to commit or push it with your approval, and remove the worktree after the run ends. See [Worktrees](workflow.md#worktrees).
 - Compare a run with another run of the same workflow, side by side: overview, inputs, and each step with its settings, attempts, prompt or command and outputs. The [workflow guide](workflow.md#compare-two-runs) says how steps match and what the results mean.
 - Test one saved agent or command step on its own with sample values entered by hand or copied from an earlier run, without retrying or continuing it. See [Test one step](workflow.md#test-one-step).
+- Answer agent questions on the run page (single choice, multiple choice or free text) when a step enables **May ask you questions**, and inspect past questions and answers in the attempt details and logs. See [Agent questions](workflow.md#agent-questions).
 
 ## Acceptance scenario
 

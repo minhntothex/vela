@@ -381,6 +381,10 @@ export function LiveMonitor({
 
       // The backend publishes this after storing the gate; replay may already have applied its sequence.
       if (incomingEvents.some(ev => ev.status === Status.AwaitingApproval)) shouldRefresh = true
+      // Opening, answering, expiring or closing a question publishes a run-level event at the current sequence.
+      if (incomingEvents.some(ev => !ev.stepId && ev.status === Status.Running && ev.sequence <= detailRef.current!.lastSequence)) {
+        shouldRefresh = true
+      }
 
       if (!needsReplay && (batch.lastSequence ?? 0) > detailRef.current.lastSequence) {
         needsReplay = true
@@ -897,7 +901,33 @@ export function LiveMonitor({
         {activeAttempt?.reason && <Notice className="flex-none max-[701px]:py-0 max-[701px]:text-xs">
           <strong className="block">Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
           <span className="block">{activeAttempt.reason}</span>
+          {activeAttempt.reason.includes('questions are off for this step') && (
+            <span className="mt-1 block text-muted-foreground">Turn on "May ask you questions" on this step in the workflow editor to let the agent ask.</span>
+          )}
         </Notice>}
+
+        {(activeAttempt?.questions?.filter(q => q.state !== 'pending').length ?? 0) > 0 && (
+          <section className="flex flex-none flex-col gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs" aria-label="Attempt questions">
+            <strong className="text-[13px]">Agent questions</strong>
+            {activeAttempt!.questions!.filter(q => q.state !== 'pending').map(q => {
+              const askedAt = q.createdMs ? new Date(q.createdMs).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''
+              const decidedAt = q.decidedMs ? new Date(q.decidedMs).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''
+              const outcome = q.state === 'answered' ? 'Answered' : q.state === 'expired' ? 'No one answered' : 'Cancelled'
+              return <div key={q.id} className="flex flex-col gap-1 border-t border-border pt-2 first:border-t-0 first:pt-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-muted-foreground">
+                  <span className="font-medium text-foreground">{outcome}</span>
+                  <span className="font-mono">{askedAt}{decidedAt ? ` → ${decidedAt}` : ''}</span>
+                </div>
+                {(q.questions ?? []).map((item, idx) => <div key={idx} className="flex flex-col gap-0.5">
+                  <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.question}</p>
+                  <p className="m-0 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+                    {q.state === 'answered' ? `Answer: ${q.answers?.[idx] ?? ''}` : outcome}
+                  </p>
+                </div>)}
+              </div>
+            })}
+          </section>
+        )}
 
         {activeAttempt?.uncertain && activeAttempt.status !== Status.Running && <div className="em-inline-note" role="status">
           Outcome uncertainty was flagged for this attempt. Review persisted state before repeating external actions.

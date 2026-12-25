@@ -26,7 +26,7 @@ Only the selected prompt source appears in YAML. The form keeps an inactive prom
 - `name` identifies the workflow for display. `inputs` declares named values and required flags. The run dialog supplies those values.
 - `description` is optional text of at most 500 characters, shown in the workflow list and header. Vela v1.4.3 and earlier refuse a YAML file that has it.
 - `steps` is an ordered list. IDs must be unique and usable as references. Reject references to later, missing, or disabled steps and unknown output names.
-- `type` is `agent`, `command`, or `approval`. An agent step selects `codex` or `claude` and may override a project profile. A command declares an executable and separate arguments. An approval identifies the next protected step.
+- `type` is `agent`, `command`, or `approval`. An agent step selects `codex` or `claude`, may override a project profile, and may set `questions: true` (**May ask you questions**, off by default) to let the agent ask during the attempt. A command declares an executable and separate arguments. An approval identifies the next protected step.
 - A prompt uses either inline text or a Markdown file. Resolve file references relative to the approved project root. Capture the exact text for each run.
 - A missing required output fails the step. Do not substitute an empty string, the previous attempt's file, or raw diagnostic logs.
 
@@ -288,6 +288,16 @@ Open a saved workflow, select an agent or command step, and choose **Test…** t
 - **What is not evaluated.** The step's `when` conditions are not evaluated, a step in a loop runs once without rounds, earlier approvals in the workflow are not asked, and a step that continues a session starts a new one. The preview and native confirmation list every notice that applies.
 - **Steps that cannot be tested.** Approval steps have no **Test…** button. Disabled steps must be enabled and saved first. Steps targeted by any approval cannot be tested, whatever the approval's conditions are.
 - **No retry or continuation.** A test has one attempt, never retries and offers no automatic resume. A failure or usage limit ends it as failed. On the run page and in lists, a test is labelled with its step; **Cancel** stays available while it is active, and **Open workflow** replaces the continuation controls once it ends. Tests are never offered for comparison, and Executions can filter them with **All runs**, **Without tests** or **Tests only**.
+
+## Agent questions
+
+Turn on **May ask you questions** (`questions: true`) on an agent step to let the agent pause for your answer in the middle of an attempt. Off by default.
+
+- **What counts as a question.** Only what the CLI marks as a question: Claude Code's `AskUserQuestion` request, or a Codex message with a list of questions. Plain text that reads like a question is ordinary output.
+- **How to answer.** Waiting questions appear on the run page with their choices (single or multiple choice) and a text field for your own answer. Every question in one request is answered together with **Send answer**. Each answer is plain text up to 4 KiB and passes the credential check.
+- **Waiting time and timeout.** A question waits up to 30 minutes for your answer, and the step's timeout keeps running meanwhile. If no one answers in time, the attempt fails with **No one answered** and can be retried as usual.
+- **Approves nothing.** An answer is sent to the provider and stored with the run (redacted as in logs). It never approves a tool permission or a workflow approval gate.
+- **When it is off.** Claude Code does not receive the question tool. Codex has no switch to disable it; if Codex asks anyway, Vela leaves the question out of the step's response and, if no other response follows, fails the attempt with a message naming the setting. When it is on, a Codex step can use more than one turn.
 
 ## Running the example
 

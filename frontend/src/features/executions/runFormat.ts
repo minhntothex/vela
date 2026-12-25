@@ -96,6 +96,11 @@ export function decisionLabel(run: RunSummary): string {
       ? '1 pending permission'
       : `${run.pendingPermissionCount} pending permissions`
   }
+  if (run.pendingQuestionCount && run.pendingQuestionCount > 0) {
+    return run.pendingQuestionCount === 1
+      ? '1 question'
+      : `${run.pendingQuestionCount} questions`
+  }
   return ''
 }
 

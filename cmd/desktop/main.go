@@ -561,6 +561,10 @@ func main() {
 			}
 			desc.LimitReached = limitPause(ctx, db, snap)
 			desc.UsageLimit = usageLimit(ctx, db, snap)
+			if len(snap.PendingQuestions) > 0 {
+				q := snap.PendingQuestions[len(snap.PendingQuestions)-1]
+				desc.PendingQuestion = &desktop.PendingQuestion{ID: q.ID, StepID: q.StepID}
+			}
 			for i := len(snap.Steps) - 1; i >= 0; i-- {
 				for j := len(snap.Steps[i].Attempts) - 1; j >= 0; j-- {
 					if r := snap.Steps[i].Attempts[j].Reason; r != "" {

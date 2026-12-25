@@ -484,6 +484,58 @@ export function seedWorld(longLogLines: number) {
   endAttempt(testFail, currentStep(testFail)!, Status.Failed, testFailAt + 8_000, 'exit status 1: TestStepTimeout exceeded 30s')
   testFail.detail.status = Status.Failed
 
+  // Agent questions: one run waiting with single-choice + multi-choice (and attempt history of answered + expired),
+  // and one run waiting with a text-only question.
+  const qNow = Date.now()
+  ;[run] = seed({ id: 'q1a2b3c4d5', workflow: 'feature-review', project: 'atlas', ago: 5, done: 0 })
+  attempt(run, qNow - 4 * MINUTE, Status.Failed, 'No one answered')
+  currentStep(run)!.attempts![0].questions = [
+    {
+      id: 'q-hist-ans', stepId: 'plan', attemptId: currentStep(run)!.attempts![0].id, provider: 'claude', requestId: 'req-h1',
+      questions: [{ question: 'Should the cache evict entries on startup?', header: 'Startup' }],
+      answers: ['Keep existing entries'], state: 'answered', createdMs: qNow - 4 * MINUTE, expiresMs: qNow + 26 * MINUTE, decidedMs: qNow - 3 * MINUTE,
+    },
+    {
+      id: 'q-hist-exp', stepId: 'plan', attemptId: currentStep(run)!.attempts![0].id, provider: 'claude', requestId: 'req-h2',
+      questions: [{ question: 'Which metric prefix should be used?', header: 'Metrics' }],
+      state: 'expired', createdMs: qNow - 3 * MINUTE, expiresMs: qNow - 2 * MINUTE, decidedMs: qNow - 2 * MINUTE,
+    },
+  ]
+  attempt(run, qNow - MINUTE, Status.Running)
+  run.detail.pendingQuestions = [{
+    id: 'q-live-choices', stepId: 'plan', attemptId: currentStep(run)!.attempts!.at(-1)!.id, provider: 'claude', requestId: 'req-q1',
+    questions: [
+      {
+        header: 'Target environment',
+        question: 'Which environment should the migration target first?',
+        options: [
+          { label: 'Staging', description: 'Run against staging before production' },
+          { label: 'Local', description: 'Keep changes in the local SQLite database only' },
+        ],
+      },
+      {
+        header: 'Checks to include',
+        question: 'Which extra checks should be added to the test plan?',
+        multiSelect: true,
+        options: [
+          { label: 'Race detector', description: 'Run go test with -race' },
+          { label: 'Benchmarks', description: 'Compare allocation counts' },
+        ],
+      },
+    ],
+    state: 'pending', createdMs: qNow - MINUTE, expiresMs: qNow + 29 * MINUTE,
+  }]
+
+  ;[run] = seed({ id: 'q2e3f4a5b6', workflow: 'feature-review', project: 'beacon', ago: 6, done: 0 })
+  attempt(run, qNow - MINUTE, Status.Running)
+  run.detail.pendingQuestions = [{
+    id: 'q-live-text', stepId: 'plan', attemptId: currentStep(run)!.attempts!.at(-1)!.id, provider: 'codex', requestId: 'req-q2',
+    questions: [
+      { header: 'Scope', question: 'Which API endpoints must stay backwards-compatible for this release?' },
+    ],
+    state: 'pending', createdMs: qNow - MINUTE, expiresMs: qNow + 29 * MINUTE,
+  }]
+
   // Log lines are 40 ms apart, so the attempt starts that long ago.
   const logSpan = longLogLines * 40
   ;[run] = seed({ id: '7bd20c4e11', workflow: 'feature-review', project: 'beacon', ago: logSpan / MINUTE + 3, done: 1 })

@@ -150,9 +150,11 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
         prompt: step.Prompt ? resolvePreviewText(step.Prompt, req.inputs, req.test.samples) : '',
         args: step.Args ? step.Args.map(a => resolvePreviewText(a, req.inputs, req.test!.samples)) : null,
         pending: null,
+        mayAsk: step.Questions || undefined,
         capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
           model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
-          editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice) } : undefined,
+          editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice),
+          notes: step.Questions ? ['A step that may ask waits up to 30 minutes for an answer, and its timeout goes on meanwhile.'] : undefined } : undefined,
       }],
     }
   }
@@ -188,9 +190,11 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
         id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
         profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '', prompt: step.Prompt,
         args: step.Args, pending: null,
+        mayAsk: step.Questions || undefined,
         capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
           model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
-          editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice) } : undefined,
+          editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice),
+          notes: step.Questions ? ['A step that may ask waits up to 30 minutes for an answer, and its timeout goes on meanwhile.'] : undefined } : undefined,
       }
     }),
   }
@@ -444,7 +448,20 @@ export const CopySamples = serve((req: CopySamplesRequest): CopiedSample[] => {
 })
 
 
-export const AnswerQuestion = serve((_req: AnswerQuestionRequest): void => notSimulated('answering an agent question'))
+export const AnswerQuestion = serve((req: AnswerQuestionRequest): void => {
+  const run = findRun(req.runId)
+  const pending = run.detail.pendingQuestions ?? []
+  const found = pending.find(q => q.id === req.questionId)
+  if (!found) throw new Error('interactive tool response is not supported or request is no longer active')
+  run.detail.pendingQuestions = pending.filter(q => q.id !== req.questionId)
+  const step = run.detail.steps?.find(s => s.stepId === found.stepId)
+  const attempt = step?.attempts?.find(a => a.id === found.attemptId)
+  if (attempt) {
+    attempt.questions = [...(attempt.questions ?? []), { ...found, state: 'answered', answers: req.answers, decidedMs: Date.now() }]
+  }
+  changed(run)
+  if (!run.detail.pendingQuestions.length) finishLater(run)
+})
 
 export const PrepareChange = serve((runID: string): ChangeReview => {
   const run = findRun(runID)
