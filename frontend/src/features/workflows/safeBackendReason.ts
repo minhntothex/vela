@@ -139,6 +139,10 @@ const safeReasons = new Set([
   'An MCP server name must be a single line of up to 200 bytes.',
   'Vela could not read the MCP servers of Codex. Verify the executable path.',
   'check cancelled',
+  // A comparison that an address asks for.
+  'Choose two different runs.',
+  'Choose two runs of the same workflow.',
+  'That step or attempt is not in this comparison.',
 ])
 
 function messageOf(err: unknown): string | null {

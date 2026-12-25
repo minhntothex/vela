@@ -21,6 +21,7 @@ import { Button } from '../../components/ui/button'
 import { segment, segments } from '../../components/ui/segments'
 import { Select } from '../../components/ui/select'
 import { stateMarks } from '../../components/ui/state-mark'
+import { CompareButton } from '../compare/CompareButton'
 import { ArtifactPreviewPanel } from './ArtifactPreviewPanel'
 import { DecisionPanel } from './DecisionPanel'
 import { ExecutionControls } from './ExecutionControls'
@@ -61,7 +62,7 @@ const roundClass = 'em-round flex flex-wrap items-center gap-x-2.5 gap-y-1 borde
 // Shortened in a narrow window, where the facts keep one line; its title has it whole.
 const runIdClass = 'run-id flex-none [font:12px_var(--font-mono)] narrow:max-w-[11ch] narrow:truncate'
 
-function State({ value, children }: { value: string; children: ReactNode }) {
+export function State({ value, children }: { value: string; children: ReactNode }) {
   const mark = stateMarks[value]
   return <span className={'state ' + value + ' inline-flex items-center gap-1.5 text-xs font-medium ' + mark.tone}>
     <Icon name={mark.icon} size={14} />{children}
@@ -647,6 +648,7 @@ export function LiveMonitor({
     <div className="em-header flex-none">
       <PageHeader>
         <Button variant="link" data-back onClick={onBack}>← Executions</Button>
+        {detail && <CompareButton className="-mr-[11px] ml-auto" runId={detail.runId} workflowId={detail.workflowId} parentRunId={detail.parentRunId} />}
       </PageHeader>
       <div className="em-bar px-6 pt-1 pb-3 narrow:px-4 narrow:pb-2">
         <h2 title={title} className="min-w-0 text-[22px] leading-7 tracking-[-.35px] max-[701px]:truncate">{title}</h2>

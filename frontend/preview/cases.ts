@@ -6,6 +6,8 @@ interface Case {
   title: string
   run?: string
   screen?: Screen
+  // A page that neither a run nor a screen names.
+  hash?: string
   mode?: Mode
   empty?: boolean
 }
@@ -17,6 +19,7 @@ export const cases = {
   'loop-limit': { title: 'Loop at its limit', run: '5b8e0a7c31' },
   'long-log': { title: 'Log of 100,000 lines, still growing', run: '7bd20c4e11' },
   completed: { title: 'Completed run with a skipped step', run: 'c93e51a7d0' },
+  compare: { title: 'Two runs of a workflow side by side', hash: '#/compare/e5607d18aa..04ab9f3c65' },
   overview: { title: 'Overview', screen: 'Overview' },
   library: { title: 'Workflow library and editor', screen: 'Workflows' },
   history: { title: 'Execution history, two pages', screen: 'Executions' },
@@ -47,6 +50,6 @@ export function openCase(id: CaseID, theme: string, { lines = 100_000, delay = 2
     if (key.startsWith('vela:')) window.sessionStorage.removeItem(key)
   }
   // The app shows the page that the hash names.
-  window.history.replaceState(null, '', chosen.run ? '#/runs/' + chosen.run : '#/' + chosen.screen!.toLowerCase())
+  window.history.replaceState(null, '', chosen.hash ?? (chosen.run ? '#/runs/' + chosen.run : '#/' + chosen.screen!.toLowerCase()))
   return chosen
 }

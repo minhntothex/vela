@@ -6,6 +6,8 @@ export type Screen = typeof screens[number]
 export interface Route {
   screen: Screen
   id?: string
+  // The two runs that the comparison page reads. The page belongs to Executions.
+  compare?: [string, string]
 }
 
 const unknown: Route = { screen: 'Overview' }
@@ -15,6 +17,16 @@ const moved = 'vela-route'
 export function parseRoute(hash: string): Route {
   // The app opens on Workflows.
   if (!hash) return { screen: 'Workflows' }
+  const [, runs] = /^#\/compare\/([^/?#]+)$/.exec(hash) ?? []
+  if (runs) {
+    try {
+      // Each ID is encoded on its own, with its dots, so `..` only separates them.
+      const [earlier, later, ...rest] = runs.split('..').map(part => decodeURIComponent(part).trim())
+      return earlier && later && !rest.length ? { screen: 'Executions', compare: [earlier, later] } : unknown
+    } catch {
+      return unknown
+    }
+  }
   const [, name, raw] = /^#\/([a-z]+)(?:\/([^/?#]+))?$/.exec(hash) ?? []
   // Notifications use `#/runs/:id`.
   const screen = name === 'runs' && raw ? 'Executions' : screens.find(item => item.toLowerCase() === name)
@@ -29,13 +41,22 @@ export function parseRoute(hash: string): Route {
 
 export function at(screen: Screen, id?: string) {
   const here = parseRoute(window.location.hash)
-  return here.screen === screen && here.id === id
+  return here.screen === screen && here.id === id && !here.compare
 }
 
 export function go(screen: Screen, id?: string, { replace = false } = {}) {
   if (at(screen, id)) return
-  const next = '#/' + screen.toLowerCase() + (id ? '/' + encodeURIComponent(id) : '')
-  window.history[replace ? 'replaceState' : 'pushState'](null, '', next)
+  move('#/' + screen.toLowerCase() + (id ? '/' + encodeURIComponent(id) : ''), replace)
+}
+
+export function goCompare(earlier: string, later: string) {
+  const part = (id: string) => encodeURIComponent(id).replaceAll('.', '%2E')
+  const next = '#/compare/' + part(earlier) + '..' + part(later)
+  if (window.location.hash !== next) move(next)
+}
+
+function move(hash: string, replace = false) {
+  window.history[replace ? 'replaceState' : 'pushState'](null, '', hash)
   window.dispatchEvent(new Event(moved))
 }
 
@@ -54,21 +75,29 @@ export function useRoute(): Route {
 
 // After a change of page, focus that fell to the body goes to the row just left, or to the start of
 // the new page. Both may appear only when their data does.
-export function useRouteFocus({ screen, id }: Route) {
+export function useRouteFocus({ screen, id, compare }: Route) {
   const previous = useRef<Route>(undefined)
   useEffect(() => {
     const from = previous.current
-    previous.current = { screen, id }
-    if (!from || (from.screen === screen && from.id === id)) return
+    previous.current = { screen, id, compare }
+    if (!from || (from.screen === screen && from.id === id && from.compare?.join('..') === compare?.join('..'))) return
+    // The rows or controls that stand for what was just left. Without them the new page's start does.
+    let rows: string[] | undefined
+    // A comparison leaves a run page by its Compare button, and a list by the row of either run.
+    // A reused result's run, outside the pair, is a new page.
+    if (from.compare && !compare) rows = !id ? from.compare.map(run => 'executions/' + run) : from.compare.includes(id) ? ['compare/' + id] : undefined
     // Overview lists runs too.
-    const back = !id && from.id && (screen === from.screen || (screen === 'Overview' && from.screen === 'Executions'))
-    const row = back ? from.screen.toLowerCase() + '/' + from.id : undefined
-    if (!row && !id) return
+    else if (!id && !compare && from.id && (screen === from.screen || (screen === 'Overview' && from.screen === 'Executions'))) {
+      rows = [from.screen.toLowerCase() + '/' + from.id]
+    } else if (!id && !compare) return
     function take() {
       // What has focus may still be the control that led here, about to be removed.
       if (document.activeElement !== document.body) return false
-      const target = [...document.querySelectorAll<HTMLElement>(row ? '[data-row]' : '[data-page-start], [data-back]')]
-        .find(el => (!row || el.dataset.row === row) && !el.closest('[hidden]') && !el.matches(':disabled'))
+      const shown = [...document.querySelectorAll<HTMLElement>(rows ? '[data-row]' : '[data-page-start], [data-back]')]
+        .filter(el => !el.closest('[hidden]') && !el.matches(':disabled'))
+      let target = rows ? shown.find(el => rows.includes(el.dataset.row!)) : shown[0]
+      // Neither compared run is in the list that loaded, so its first run takes focus.
+      if (!target && from?.compare && !id) target = shown.find(el => el.dataset.row!.startsWith('executions/'))
       target?.focus()
       return !!target
     }
@@ -83,5 +112,5 @@ export function useRouteFocus({ screen, id }: Route) {
     window.addEventListener('pointerdown', stop, true)
     window.addEventListener('keydown', stop, true)
     return stop
-  }, [screen, id])
+  }, [screen, id, compare])
 }

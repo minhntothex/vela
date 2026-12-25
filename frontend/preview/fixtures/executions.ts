@@ -19,6 +19,8 @@ import {
 import { stepName } from '../../src/features/monitor/loopSteps'
 import { findRun, LINE, logLine, notSimulated, outputs, serve, stepDefinition, world, type Run } from '../world'
 
+export { CompareRuns, CompareStep } from './compare'
+
 function summary({ detail }: Run): RunSummary {
   const steps = detail.steps!.filter(step => !step.limit)
   const current = detail.status === Status.Completed ? undefined : detail.steps![detail.nextStep]

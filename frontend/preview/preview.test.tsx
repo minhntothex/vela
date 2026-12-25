@@ -58,6 +58,7 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
     await waitFor(() => expect(count()).toBeGreaterThan(first))
   },
   completed: () => screen.findByText('Condition not met'),
+  compare: () => screen.findByRole('button', { name: /^write/ }),
   overview: () => screen.findByText(/exit status 1: TestCacheExpiry/),
   library: () => screen.findByText('Release notes'),
   history: () => screen.findByText('Page 1 · 25 runs'),
@@ -87,6 +88,39 @@ test.each(Object.keys(cases) as CaseID[])('the %s case shows its screen', async 
 
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 const runState = () => document.querySelector('.em-header .state')!.textContent
+
+test('every step of the comparison opens', async () => {
+  open('compare')
+  await screen.findByRole('button', { name: /^write/ })
+  const rows = [...document.querySelectorAll<HTMLElement>('h4 button[aria-expanded]')]
+  expect(rows).toHaveLength(10)
+  rows.forEach(row => fireEvent.click(row))
+  await waitFor(() => expect(screen.queryAllByText('Loading')).toHaveLength(0))
+  expect(screen.queryByText(/^Could not load/)).toBeNull()
+  screen.getByText('Argument 2')
+  screen.getByText('Later run: The step has no output with this name.')
+  const loop = screen.getByRole('button', { name: /^fix_rounds result/ }).textContent
+  expect(loop).toContain('Passed in round 1')
+  expect(loop).toContain('Rounds used up · Continued with the last result')
+})
+
+test('a comparison opens from a run, and leaving it puts focus where it was opened from', async () => {
+  open('failed')
+  await press('Compare')
+  await press(/04ab9f3c65/)
+  expect(window.location.hash).toBe('#/compare/e5607d18aa..04ab9f3c65')
+  const back = await screen.findByRole('button', { name: '← Executions' })
+  await waitFor(() => expect(document.activeElement).toBe(back))
+  expect(document.querySelector('nav [aria-current="page"]')!.getAttribute('aria-label')).toBe('Executions')
+
+  window.history.back()
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-row')).toBe('compare/e5607d18aa'))
+
+  window.history.forward()
+  await screen.findByRole('button', { name: /^write/ })
+  await press('← Executions')
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-row')).toMatch(/^executions\/(e5607d18aa|04ab9f3c65)$/))
+})
 
 test('approving completes the run and says so', async () => {
   open('approval')

@@ -25,7 +25,10 @@ interface Choices<T> {
 function List<T extends Choice>({ label, load, empty, pick }: Choices<T> & { pick: (item: T) => void }) {
   const items = useLoad(load)
   const [query, setQuery] = useState('')
-  const shown = items.data?.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase())) ?? []
+  const has = (text?: string) => !!text?.toLowerCase().includes(query.trim().toLowerCase())
+  // The second line is searched only when no name matches, so that Enter keeps picking by name.
+  const named = items.data?.filter(item => has(item.name)) ?? []
+  const shown = named.length ? named : items.data?.filter(item => has(item.detail)) ?? []
   return <>
     <Input type="search" className="focus-visible:-outline-offset-1" aria-label={'Search ' + label.toLowerCase()} value={query} onChange={event => setQuery(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter' && shown.length) { event.preventDefault(); pick(shown[0]) } }} />
