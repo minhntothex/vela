@@ -12,6 +12,7 @@ import { Button } from '../../components/ui/button'
 import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
 import { AGENTS, LEVELS, SWITCHES, type Switch } from '../capabilities'
+import { AUTO_RESUME_NOTICE, box, explanation, toggle } from '../shared'
 import { BypassWarning, describeTests } from './ConditionNotes'
 import { StepType } from './definition'
 import { longestTime, previewRows } from './loopPreview'
@@ -109,6 +110,7 @@ function Preview({ preview, acknowledged, onAcknowledge }:
   return <>
     <h3 className={heading}>Run preview</h3>
     <p className="m-0 mb-2 font-mono text-xs">{preview.workspace}</p>
+    {preview.autoResume && <p className={note}>{AUTO_RESUME_NOTICE}</p>}
     <BypassWarning bypasses={preview.bypasses}>
       <label className="mt-2 flex items-start gap-2 font-medium"><input type="checkbox" className="m-0 size-4 flex-none"
         checked={acknowledged} onChange={e => onAcknowledge(e.target.checked)} />
@@ -165,6 +167,7 @@ export function RunDialog({ workflow, project, close, onStarted }: {
   // null when they could not be loaded.
   const [profiles, setProfiles] = useState<Profile[] | null>()
   const [choices, setChoices] = useState<ModelChoices>({})
+  const [autoResume, setAutoResume] = useState(false)
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.keys(workflow.definition.Inputs ?? {}).map(name => [name, ''])))
   const [preview, setPreview] = useState<RunPreview>()
@@ -216,7 +219,8 @@ export function RunDialog({ workflow, project, close, onStarted }: {
       }
       const next = await runs.PreviewRun({ projectId: project.id, workflowId: workflow.id,
         versionId: workflow.versionId, digest: review.digest, inputs,
-        modelChoices: Object.keys(choices).length ? choices : undefined })
+        modelChoices: Object.keys(choices).length ? choices : undefined,
+        ...(autoResume && { autoResume: true }) })
       if (!next.token || next.workspace !== review.workspace) throw new Error()
       setPreview(next)
     } catch (err) {
@@ -287,6 +291,17 @@ export function RunDialog({ workflow, project, close, onStarted }: {
               value={inputs[name]} onChange={e => setInputs({ ...inputs, [name]: e.target.value })} /></Label>)}
           {agentSteps.length > 0 && profiles !== undefined && <StepModels steps={agentSteps} project={review.project}
             profiles={profiles} choices={choices} disabled={busy} onChange={setChoices} />}
+          {agentSteps.length > 0 && <div className="mt-4">
+            <Label className={toggle}>
+              <input type="checkbox" className={box} checked={autoResume} disabled={busy}
+                aria-describedby="run-auto-resume-note"
+                onChange={e => setAutoResume(e.target.checked)} />
+              Resume by itself after a usage limit
+            </Label>
+            <small id="run-auto-resume-note" className={explanation}>
+              Only for steps that read files at most and have no MCP servers. Vela must stay open. At most 3 times per run.
+            </small>
+          </div>}
           <Scope review={review} />
         </>}</LoadState>}
     </div>

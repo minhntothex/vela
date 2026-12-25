@@ -27,7 +27,7 @@ The example assigns roles for illustration. Either supported agent can run any a
 
 ## Workflow editor
 
-Use an ordered step list with drag and drop, a configuration panel, and a collapsible output panel. A **Form** and **YAML** switch shows one workflow both ways, and **Workflow settings** holds its name, description, inputs and loops. Add, edit, duplicate, disable, delete, and reorder steps. Show invalid references next to the affected step immediately after an edit. **Run** asks for the project. The run dialog then collects required inputs and shows the selected workspace and a prompt preview. Mark unresolved outputs as pending until their producing step completes.
+Use an ordered step list with drag and drop, a configuration panel, and a collapsible output panel. A **Form** and **YAML** switch shows one workflow both ways, and **Workflow settings** holds its name, description, inputs and loops. Add, edit, duplicate, disable, delete, and reorder steps. Show invalid references next to the affected step immediately after an edit. **Run** asks for the project. The run dialog then collects required inputs, optionally enables automatic resume after a usage limit for read-only steps, and shows the selected workspace and a prompt preview. Mark unresolved outputs as pending until their producing step completes.
 
 | Step | Developer controls |
 |---|---|
@@ -47,6 +47,7 @@ The working directory and context files belong to the project.
 - Offer pause at a step boundary, resume, cancel, retry, rerun from a selected step, skip when permitted, and run again. Explain which steps will run again before applying the action.
 - Distinguish workflow decisions from an agent asking to use a tool or asking a question. Only offer interactive responses when the adapter supports them.
 - Notify the developer on completion, failure, or a pending decision. Opening a notification should navigate to the matching run.
+- Pause a run when an agent reports a usage or credit limit, show the reset time and changed-file warning, and show or cancel a planned automatic resume. See [Usage limits](workflow.md#usage-limits).
 - Compare a run with another run of the same workflow, side by side: overview, inputs, and each step with its settings, attempts, prompt or command and outputs. The [workflow guide](workflow.md#compare-two-runs) says how steps match and what the results mean.
 
 ## Acceptance scenario

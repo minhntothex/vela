@@ -29,6 +29,7 @@ These are test specifications and budgets. They are targets, not results: the [s
 2. Use temporary SQLite databases, disposable workspaces, and fake executables for repeatable integration tests. Do not require credentials in routine CI.
 3. Use component tests for forms, controls, event reduction, virtualized logs and the text contrast of the theme. Run flows in the real window with the [native smokes](../cmd/desktop/README.md#native-smoke-test).
 4. Run the [sample workflow](examples/feature.yaml) with real Codex and Claude Code on macOS before release. Record versions, OS, observed results, and any skipped capabilities. Browser tests cannot validate native process cleanup.
+5. A real usage limit has not been seen live in Vela yet: limit detection, pausing, reset display and automatic resume are checked with recorded or synthetic CLI output and a fake clock only.
 
 ## Live agent turns
 

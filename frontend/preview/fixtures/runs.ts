@@ -13,6 +13,7 @@ import type {
 } from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type ApprovalSummary, type StepDetail } from '../../src/bindings/github.com/minhntothex/vela/internal/storage/models'
 import { StepType } from '../../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
+import { emit } from './runtime'
 import {
   advance,
   changed,
@@ -48,6 +49,7 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
     ({ id: loop.ID, first: loop.First, last: loop.Last, rounds: loop.MaxRounds }))
   return {
     token, workspace: project.root,
+    autoResume: req.autoResume || undefined,
     loops: loops.length ? loops : undefined,
     maxAgentTurns: steps.filter(step => step.Type === StepType.Agent).length * (loops[0]?.rounds ?? 1),
     longestSeconds: 3600,
@@ -184,6 +186,7 @@ export const PreviewControl = serve((req: ControlPreviewRequest): ControlPreview
   return {
     action: req.action, allowed: true, summary: (SUMMARIES[req.action] ?? '') + changedFiles, sequence: run.detail.lastSequence,
     usageLimit: limit,
+    autoResume: runs && Boolean(world.autoResume.get(req.runId)?.enabled) || undefined,
     reusedSteps: req.action === 'cancel' || req.action === 'run_again' ? [] : ids(steps.slice(0, start)),
     stepsToRun: runs ? ids(steps.slice(start)) : [],
     needsFeedback: req.action === 'rerun' && stepDefinition(run, steps[start]).Type === StepType.Agent,
@@ -224,12 +227,24 @@ export const RespondPermission = serve((req: PermissionResponseRequest): void =>
   if (!run.detail.pendingPermissions.length) finishLater(run)
 })
 
-export const AutoResumeStatus = serve((_runID: string): AutoResumeState => ({
-  enabled: false,
-  used: 0,
-  max: 0,
-  plannedMs: 0,
-  waiting: false,
-}))
+export const AutoResumeStatus = serve((runID: string): AutoResumeState =>
+  world.autoResume.get(runID) ?? {
+    enabled: false,
+    used: 0,
+    max: 0,
+    plannedMs: 0,
+    waiting: false,
+  })
 
-export const CancelAutoResume = serve((_runID: string): void => {})
+export const CancelAutoResume = serve((runID: string): void => {
+  const current = world.autoResume.get(runID)
+  if (current && current.plannedMs > 0) {
+    world.autoResume.set(runID, {
+      ...current,
+      plannedMs: 0,
+      waiting: false,
+      reason: 'Automatic resume was cancelled. You can still resume the run manually.',
+    })
+    emit('vela:auto-resume', runID)
+  }
+})

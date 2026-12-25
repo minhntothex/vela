@@ -240,6 +240,15 @@ export function seedWorld(longLogLines: number) {
   reachUsageLimit(run, at, 'Agent: You have hit your weekly limit for this plan. It resets later today. Until then new turns are refused. '
     + 'See https://example.com/account/usage/weekly-limits-and-how-they-are-counted-for-every-model',
   { resetsMs: Date.now() + 3 * 60 * MINUTE, changedWorkspace: true })
+  world.autoResume.set(run.detail.runId, {
+    enabled: true, used: 1, max: 3, plannedMs: 0, waiting: false,
+    reason: 'Automatic resume cannot be planned because the limited attempt changed workspace files.',
+  })
+  ;[run, at] = seed({ id: '4f8d2c19e0', workflow: 'quick-look', project: 'atlas', ago: 18, done: 0 })
+  reachUsageLimit(run, at, 'Agent: Weekly limit reached', { resetsMs: Date.now() + 45 * MINUTE })
+  world.autoResume.set(run.detail.runId, {
+    enabled: true, used: 0, max: 3, plannedMs: Date.now() + 46 * MINUTE, waiting: false,
+  })
   ;[run, at] = seed({ id: 'd04c6a9e13', workflow: 'feature-review', project: 'beacon', ago: 55, done: 1 })
   reachUsageLimit(run, at, 'Usage limit reached', { kind: LimitKind.LimitCredits })
   // Its agent step is behind an approval, which the library's workflows do not have.

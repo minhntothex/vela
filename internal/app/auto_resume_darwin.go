@@ -516,7 +516,7 @@ func (r *Runs) attemptAutoResume(ctx context.Context, runID string, sequence int
 		return
 	}
 
-	_, _, err = r.launchReviewed(ctx, launchSpec{
+	_, err = r.launchReviewed(ctx, launchSpec{
 		action:       action,
 		sourceRunID:  runID,
 		execRunID:    runID,

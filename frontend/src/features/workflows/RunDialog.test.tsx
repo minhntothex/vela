@@ -316,3 +316,52 @@ test('focus follows the run dialog from inputs to preview, back, and out', async
   await press('Close')
   await focused(() => screen.getByRole('button', { name: 'Run…' }))
 })
+
+test('automatic resume checkbox is off by default, kept on back, and preview sentence comes from preview', async () => {
+  const sentence = 'If a usage limit stops a read-only step, Vela resumes the run by itself after the reset, at most 3 times.'
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true })
+  await open()
+
+  const toggle = screen.getByRole('checkbox', { name: 'Resume by itself after a usage limit' }) as HTMLInputElement
+  expect(toggle.checked).toBe(false)
+
+  // Off: autoResume is omitted and preview shows no sentence.
+  click('Preview run')
+  await screen.findByText('Start run')
+  expect(api.PreviewRun).toHaveBeenLastCalledWith({
+    projectId: 'p', workflowId: 'flow', versionId: 'one', digest: 'digest', inputs: { task: 'Test' },
+  })
+  expect(screen.queryByText(sentence)).toBeNull()
+
+  // Turn on, preview answers without autoResume: sentence must come from preview, not checkbox.
+  click('Edit inputs and models')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Resume by itself after a usage limit' }))
+  click('Preview run')
+  await screen.findByText('Start run')
+  expect(api.PreviewRun).toHaveBeenLastCalledWith({
+    projectId: 'p', workflowId: 'flow', versionId: 'one', digest: 'digest', inputs: { task: 'Test' }, autoResume: true,
+  })
+  expect(screen.queryByText(sentence)).toBeNull()
+
+  // Going back keeps the checkbox checked; when preview has autoResume, the sentence shows without warning color.
+  click('Edit inputs and models')
+  expect((screen.getByRole('checkbox', { name: 'Resume by itself after a usage limit' }) as HTMLInputElement).checked).toBe(true)
+  api.PreviewRun.mockResolvedValueOnce({ ...preview, autoResume: true })
+  click('Preview run')
+  const line = await screen.findByText(sentence)
+  expect(line.className).not.toContain('text-warning')
+})
+
+test('automatic resume checkbox is hidden when a workflow has no enabled agent steps', async () => {
+  const commandOnly = { ...workflow, definition: {
+    Version: 1, Name: 'Commands only', Inputs: null,
+    Steps: [
+      { ...newStep(StepType.Agent), Disabled: true },
+      { ...newStep(StepType.Command), Executable: 'go', Args: ['test'] },
+    ],
+  } }
+  api.ReviewWorkflow.mockResolvedValue({ ...review, workflow: commandOnly, trusted: true })
+  render(<RunDialog workflow={commandOnly} project={project} close={vi.fn()} />)
+  await screen.findByText('Preview run')
+  expect(screen.queryByRole('checkbox', { name: 'Resume by itself after a usage limit' })).toBeNull()
+})

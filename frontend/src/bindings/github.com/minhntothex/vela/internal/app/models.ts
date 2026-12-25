@@ -307,6 +307,12 @@ export interface ControlPreview {
      * reset time stays a number, for the page to show in the user's time zone.
      */
     "usageLimit"?: storage$0.UsageLimit | null;
+
+    /**
+     * AutoResume is true when the action continues or starts a run with
+     * automatic resume enabled.
+     */
+    "autoResume"?: boolean;
 }
 
 /**
