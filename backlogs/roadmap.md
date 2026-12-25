@@ -59,7 +59,7 @@ One release, not split into minor versions, in this order. Each feature gets its
 - [Usage limit handling](usage-limit-handling.md). [Design](../docs/design/usage-limits.md).
 - [Run comparison](run-comparison.md). [Design](../docs/design/run-comparison.md).
 - [Worktrees and approved commits](git-and-pr-integrations.md#worktrees-and-approved-commits): a worktree per run, and commit and push only after an approval bound to the exact diff. The rest of Git and PR integrations stays in Next.
-- [Commit identity](commit-identity.md)
+- [Commit identity](commit-identity.md). [Design](../docs/design/worktrees.md) for both.
 - [Single step test](single-step-test.md), after worktrees, so that a step that writes can be tried outside the real workspace.
 - [Session continuity](session-continuity.md) and [agent questions](agent-questions.md). Trials with the real CLIs come first and decide whether each is built.
 

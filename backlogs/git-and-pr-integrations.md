@@ -10,7 +10,7 @@ Git worktrees, diff viewer, issue tracker and pull request integrations.
 - Commit and push only after an approval bound to the exact diff. V1 can place an approval before a command step but cannot bind it to a diff.
 - The approval shows that diff and the [commit identity](commit-identity.md).
 
-**First question:** How can a decision bind to the exact change that will be published?
+**Design:** [Worktrees and approved commits](../docs/design/worktrees.md) binds the decision to a Git tree.
 
 ## Other scope notes
 

@@ -21,4 +21,4 @@ The commit and its approval belong to [Git and PR integrations](git-and-pr-integ
 - Which account or SSH key pushes. The name and email on a commit do not decide that, so a push can still use another account.
 - Commit signing.
 
-**First question:** Does the chosen identity also apply to commits that an agent or a command step makes itself, or only to the commit Vela makes after the diff approval?
+**Design:** [Worktrees and approved commits](../docs/design/worktrees.md#commit-identity). The identity applies only to the commit that Vela makes.
