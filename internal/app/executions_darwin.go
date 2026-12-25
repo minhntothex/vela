@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 
@@ -155,6 +156,11 @@ func (e *Executions) GetRunSnapshot(ctx context.Context, runID string) (storage.
 	}
 	if detail.PendingApproval != nil {
 		detail.PendingApproval.Feedback = e.redact(detail.PendingApproval.Feedback)
+	}
+	if detail.Worktree != nil && detail.Worktree.Folder != "" {
+		if _, statErr := os.Lstat(detail.Worktree.Folder); errors.Is(statErr, os.ErrNotExist) {
+			detail.Worktree.Missing = true
+		}
 	}
 	return detail, nil
 }

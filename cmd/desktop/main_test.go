@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/app"
 	"github.com/minhntothex/vela/internal/storage"
@@ -161,5 +162,51 @@ func TestConfirmMessageShowsWorktreeLines(t *testing.T) {
 	wantPrefix = "Deliver\nProject · Demo\nWorktree · vela/deliver-12345678\n/demo"
 	if !strings.HasPrefix(got, wantPrefix) {
 		t.Fatalf("continued worktree message:\n%s\nwant prefix:\n%s", got, wantPrefix)
+	}
+}
+
+func TestRemoveWorktreeMessage(t *testing.T) {
+	got := removeWorktreeMessage(app.WorktreeConfirm{
+		Folder:          "/data/worktrees/run1",
+		Branch:          "vela/deliver-run1",
+		BranchStays:     true,
+		Changes:         2,
+		Ignored:         []string{".env", "node_modules"},
+		IgnoredTotal:    4,
+		Submodules:      []string{"libs/a"},
+		SubmodulesTotal: 1,
+		Commits:         3,
+		DetachedCommits: 1,
+		Warning:         "WARNING: survivor",
+	})
+	want := strings.Join([]string{
+		"/data/worktrees/run1",
+		"2 uncommitted changes",
+		"4 ignored files or folders: .env, node_modules (+2 more)",
+		"The Git data of 1 submodule: libs/a",
+		"Branch vela/deliver-run1 stays with 3 commits that no remote has.",
+		"1 commit on detached HEAD is not on the branch and will be lost.",
+		"WARNING: survivor",
+		"Runs in this worktree cannot be continued or rerun from a step afterwards.",
+	}, "\n")
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+
+	clean := removeWorktreeMessage(app.WorktreeConfirm{
+		Folder:      "/data/worktrees/run2",
+		Branch:      "vela/deliver-run2",
+		BranchStays: false,
+	})
+	wantClean := "/data/worktrees/run2\n" +
+		"Branch vela/deliver-run2 is deleted too because it has nothing beyond its base.\n" +
+		"Runs in this worktree cannot be continued or rerun from a step afterwards."
+	if clean != wantClean {
+		t.Fatalf("clean got:\n%s\nwant:\n%s", clean, wantClean)
+	}
+
+	odd := removeWorktreeMessage(app.WorktreeConfirm{Ignored: []string{"a\nBranch stays.", strings.Repeat("ế", 100)}, IgnoredTotal: 2})
+	if strings.Contains(odd, "\nBranch stays.") || !utf8.ValidString(odd) {
+		t.Fatalf("a file name changed the question:\n%q", odd)
 	}
 }

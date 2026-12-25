@@ -260,15 +260,55 @@ func Undo(ctx context.Context, wt Worktree) error {
 // Losses is what removing a worktree would delete. Show it, and give it back to
 // Remove unchanged.
 type Losses struct {
-	Changes int // Uncommitted changes, untracked files included.
-	Ignored List
-	Commits int    // Commits after the base that no remote-tracking branch has.
-	Digest  string // Of the names of all of the above.
+	Changes         int // Uncommitted changes, untracked files included.
+	Ignored         List
+	Submodules      List // Checked-out submodules whose Git data goes with the worktree.
+	Commits         int  // Commits of the branch after the base that no remote-tracking branch has.
+	DetachedCommits int  // Commits on a detached HEAD that no branch or tag has.
+	BranchStays     bool // Whether Remove will keep the worktree's branch.
+	Digest          string
+}
+
+// branchStays reports whether wt.Branch will be kept after wt.Root is removed:
+// true when the branch has commits beyond Base or is checked out in another
+// worktree.
+func (c call) branchStays(ctx context.Context, wt Worktree) (bool, error) {
+	tip, err := c.tip(ctx, wt.Branch)
+	if err != nil || tip == "" {
+		return tip != "", err
+	}
+	beyond, err := c.line(ctx, "rev-list", "--count", wt.Base+".."+tip, "--")
+	if err != nil || beyond != "0" {
+		return true, err
+	}
+	rootInfo, rootErr := os.Stat(wt.Root)
+	var currentPath string
+	usedElsewhere := false
+	err = c.each(ctx, func(field string) {
+		switch {
+		case strings.HasPrefix(field, "worktree "):
+			currentPath = strings.TrimPrefix(field, "worktree ")
+		case field == "":
+			currentPath = ""
+		case field == "branch refs/heads/"+wt.Branch:
+			same := false
+			if rootErr == nil && currentPath != "" {
+				if info, statErr := os.Stat(currentPath); statErr == nil && os.SameFile(rootInfo, info) {
+					same = true
+				}
+			}
+			if !same {
+				usedElsewhere = true
+			}
+		}
+	}, "worktree", "list", "--porcelain", "-z")
+	return usedElsewhere, err
 }
 
 // AtRisk reads what removing the worktree would lose.
 func AtRisk(ctx context.Context, wt Worktree) (Losses, error) {
-	if _, err := Check(ctx, wt); err != nil {
+	state, err := Check(ctx, wt)
+	if err != nil {
 		return Losses{}, err
 	}
 	c := call{dir: wt.Root}
@@ -281,13 +321,55 @@ func AtRisk(ctx context.Context, wt Worktree) (Losses, error) {
 	if err := c.ignored(ctx, func(path string) { losses.Ignored.add(path); note("i", path) }); err != nil {
 		return Losses{}, err
 	}
-	commits, err := c.line(ctx, "rev-list", "--ignore-missing", "HEAD", "refs/heads/"+wt.Branch, "--not", wt.Base, "--remotes", "--")
+	seenSub := map[string]bool{}
+	var subPaths []string
+	if err := c.each(ctx, func(entry string) {
+		meta, path, ok := strings.Cut(entry, "\t")
+		if !ok || !strings.HasPrefix(meta, gitlink+" ") || seenSub[path] {
+			return
+		}
+		seenSub[path] = true
+		if _, err := os.Lstat(filepath.Join(wt.Root, path, ".git")); err == nil {
+			subPaths = append(subPaths, path)
+		}
+	}, "ls-files", "--stage", "-z"); err != nil {
+		return Losses{}, err
+	}
+	for _, path := range subPaths {
+		losses.Submodules.add(path)
+		subHead, err := call{dir: filepath.Join(wt.Root, path)}.line(ctx, "rev-parse", "--quiet", "--verify", "HEAD^{commit}")
+		if err != nil && !exited(err, 1) {
+			return Losses{}, err
+		}
+		note("s", path+"\x00"+subHead)
+	}
+	commits, err := c.line(ctx, "rev-list", "--ignore-missing", "refs/heads/"+wt.Branch, "--not", wt.Base, "--remotes", "--")
 	if err != nil {
 		return Losses{}, err
 	}
 	for _, id := range strings.Fields(commits) {
 		losses.Commits++
 		note("k", id)
+	}
+	if state.Branch == "" && state.Head != "" {
+		detached, err := c.line(ctx, "rev-list", "HEAD", "--not", wt.Base, "--branches", "--tags", "--remotes", "--")
+		if err != nil {
+			return Losses{}, err
+		}
+		for _, id := range strings.Fields(detached) {
+			losses.DetachedCommits++
+			note("d", id)
+		}
+	}
+	stays, err := call{dir: wt.Repository}.branchStays(ctx, wt)
+	if err != nil {
+		return Losses{}, err
+	}
+	losses.BranchStays = stays
+	if stays {
+		note("b", "stays")
+	} else {
+		note("b", "delete")
 	}
 	losses.Digest = hex.EncodeToString(digest.Sum(nil))
 	return losses, nil
@@ -310,7 +392,7 @@ func Remove(ctx context.Context, wt Worktree, seen Losses) (branchKept bool, err
 	ctx = context.WithoutCancel(ctx)
 	repo := call{dir: wt.Repository}
 	args := []string{"worktree", "remove"}
-	if now.Changes > 0 {
+	if now.Changes > 0 || now.Submodules.Total > 0 {
 		args = append(args, "--force")
 	}
 	_, err = repo.git(ctx, append(args, "--", wt.Root)...)
@@ -321,17 +403,13 @@ func Remove(ctx context.Context, wt Worktree, seen Losses) (branchKept bool, err
 	if err != nil {
 		return true, err
 	}
+	stays, err := repo.branchStays(ctx, wt)
+	if err != nil || stays {
+		return true, err
+	}
 	tip, err := repo.tip(ctx, wt.Branch)
 	if err != nil || tip == "" {
 		return tip != "", err
-	}
-	beyond, err := repo.line(ctx, "rev-list", "--count", wt.Base+".."+tip, "--")
-	if err != nil || beyond != "0" {
-		return true, err
-	}
-	used := false
-	if err := repo.each(ctx, func(field string) { used = used || field == "branch refs/heads/"+wt.Branch }, "worktree", "list", "--porcelain", "-z"); err != nil || used {
-		return true, err
 	}
 	if _, err := repo.git(ctx, "update-ref", "-d", "refs/heads/"+wt.Branch, tip); err != nil {
 		return true, err

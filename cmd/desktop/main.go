@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/minhntothex/vela/frontend"
 	"github.com/minhntothex/vela/internal/app"
@@ -187,6 +188,114 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 	return strings.Join(lines, "\n")
 }
 
+func boundedNames(names []string, total int) string {
+	const limit = 200
+	var out strings.Builder
+	shown := 0
+	for _, name := range names {
+		// A line break in a name would read as a line of the question.
+		name = strings.ToValidUTF8(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
+				return unicode.ReplacementChar
+			}
+			return r
+		}, name), "")
+		sep := ""
+		if shown > 0 {
+			sep = ", "
+		}
+		if shown > 0 && out.Len()+len(sep)+len(name) > limit {
+			break
+		}
+		out.WriteString(sep)
+		if len(name) > limit {
+			out.WriteString(strings.ToValidUTF8(name[:limit-3], "") + "...")
+		} else {
+			out.WriteString(name)
+		}
+		shown++
+	}
+	if total > shown {
+		out.WriteString(" (+" + strconv.Itoa(total-shown) + " more)")
+	}
+	return out.String()
+}
+
+// removeWorktreeMessage builds the native confirmation text for RemoveWorktree.
+func removeWorktreeMessage(c app.WorktreeConfirm) string {
+	lines := []string{c.Folder}
+	if c.Changes == 1 {
+		lines = append(lines, "1 uncommitted change")
+	} else if c.Changes > 1 {
+		lines = append(lines, strconv.Itoa(c.Changes)+" uncommitted changes")
+	}
+	if c.IgnoredTotal > 0 {
+		label := " ignored files or folders"
+		if c.IgnoredTotal == 1 {
+			label = " ignored file or folder"
+		}
+		line := strconv.Itoa(c.IgnoredTotal) + label
+		if len(c.Ignored) > 0 {
+			line += ": " + boundedNames(c.Ignored, c.IgnoredTotal)
+		}
+		lines = append(lines, line)
+	}
+	if c.SubmodulesTotal > 0 {
+		label := " submodules"
+		if c.SubmodulesTotal == 1 {
+			label = " submodule"
+		}
+		line := "The Git data of " + strconv.Itoa(c.SubmodulesTotal) + label
+		if len(c.Submodules) > 0 {
+			line += ": " + boundedNames(c.Submodules, c.SubmodulesTotal)
+		}
+		lines = append(lines, line)
+	}
+	if c.BranchStays {
+		switch {
+		case c.Commits == 1:
+			lines = append(lines, "Branch "+c.Branch+" stays with 1 commit that no remote has.")
+		case c.Commits > 1:
+			lines = append(lines, "Branch "+c.Branch+" stays with "+strconv.Itoa(c.Commits)+" commits that no remote has.")
+		default:
+			lines = append(lines, "Branch "+c.Branch+" stays.")
+		}
+	} else {
+		lines = append(lines, "Branch "+c.Branch+" is deleted too because it has nothing beyond its base.")
+	}
+	if c.DetachedCommits == 1 {
+		lines = append(lines, "1 commit on detached HEAD is not on the branch and will be lost.")
+	} else if c.DetachedCommits > 1 {
+		lines = append(lines, strconv.Itoa(c.DetachedCommits)+" commits on detached HEAD are not on the branch and will be lost.")
+	}
+	if c.Warning != "" {
+		lines = append(lines, c.Warning)
+	}
+	lines = append(lines, "Runs in this worktree cannot be continued or rerun from a step afterwards.")
+	return strings.Join(lines, "\n")
+}
+
+func confirmRemoveWorktree(ctx context.Context, c app.WorktreeConfirm) bool {
+	message := removeWorktreeMessage(c)
+	if len(message) > 8192 {
+		app.ConfirmationTooLong(ctx)
+		return false
+	}
+	response := make(chan bool, 1)
+	dialog := application.Get().Dialog.Question().SetTitle("Remove this worktree?").SetMessage(message)
+	dialog.AddButton("Remove worktree").OnClick(func() { response <- true })
+	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault().OnClick(func() { response <- false })
+	dialog.Show()
+	select {
+	case ok := <-response:
+		return ok
+	case <-ctx.Done():
+		return false
+	case <-time.After(2 * time.Minute):
+		return false
+	}
+}
+
 func worktreeLacksLine(wt *app.WorktreePreview) string {
 	var parts []string
 	if wt.Changes == 1 {
@@ -299,6 +408,7 @@ func main() {
 	defer store.Close()
 	runs := app.NewRuns(management, store, confirmRun)
 	app.AttachWorktreesDir(runs, filepath.Join(base, "Vela", "worktrees"))
+	app.AttachWorktreeConfirm(runs, confirmRemoveWorktree)
 	executions := app.NewExecutions(management, store, nil)
 	app.AttachExecutionHub(runs, executions)
 	app.AttachSaveDialog(executions, saveFileDialog)
@@ -307,6 +417,9 @@ func main() {
 	stopAutoResume := app.StartAutoResume(runs)
 	defer stopAutoResume()
 	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
+	app.AttachOpenFolder(runs, func(path string) error {
+		return host.Env.OpenFileManager(path, false)
+	})
 	window := host.Window.NewWithOptions(windowOptions())
 
 	nativeNotes := notifications.New()
