@@ -1,0 +1,150 @@
+import { useState, type RefObject } from 'react'
+import { RemoveWorktree, ShowWorktree } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
+import { Status, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Icon } from '../../components/Icon'
+import { useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
+import { Button } from '../../components/ui/button'
+import { safeBackendReason } from '../workflows/safeBackendReason'
+
+const REMOVABLE = new Set<Status>([
+  Status.Completed,
+  Status.Failed,
+  Status.Cancelled,
+  Status.Interrupted,
+])
+
+export function WorktreeFact({
+  detail,
+  open,
+  triggerRef,
+  onToggle,
+}: {
+  detail: RunDetail
+  open: boolean
+  triggerRef: RefObject<HTMLButtonElement | null>
+  onToggle: () => void
+}) {
+  const worktree = detail.worktree
+  if (!worktree) return null
+  if (worktree.missing) {
+    return <small className="inline-flex min-w-0 items-center gap-1" title={worktree.branch}>
+      <span className="flex-none">Worktree removed</span>
+      <span aria-hidden="true">·</span>
+      <span className="font-mono narrow:truncate">{worktree.branch}</span>
+    </small>
+  }
+  return <button
+    ref={triggerRef}
+    type="button"
+    className="inline-flex min-w-0 max-w-[26ch] items-center gap-1 rounded px-1 py-0.5 font-mono text-xs text-foreground hover:bg-foreground/6 focus-visible:outline-2"
+    aria-expanded={open}
+    aria-controls="em-worktree-panel"
+    title={worktree.branch}
+    onClick={onToggle}
+  >
+    <span className="truncate">{worktree.branch}</span>
+    <Icon name={open ? 'up' : 'down'} size={12} />
+  </button>
+}
+
+export function WorktreePanel({
+  detail,
+  open,
+  onClose,
+  onRunChanged,
+}: {
+  detail: RunDetail
+  open: boolean
+  onClose: (returnFocus?: boolean) => void
+  onRunChanged: () => void
+}) {
+  const [removing, setRemoving] = useState(false)
+  const [error, setError] = useState('')
+  const [removedNotice, setRemovedNotice] = useState('')
+  const focusNext = useFocusNext()
+
+  const worktree = detail.worktree
+  if (!worktree) return null
+
+  const canRemove = REMOVABLE.has(detail.status)
+
+  async function handleShow() {
+    setError('')
+    try {
+      await ShowWorktree(detail.runId)
+    } catch (err) {
+      setError(safeBackendReason(err) ?? 'Could not open the worktree in Finder.')
+    }
+  }
+
+  async function handleRemove() {
+    if (removing) return
+    setRemoving(true)
+    setError('')
+    try {
+      const res = await RemoveWorktree(detail.runId)
+      const message = res.branchKept
+        ? `Worktree removed. Branch ${res.branch} was kept.`
+        : `Worktree removed. Branch ${res.branch} was removed because it had no commits of its own.`
+      setRemovedNotice(message)
+      focusNext('.em-worktree-notice, .em-controls')
+      onClose(false)
+      onRunChanged()
+    } catch (err) {
+      const reason = safeBackendReason(err)
+      if (reason === 'Confirmation was cancelled.') return
+      setError(reason ?? 'The worktree could not be removed.')
+    } finally {
+      setRemoving(false)
+    }
+  }
+
+  if (worktree.missing) {
+    if (!removedNotice) return null
+    return <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground max-[701px]:py-2" role="status" tabIndex={-1}>
+      {removedNotice}
+    </div>
+  }
+
+  if (!open) {
+    if (!removedNotice) return null
+    return <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground max-[701px]:py-2" role="status" tabIndex={-1}>
+      {removedNotice}
+    </div>
+  }
+
+  return <section
+    id="em-worktree-panel"
+    aria-label="Worktree"
+    className="flex flex-none flex-col items-start gap-2.5 px-4 py-3 text-[13px] max-[701px]:py-2"
+    onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose(true)
+      }
+    }}
+  >
+    <dl className="grid w-full grid-cols-[minmax(80px,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
+      <dt className="text-muted-foreground">Folder</dt>
+      <dd className="truncate font-mono" title={worktree.folder}>{worktree.folder}</dd>
+      <dt className="text-muted-foreground">Base commit</dt>
+      <dd className="font-mono" title={worktree.base}>{worktree.base.slice(0, 7)}</dd>
+    </dl>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="outline" disabled={removing} onClick={() => void handleShow()}>
+        Show in Finder
+      </Button>
+      {canRemove && <Button
+        type="button"
+        variant="destructive"
+        disabled={removing}
+        aria-busy={removing || undefined}
+        onClick={() => void handleRemove()}
+      >
+        Remove worktree
+      </Button>}
+    </div>
+    {error && <Notice>{error}</Notice>}
+  </section>
+}

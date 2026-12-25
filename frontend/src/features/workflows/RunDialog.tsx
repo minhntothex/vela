@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
-import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, Workflow } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, Workflow, WorktreePreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { LoadState, useLoad } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
@@ -102,6 +102,42 @@ function Capabilities({ value }: { value: StepCapabilities }) {
   </>
 }
 
+function WorktreeSection({ worktree }: { worktree: WorktreePreview }) {
+  const lacks: string[] = []
+  if (worktree.changes === 1) lacks.push('1 uncommitted change')
+  else if ((worktree.changes ?? 0) > 1) lacks.push(`${worktree.changes} uncommitted changes`)
+  const ignoredTotal = worktree.ignoredTotal ?? 0
+  if (ignoredTotal > 0) {
+    const base = ignoredTotal === 1 ? '1 ignored file or folder' : `${ignoredTotal} ignored files or folders`
+    const names = worktree.ignored ?? []
+    const extra = ignoredTotal > names.length ? ` (+${ignoredTotal - names.length} more)` : ''
+    lacks.push(names.length ? `${base}: ${names.join(', ')}${extra}` : base)
+  }
+  const subTotal = worktree.submodulesTotal ?? 0
+  if (subTotal > 0) {
+    const names = worktree.submodules ?? []
+    if (names.length) {
+      const label = subTotal === 1 ? 'submodule ' : 'submodules '
+      const extra = subTotal > names.length ? ` (+${subTotal - names.length} more)` : ''
+      lacks.push(label + names.join(', ') + extra)
+    } else {
+      lacks.push(subTotal === 1 ? '1 submodule' : `${subTotal} submodules`)
+    }
+  }
+  return <section aria-label="Worktree" className={row}>
+    <h4 className="mb-1.5 text-[13px] font-medium">Worktree</h4>
+    <dl className={facts}>
+      <dt className="text-muted-foreground">Branch</dt><dd className="font-mono">{worktree.branch}</dd>
+      <dt className="text-muted-foreground">Base commit</dt><dd className="font-mono" title={worktree.base}>{worktree.base.slice(0, 7)}</dd>
+      <dt className="text-muted-foreground">Folder</dt><dd className="font-mono">{worktree.folder}</dd>
+      {lacks.length > 0 && <>
+        <dt className="text-muted-foreground">Not in it</dt>
+        <dd><ul className="m-0 list-none p-0">{lacks.map(line => <li key={line}>{line}</li>)}</ul></dd>
+      </>}
+    </dl>
+  </section>
+}
+
 function Preview({ preview, acknowledged, onAcknowledge }:
   { preview: RunPreview; acknowledged: boolean; onAcknowledge: (checked: boolean) => void }) {
   // Approval gates have conditions but no preview row.
@@ -109,8 +145,9 @@ function Preview({ preview, acknowledged, onAcknowledge }:
   const notes = [...new Set(preview.steps?.flatMap(step => step.capabilities?.notes ?? []))]
   return <>
     <h3 className={heading}>Run preview</h3>
-    <p className="m-0 mb-2 font-mono text-xs">{preview.workspace}</p>
+    {!preview.worktree && <p className="m-0 mb-2 font-mono text-xs">{preview.workspace}</p>}
     {preview.autoResume && <p className={note}>{AUTO_RESUME_NOTICE}</p>}
+    {preview.worktree && <WorktreeSection worktree={preview.worktree} />}
     <BypassWarning bypasses={preview.bypasses}>
       <label className="mt-2 flex items-start gap-2 font-medium"><input type="checkbox" className="m-0 size-4 flex-none"
         checked={acknowledged} onChange={e => onAcknowledge(e.target.checked)} />
@@ -167,6 +204,8 @@ export function RunDialog({ workflow, project, close, onStarted }: {
   // null when they could not be loaded.
   const [profiles, setProfiles] = useState<Profile[] | null>()
   const [choices, setChoices] = useState<ModelChoices>({})
+  const [worktree, setWorktree] = useState(false)
+  const worktreeEdited = useRef(false)
   const [autoResume, setAutoResume] = useState(false)
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.keys(workflow.definition.Inputs ?? {}).map(name => [name, ''])))
@@ -192,6 +231,9 @@ export function RunDialog({ workflow, project, close, onStarted }: {
     api.ListProfiles().then(list => { if (current) setProfiles(list ?? []) }, () => { if (current) setProfiles(null) })
     return () => { current = false; mounted.current = false; el.close?.() }
   }, [])
+  useEffect(() => {
+    if (review && !worktreeEdited.current) setWorktree(Boolean(review.project.worktreeByDefault))
+  }, [review])
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0 }, [preview, result, running])
 
   function dismiss() {
@@ -220,7 +262,8 @@ export function RunDialog({ workflow, project, close, onStarted }: {
       const next = await runs.PreviewRun({ projectId: project.id, workflowId: workflow.id,
         versionId: workflow.versionId, digest: review.digest, inputs,
         modelChoices: Object.keys(choices).length ? choices : undefined,
-        ...(autoResume && { autoResume: true }) })
+        ...(autoResume && { autoResume: true }),
+        ...(worktree && { worktree: true }) })
       if (!next.token || next.workspace !== review.workspace) throw new Error()
       setPreview(next)
     } catch (err) {
@@ -291,6 +334,17 @@ export function RunDialog({ workflow, project, close, onStarted }: {
               value={inputs[name]} onChange={e => setInputs({ ...inputs, [name]: e.target.value })} /></Label>)}
           {agentSteps.length > 0 && profiles !== undefined && <StepModels steps={agentSteps} project={review.project}
             profiles={profiles} choices={choices} disabled={busy} onChange={setChoices} />}
+          <div className="mt-4">
+            <Label className={toggle}>
+              <input type="checkbox" className={box} checked={worktree} disabled={busy}
+                aria-describedby="run-worktree-note"
+                onChange={e => { worktreeEdited.current = true; setWorktree(e.target.checked) }} />
+              Run in its own Git worktree
+            </Label>
+            <small id="run-worktree-note" className={explanation}>
+              Changes stay in a separate folder on a new branch until you review them. The project folder is not touched.
+            </small>
+          </div>
           {agentSteps.length > 0 && <div className="mt-4">
             <Label className={toggle}>
               <input type="checkbox" className={box} checked={autoResume} disabled={busy}

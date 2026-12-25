@@ -365,3 +365,89 @@ test('automatic resume checkbox is hidden when a workflow has no enabled agent s
   await screen.findByText('Preview run')
   expect(screen.queryByRole('checkbox', { name: 'Resume by itself after a usage limit' })).toBeNull()
 })
+
+test('worktree switch defaults from project, sends exact request, and shows preview details', async () => {
+  const withDefault = { ...review, trusted: true, project: { ...review.project, worktreeByDefault: true } }
+  api.ReviewWorkflow.mockResolvedValue(withDefault)
+  await open()
+
+  const toggle = screen.getByRole('checkbox', { name: 'Run in its own Git worktree' }) as HTMLInputElement
+  expect(toggle.checked).toBe(true)
+
+  // With worktree on, request includes worktree: true and preview renders the Worktree section without the plain workspace line.
+  api.PreviewRun.mockResolvedValueOnce({
+    ...preview,
+    worktree: {
+      branch: 'vela/deliver-1234abcd',
+      base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+      folder: '/worktrees/run-1',
+      new: true,
+      changes: 2,
+      ignored: ['node_modules', '.env'],
+      ignoredTotal: 4,
+      submodules: ['vendor/kit'],
+      submodulesTotal: 2,
+    },
+  })
+  click('Preview run')
+  await screen.findByRole('heading', { name: 'Run preview' })
+  expect(api.PreviewRun).toHaveBeenLastCalledWith({
+    projectId: 'p', workflowId: 'flow', versionId: 'one', digest: 'digest', inputs: { task: 'Test' }, worktree: true,
+  })
+  const wtSection = screen.getByRole('region', { name: 'Worktree' })
+  expect(wtSection.textContent).toContain('vela/deliver-1234abcd')
+  expect(wtSection.textContent).toContain('a3b4c5d')
+  expect(wtSection.textContent).toContain('/worktrees/run-1')
+  expect(wtSection.textContent).toContain('2 uncommitted changes')
+  expect(wtSection.textContent).toContain('4 ignored files or folders: node_modules, .env (+2 more)')
+  expect(wtSection.textContent).toContain('submodules vendor/kit (+1 more)')
+  expect(screen.queryByText(review.workspace)).toBeNull()
+
+  // Preview with nothing missing omits "Not in it".
+  click('Edit inputs and models')
+  expect((screen.getByRole('checkbox', { name: 'Run in its own Git worktree' }) as HTMLInputElement).checked).toBe(true)
+  api.PreviewRun.mockResolvedValueOnce({
+    ...preview,
+    worktree: {
+      branch: 'vela/deliver-clean',
+      base: '11223344556677889900',
+      folder: '/worktrees/run-2',
+      new: true,
+    },
+  })
+  click('Preview run')
+  await screen.findByRole('heading', { name: 'Run preview' })
+  expect(screen.getByRole('region', { name: 'Worktree' }).textContent).not.toContain('Not in it')
+
+  // Turning off omits worktree from PreviewRun request.
+  click('Edit inputs and models')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Run in its own Git worktree' }))
+  click('Preview run')
+  await screen.findByRole('heading', { name: 'Run preview' })
+  expect(api.PreviewRun).toHaveBeenLastCalledWith({
+    projectId: 'p', workflowId: 'flow', versionId: 'one', digest: 'digest', inputs: { task: 'Test' },
+  })
+  expect(Object.hasOwn(api.PreviewRun.mock.calls.at(-1)![0], 'worktree')).toBe(false)
+})
+
+test('worktree switch is shown for a command-only workflow and keeps user choice across review reload', async () => {
+  const commandOnly = { ...workflow, definition: {
+    Version: 1, Name: 'Commands only', Inputs: null,
+    Steps: [{ ...newStep(StepType.Command), Executable: 'go', Args: ['test'] }],
+  } }
+  const proj = { ...review.project, worktreeByDefault: false }
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true, project: proj, workflow: commandOnly })
+  const { rerender } = render(<RunDialog workflow={commandOnly} project={project} close={vi.fn()} />)
+  const toggle = await screen.findByRole('checkbox', { name: 'Run in its own Git worktree' }) as HTMLInputElement
+  expect(toggle.checked).toBe(false)
+  expect(screen.queryByRole('checkbox', { name: 'Resume by itself after a usage limit' })).toBeNull()
+
+  fireEvent.click(toggle)
+  expect(toggle.checked).toBe(true)
+
+  // Trigger a review reload with a new workflow object reference; user toggle must stay on.
+  api.ReviewWorkflow.mockResolvedValueOnce({ ...review, trusted: true, project: proj, workflow: { ...commandOnly } })
+  rerender(<RunDialog workflow={{ ...commandOnly }} project={project} close={vi.fn()} />)
+  await waitFor(() => expect(api.ReviewWorkflow).toHaveBeenCalledTimes(2))
+  expect((screen.getByRole('checkbox', { name: 'Run in its own Git worktree' }) as HTMLInputElement).checked).toBe(true)
+})

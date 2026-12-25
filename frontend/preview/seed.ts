@@ -177,7 +177,7 @@ export function seedWorld(longLogLines: number) {
     ['atlas-infrastructure-and-deployment-tooling', { name: 'Alex Rivera (Work)', email: 'alex.work@example.com', found: true }],
   ])
   world.projects = [
-    project('atlas', 'reviewer', { contextFiles: { rules: 'docs/rules.md' }, commitIdentityId: 'work' }),
+    project('atlas', 'reviewer', { contextFiles: { rules: 'docs/rules.md' }, commitIdentityId: 'work', worktreeByDefault: true }),
     project('beacon', ''),
     project('atlas-infrastructure-and-deployment-tooling', 'operator',
       { root: '~/code/platform/shared/services/atlas-infrastructure-and-deployment-tooling', workingDirectory: 'deploy/environments' }),
@@ -200,6 +200,18 @@ export function seedWorld(longLogLines: number) {
   attempt(run, at, Status.Failed, 'exit status 1')
   attempt(run, at + MINUTE, Status.Failed, 'exit status 1: TestCacheExpiry expected a refreshed entry')
   ;[run] = seed({ id: '04ab9f3c65', workflow: 'feature-review', project: 'atlas', ago: 120, done: 99 })
+  run.detail.worktree = {
+    folder: '/Users/demo/Library/Application Support/Vela/worktrees/04ab9f3c65',
+    branch: 'vela/feature-review-04ab9f3c',
+    base: '9f8e7d6c5b4a3210fedcba9876543210abcdef12',
+    missing: true,
+  }
+  ;[run] = seed({ id: 'a7c4e91f20', workflow: 'feature-review', project: 'atlas', ago: 12, done: 99 })
+  run.detail.worktree = {
+    folder: '/Users/demo/Library/Application Support/Vela/worktrees/a7c4e91f20',
+    branch: 'vela/feature-review-a7c4e91f',
+    base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+  }
 
   // Its announce step had no input to announce, so the condition skipped it.
   ;[run, at] = seed({ id: 'c93e51a7d0', workflow: 'release-notes', project: 'atlas', ago: 26, done: 1 })

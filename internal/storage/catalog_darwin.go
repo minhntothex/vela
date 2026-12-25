@@ -8,14 +8,15 @@ import (
 )
 
 type Project struct {
-	ID               string            `json:"id"`
-	Name             string            `json:"name"`
-	Root             string            `json:"root"`
-	WorkingDirectory string            `json:"workingDirectory"`
-	ContextFiles     map[string]string `json:"contextFiles"`
-	EnvironmentRefs  []string          `json:"environmentRefs"`
-	DefaultProfileID string            `json:"defaultProfileId"`
-	CommitIdentityID string            `json:"commitIdentityId,omitempty"`
+	ID                string            `json:"id"`
+	Name              string            `json:"name"`
+	Root              string            `json:"root"`
+	WorkingDirectory  string            `json:"workingDirectory"`
+	ContextFiles      map[string]string `json:"contextFiles"`
+	EnvironmentRefs   []string          `json:"environmentRefs"`
+	DefaultProfileID  string            `json:"defaultProfileId"`
+	CommitIdentityID  string            `json:"commitIdentityId,omitempty"`
+	WorktreeByDefault bool              `json:"worktreeByDefault,omitempty"`
 }
 
 type CommitIdentity struct {
