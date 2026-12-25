@@ -213,6 +213,27 @@ func limitPause(ctx context.Context, db interface {
 	return err == nil && previous != storage.PauseRequested
 }
 
+// usageLimit reports the usage limit that has just paused a run. A pause the
+// user requests after a Resume, before the next attempt starts, keeps the same
+// limited attempt and stays silent: only a limit returns the step to pending
+// right before the run pauses.
+func usageLimit(ctx context.Context, db interface {
+	EventsAfter(context.Context, string, int64) ([]storage.RunEvent, error)
+}, snap storage.RunDetail) *desktop.UsageLimit {
+	if snap.Status != storage.Paused || snap.UsageLimit == nil {
+		return nil
+	}
+	before, err := db.EventsAfter(ctx, snap.RunID, snap.LastSequence-2)
+	if err != nil || len(before) == 0 || before[0].Key.StepID == "" || before[0].Status != storage.Pending {
+		return nil
+	}
+	limit := &desktop.UsageLimit{Agent: snap.UsageLimit.Agent, Sequence: snap.LastSequence}
+	if ms := snap.UsageLimit.ResetsMS; ms > 0 {
+		limit.ResetsAt = time.UnixMilli(ms)
+	}
+	return limit
+}
+
 func main() {
 	// Before anything looks up or starts a program.
 	stopShellPath := process.LoadShellPath()
@@ -262,6 +283,7 @@ func main() {
 				desc.CurrentStepID = snap.Steps[snap.NextStep].StepID
 			}
 			desc.LimitReached = limitPause(ctx, db, snap)
+			desc.UsageLimit = usageLimit(ctx, db, snap)
 			for i := len(snap.Steps) - 1; i >= 0; i-- {
 				for j := len(snap.Steps[i].Attempts) - 1; j >= 0; j-- {
 					if r := snap.Steps[i].Attempts[j].Reason; r != "" {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minhntothex/vela/internal/events"
 )
@@ -141,5 +142,53 @@ func TestNotifierDispatchesAndDeduplicates(t *testing.T) {
 	notifier.HandleResponse("r1")
 	if len(opened) != 1 || opened[0] != "r1" {
 		t.Fatalf("unexpected opened runs: %v", opened)
+	}
+}
+
+func TestUsageLimitNotifications(t *testing.T) {
+	var sent []Notification
+	var desc RunDescriptor
+	n := NewNotifier(NotifierConfig{
+		Describe: func(context.Context, string) (RunDescriptor, bool) { return desc, true },
+		Send:     func(note Notification) error { sent = append(sent, note); return nil },
+	})
+	paused := func(sequence int64) events.Batch {
+		return events.Batch{RunID: "r", Events: []events.RunEvent{{RunID: "r", Sequence: sequence, Status: "paused"}}}
+	}
+	zone := time.FixedZone("test", 7*60*60)
+	desc = RunDescriptor{Status: "paused", WorkflowName: "Feature", ProjectName: "Demo", CurrentStepID: "work",
+		UsageLimit: &UsageLimit{Agent: "claude", ResetsAt: time.Date(2026, 12, 25, 21, 5, 0, 0, zone), Sequence: 7}}
+	n.HandleBatch(t.Context(), paused(7))
+	want := Notification{ID: "vela:r:7", RunID: "r", StepID: "work", Kind: "usage_limit", Title: "Usage limit reached",
+		Body: "Feature · Demo · Claude Code · resets Dec 25 at 21:05", Sequence: 7}
+	if len(sent) != 1 || sent[0] != want {
+		t.Fatalf("limit: %+v", sent)
+	}
+	// The same pause again, also as the end of a batch with a gap.
+	n.HandleBatch(t.Context(), paused(7))
+	n.HandleBatch(t.Context(), events.Batch{RunID: "r", Gap: true, LastSequence: 9})
+	if len(sent) != 1 {
+		t.Fatalf("one pause notified twice: %+v", sent)
+	}
+	// A second limit on the same step, found only after a gap.
+	desc.UsageLimit = &UsageLimit{Agent: "codex", Sequence: 12}
+	n.HandleBatch(t.Context(), events.Batch{RunID: "r", Gap: true, LastSequence: 12,
+		Events: []events.RunEvent{{RunID: "r", Sequence: 10, Status: "awaiting_approval"}}})
+	if len(sent) != 2 || sent[1].Body != "Feature · Demo · Codex · reset time unknown" {
+		t.Fatalf("second limit: %+v", sent)
+	}
+	// A pause without a fresh limit, and a resumed run, stay silent.
+	desc.UsageLimit = nil
+	n.HandleBatch(t.Context(), paused(20))
+	desc = RunDescriptor{Status: "running", UsageLimit: &UsageLimit{Agent: "claude", Sequence: 30}}
+	n.HandleBatch(t.Context(), paused(30))
+	if len(sent) != 2 {
+		t.Fatalf("unexpected notification: %+v", sent)
+	}
+	// A protected step fails, and says why.
+	desc = RunDescriptor{Status: "failed", FailureReason: "Agent: limit reached"}
+	n.HandleBatch(t.Context(), events.Batch{RunID: "p", Events: []events.RunEvent{{RunID: "p", Sequence: 5, Status: "failed"}}})
+	if len(sent) != 3 || sent[2].Title != "Run failed" || !strings.HasSuffix(sent[2].Body, "Agent: limit reached") {
+		t.Fatalf("protected step: %+v", sent)
 	}
 }

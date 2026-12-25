@@ -676,7 +676,7 @@ func TestUpgradeKeepsReviewsAndApprovals(t *testing.T) {
 
 	db, err := sql.Open("sqlite", path)
 	requireOK(t, err)
-	_, err = db.Exec(`PRAGMA user_version=9`)
+	_, err = db.Exec(dropLimitColumns + `PRAGMA user_version=9`)
 	requireOK(t, err)
 	requireOK(t, db.Close())
 	s = openTestStore(t, path)
@@ -696,9 +696,9 @@ func TestUpgradeKeepsReviewsAndApprovals(t *testing.T) {
 	db, err = sql.Open("sqlite", path)
 	requireOK(t, err)
 	defer db.Close()
-	// v1.2.0 has 9 migrations, v1.3.0 has 10 and v1.4 has 11. None may open the file.
-	for _, older := range []int{9, 10, 11} {
-		if err := migrate(ctx, db, migrations[:older]); err == nil || err.Error() != "unsupported schema version 12" {
+	// v1.2.0 has 9 migrations, v1.3.0 has 10, v1.4 has 11 and v2.0 has 12. None may open the file.
+	for _, older := range []int{9, 10, 11, 12} {
+		if err := migrate(ctx, db, migrations[:older]); err == nil || err.Error() != "unsupported schema version 13" {
 			t.Fatalf("previous version %d: %v", older, err)
 		}
 	}

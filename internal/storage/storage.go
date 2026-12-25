@@ -130,6 +130,10 @@ var migrations = []string{
 	// No table changes. Profiles and snapshots gained a list of chosen MCP
 	// servers that an older app would ignore and so start every server.
 	`SELECT 1;`,
+	// The usage limit that stopped an attempt. A reset time of 0 is unknown.
+	`ALTER TABLE step_attempts ADD COLUMN limit_kind TEXT NOT NULL DEFAULT '';
+	ALTER TABLE step_attempts ADD COLUMN limit_resets_ms INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE step_attempts ADD COLUMN limit_changed_workspace INTEGER NOT NULL DEFAULT 0;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

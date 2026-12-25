@@ -65,6 +65,16 @@ type RunSummary struct {
 	PendingApprovalID      string `json:"pendingApprovalId,omitempty"`
 	PendingPermissionCount int    `json:"pendingPermissionCount,omitempty"`
 	Uncertain              bool   `json:"uncertain,omitempty"`
+	UsageLimit             bool   `json:"usageLimit,omitempty"` // Paused or failed at a usage limit.
+}
+
+// UsageLimit is the subscription limit that stopped the current step.
+type UsageLimit struct {
+	StepID           string             `json:"stepId"`
+	Agent            string             `json:"agent"`
+	Kind             executor.LimitKind `json:"kind"`
+	ResetsMS         int64              `json:"resetsMs,omitempty"` // 0 when unknown.
+	ChangedWorkspace bool               `json:"changedWorkspace,omitempty"`
 }
 
 // HistoryPage is one keyset-paginated result set ordered newest-first.
@@ -92,6 +102,7 @@ type RunDetail struct {
 	Feedback           string              `json:"feedback,omitempty"`
 	Uncertain          bool                `json:"uncertain,omitempty"`
 	LimitReached       bool                `json:"limitReached,omitempty"`
+	UsageLimit         *UsageLimit         `json:"usageLimit,omitempty"`
 	Inputs             map[string]string   `json:"inputs"`
 	Steps              []StepDetail        `json:"steps"`
 	PendingApproval    *ApprovalSummary    `json:"pendingApproval,omitempty"`
@@ -387,7 +398,9 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
   JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=pr.attempt_id
   WHERE pr.run_id=r.run_id AND pr.decision='pending' AND pr.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
   AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running'),
- EXISTS(SELECT 1 FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.uncertain)`
+ EXISTS(SELECT 1 FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.uncertain),
+ r.status IN ('paused','failed') AND coalesce((SELECT sa.limit_kind<>'' FROM step_runs sr JOIN step_attempts sa USING(run_id,step_id)
+  WHERE sr.run_id=r.run_id AND sr.position=r.next_step ORDER BY sa.rowid DESC LIMIT 1),0)`
 
 	// Keep Unicode matching in Go. Only compute summary counts and decisions for matches.
 	sqlQuery := searchable
@@ -438,7 +451,7 @@ LEFT JOIN projects p ON p.id=s.project_id`
 			&item.WorkflowID, &item.WorkflowVersionID, &item.CurrentStepID, &item.FailureReason}
 		extra := []any{&item.ParentRunID, &item.Status, &item.LastSequence,
 			&item.CompletedSteps, &item.TotalSteps, &item.StartedAt, &item.UpdatedAt,
-			&item.PendingApprovalID, &item.PendingPermissionCount, &item.Uncertain,
+			&item.PendingApprovalID, &item.PendingPermissionCount, &item.Uncertain, &item.UsageLimit,
 		}
 		if detailStmt == nil {
 			fields = append(fields, extra...)
@@ -674,7 +687,8 @@ WHERE r.run_id=?`, runID).Scan(
 	eventRows.Close()
 
 	stepRows, err := tx.QueryContext(ctx, `SELECT s.step_id, s.position, s.kind, s.disabled, s.status,
- coalesce(a.attempt_id,''), coalesce(a.status,''), coalesce(a.reason,''), coalesce(a.uncertain,0)
+ coalesce(a.attempt_id,''), coalesce(a.status,''), coalesce(a.reason,''), coalesce(a.uncertain,0),
+ coalesce(a.limit_kind,''), coalesce(a.limit_resets_ms,0), coalesce(a.limit_changed_workspace,0)
 FROM step_runs s LEFT JOIN step_attempts a USING(run_id,step_id)
 WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 	if err != nil {
@@ -683,6 +697,7 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 	defer stepRows.Close()
 
 	detail.Steps = []StepDetail{}
+	var latest UsageLimit // Of the last attempt of the current step.
 	for stepRows.Next() {
 		var stepID, kind string
 		var pos int
@@ -691,7 +706,9 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 		var attemptID, reason string
 		var attemptStatus Status
 		var uncertain bool
-		if err := stepRows.Scan(&stepID, &pos, &kind, &disabled, &stepStatus, &attemptID, &attemptStatus, &reason, &uncertain); err != nil {
+		var limit UsageLimit
+		if err := stepRows.Scan(&stepID, &pos, &kind, &disabled, &stepStatus, &attemptID, &attemptStatus, &reason, &uncertain,
+			&limit.Kind, &limit.ResetsMS, &limit.ChangedWorkspace); err != nil {
 			return RunDetail{}, err
 		}
 		if len(detail.Steps) == 0 || detail.Steps[len(detail.Steps)-1].StepID != stepID {
@@ -739,10 +756,17 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 				FinishedAt: times.finishedAt,
 				Artifacts:  arts,
 			})
+			if pos == detail.NextStep {
+				limit.StepID, limit.Agent = stepID, cur.Agent
+				latest = limit
+			}
 		}
 	}
 	if err := stepRows.Err(); err != nil {
 		return RunDetail{}, err
+	}
+	if latest.Kind != "" && (detail.Status == Paused || detail.Status == Failed) {
+		detail.UsageLimit = &latest
 	}
 
 	stored := make([]StepRun, len(detail.Steps))

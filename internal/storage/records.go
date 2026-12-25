@@ -1,5 +1,7 @@
 package storage
 
+import "github.com/minhntothex/vela/internal/executor"
+
 type Status string
 
 const (
@@ -34,4 +36,6 @@ type Attempt struct {
 	ID     string
 	Status Status
 	Reason string
+	// UsageLimit is set when a subscription limit stopped the attempt.
+	UsageLimit executor.LimitKind
 }

@@ -46,7 +46,7 @@ func loadCheckpoint(ctx context.Context, tx *sql.Tx, id string) (Checkpoint, run
 	if err != nil {
 		return Checkpoint{}, runSteps{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT s.step_id,s.status,s.kind,s.disabled,s.position,COALESCE(a.attempt_id,''),COALESCE(a.status,''),COALESCE(a.reason,'')
+	rows, err := tx.QueryContext(ctx, `SELECT s.step_id,s.status,s.kind,s.disabled,s.position,COALESCE(a.attempt_id,''),COALESCE(a.status,''),COALESCE(a.reason,''),COALESCE(a.limit_kind,'')
  FROM step_runs s LEFT JOIN step_attempts a USING(run_id,step_id)
  WHERE s.run_id=? ORDER BY s.position,a.rowid`, id)
 	if err != nil {
@@ -62,7 +62,7 @@ func loadCheckpoint(ctx context.Context, tx *sql.Tx, id string) (Checkpoint, run
 		var kind workflow.StepType
 		var isDisabled bool
 		var position int
-		if err := rows.Scan(&step.StepID, &step.Status, &kind, &isDisabled, &position, &a.ID, &a.Status, &a.Reason); err != nil {
+		if err := rows.Scan(&step.StepID, &step.Status, &kind, &isDisabled, &position, &a.ID, &a.Status, &a.Reason, &a.UsageLimit); err != nil {
 			return Checkpoint{}, runSteps{}, err
 		}
 		if len(c.Steps) == 0 || c.Steps[len(c.Steps)-1].StepID != step.StepID {

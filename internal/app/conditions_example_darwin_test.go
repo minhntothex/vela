@@ -73,7 +73,13 @@ printf '%s\n' "$line" >"$trace/$step.prompt"
 [ "$step" = checklist ] && [ -f "$trace/edit" ] && echo edited >notes.txt
 n=0
 while [ -f "$trace/hold" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n+1)); done
-`+fakeInit+`echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"'"$answer"'"}'
+`+fakeInit+`if [ -f "$trace/limit" ]; then
+rm "$trace/limit"
+printf '{"type":"rate_limit_event","session_id":"s","rate_limit_info":{"status":"rejected","resetsAt":%s}}\n' "$(($(/bin/date +%s) + 3600))"
+echo '{"type":"result","session_id":"s","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","stop_reason":"stop_sequence","result":"Weekly limit reached"}'
+exit 1
+fi
+echo '{"type":"result","session_id":"s","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"'"$answer"'"}'
 `)
 	writeScript(t, filepath.Join(bin, "sh"), `echo scan >>'`+a.trace+`/starts'
 exec /bin/sh "$@"

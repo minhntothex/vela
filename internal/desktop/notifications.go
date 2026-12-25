@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/minhntothex/vela/internal/events"
 )
@@ -31,6 +32,15 @@ type RunDescriptor struct {
 	FailureReason string
 	Status        string
 	LimitReached  bool
+	// UsageLimit is set when a usage limit has just paused the run.
+	UsageLimit *UsageLimit
+}
+
+// UsageLimit describes the subscription limit that paused a run.
+type UsageLimit struct {
+	Agent    string
+	ResetsAt time.Time // Zero when unknown. Shown in its own time zone.
+	Sequence int64     // Of the pause, so that each one notifies once.
 }
 
 // NotifierConfig injects storage, OS delivery, and navigation hooks so
@@ -84,7 +94,7 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 		desc, hasDesc = n.cfg.Describe(ctx, batch.RunID)
 		if hasDesc {
 			_, _, notify := classifyNotification(desc.Status)
-			atLimit := desc.Status == "paused" && desc.LimitReached
+			atLimit := desc.Status == "paused" && (desc.LimitReached || desc.UsageLimit != nil)
 			if atLimit || candidate == nil && notify {
 				ev := events.RunEvent{
 					RunID:    batch.RunID,
@@ -103,18 +113,29 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 	}
 	kind, title, ok := classifyNotification(candidate.Status)
 	if candidate.Status == "paused" {
-		if !hasDesc || desc.Status != "paused" || !desc.LimitReached || desc.CurrentStepID == "" {
+		if !hasDesc || desc.Status != "paused" {
 			return
 		}
-		kind, title, ok = "loop_limit", "Loop limit reached", true
+		switch {
+		case desc.UsageLimit != nil:
+			kind, title, ok = "usage_limit", "Usage limit reached", true
+		case desc.LimitReached && desc.CurrentStepID != "":
+			kind, title, ok = "loop_limit", "Loop limit reached", true
+		default:
+			return
+		}
 	}
 	if !ok || n.cfg.Enabled != nil && !n.cfg.Enabled(ctx) {
 		return
 	}
 	id := fmt.Sprintf("vela:%s:%d", candidate.RunID, candidate.Sequence)
 	seenID := id
-	if kind == "loop_limit" {
+	switch kind {
+	case "loop_limit":
 		seenID = "limit:" + candidate.RunID + ":" + desc.CurrentStepID
+	case "usage_limit":
+		// A batch with a gap ends at another sequence than the pause.
+		seenID = fmt.Sprintf("usage:%s:%d", candidate.RunID, desc.UsageLimit.Sequence)
 	}
 	if !n.markSeen(seenID) {
 		return
@@ -190,6 +211,19 @@ func formatNotificationBody(kind, runID string, desc RunDescriptor) string {
 		parts = append(parts, proj)
 	}
 	switch kind {
+	case "usage_limit":
+		agent := desc.UsageLimit.Agent
+		switch agent {
+		case "claude":
+			agent = "Claude Code"
+		case "codex":
+			agent = "Codex"
+		}
+		reset := "reset time unknown"
+		if at := desc.UsageLimit.ResetsAt; !at.IsZero() {
+			reset = "resets " + at.Format("Jan 2 at 15:04")
+		}
+		parts = append(parts, agent, reset)
 	case "loop_limit":
 		parts = append(parts, "Continue with the last result or cancel the run")
 	case "awaiting_approval":

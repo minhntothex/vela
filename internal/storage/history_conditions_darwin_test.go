@@ -159,7 +159,7 @@ func TestRunDetailUnchangedWithoutDecisions(t *testing.T) {
 	requireOK(t, s.Close())
 	db, err := sql.Open("sqlite", path)
 	requireOK(t, err)
-	_, err = db.Exec(`DROP TABLE condition_decisions; PRAGMA user_version=8`)
+	_, err = db.Exec(dropLimitColumns + `DROP TABLE condition_decisions; PRAGMA user_version=8`)
 	requireOK(t, err)
 	requireOK(t, db.Close())
 	s = openTestStore(t, path)
