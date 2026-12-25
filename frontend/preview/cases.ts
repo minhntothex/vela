@@ -27,6 +27,7 @@ export const cases = {
   review: { title: 'Change review for a worktree run', hash: '#/review/a7c4e91f20' },
   'review-empty': { title: 'Change review with nothing to commit', hash: '#/review/c1e2a3b4d5' },
   'review-push-failed': { title: 'Change review after a failed push', hash: '#/review/f2a9c8d7e6' },
+  session: { title: 'Session continuity and missing session failure', run: 's35510n9a1' },
   compare: { title: 'Two runs of a workflow side by side', hash: '#/compare/e5607d18aa..04ab9f3c65' },
   overview: { title: 'Overview', screen: 'Overview' },
   library: { title: 'Workflow library and editor', screen: 'Workflows' },

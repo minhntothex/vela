@@ -171,7 +171,19 @@ function Preview({ preview, acknowledged, onAcknowledge }:
   { preview: RunPreview; acknowledged: boolean; onAcknowledge: (checked: boolean) => void }) {
   // Approval gates have conditions but no preview row.
   const gates = (preview.conditions ?? []).filter(item => !preview.steps?.some(step => step.id === item.stepId))
-  const notes = [...new Set(preview.steps?.flatMap(step => step.capabilities?.notes ?? []))]
+  const claudeKept: string[] = []
+  const codexKept: string[] = []
+  for (const step of preview.steps ?? []) {
+    if (!step.keepsSession || !step.capabilities) continue
+    const name = step.sourceId || step.id
+    if (step.capabilities.agent === 'claude' && !claudeKept.includes(name)) claudeKept.push(name)
+    if (step.capabilities.agent === 'codex' && !codexKept.includes(name)) codexKept.push(name)
+  }
+  const notes = [
+    ...new Set(preview.steps?.flatMap(step => step.capabilities?.notes ?? [])),
+    ...(claudeKept.length ? [`Claude Code keeps the sessions of ${claudeKept.join(', ')} in its own storage.`] : []),
+    ...(codexKept.length ? [`Codex keeps the sessions of ${codexKept.join(', ')} in its own storage.`] : []),
+  ]
   return <>
     <h3 className={heading}>Run preview</h3>
     {preview.test && <TestSection test={preview.test} />}
@@ -198,6 +210,11 @@ function Preview({ preview, acknowledged, onAcknowledge }:
         {step.profile && ` · Profile: ${step.profile}`}
         <Capabilities value={step.capabilities} />
       </> : <>{step.policy} {step.profile}</>}
+      {step.continues && <div>
+        {step.continues === step.id || (step.sourceId && step.continues === step.sourceId)
+          ? 'Continues its own session from round 2 on'
+          : `Continues the session of ${step.continues}`}
+      </div>}
       {condition && <ConditionLine item={condition} later={(step.round ?? 0) > 1} />}
       {step.advisory && <div className="condition-line mt-1.5 font-medium text-warning">Note: {step.advisory}</div>}
       {/* A step that was not checked has no executable. */}

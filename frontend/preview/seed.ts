@@ -108,6 +108,17 @@ const workflows = [
         When: [{ Ref: 'inputs.ticket', Test: 'present', Value: null }] }),
       step('publish', StepType.Command, { Executable: 'make', Args: ['publish'] }),
     ] }),
+  workflow('session-fix', { Name: 'Fix with session continuity', Inputs: { task: { Type: 'string', Required: true } },
+    Steps: [
+      step('plan', StepType.Agent, { Profile: 'Reviewer', Prompt: 'Plan the fix.\n{{ inputs.task }}',
+        Outputs: { plan: file(OutputSource.FinalResponse, 'plan.md') } }),
+      step('fix', StepType.Agent, { Agent: 'codex', Profile: 'Builder', Continue: 'fix',
+        Prompt: 'Apply the fix.\n{{ steps.plan.outputs.plan.content }}' }),
+      step('review', StepType.Agent, { Profile: 'Reviewer', Continue: 'plan',
+        Prompt: 'Review the fix. End with PASS or CHANGES.',
+        Outputs: { verdict: file(OutputSource.FinalLine, 'verdict.txt', ['CHANGES', 'PASS']) } }),
+    ],
+    Loops: [{ ID: 'fix_rounds', First: 'fix', Last: 'review', Until: { Output: 'verdict', Equals: 'PASS' }, MaxRounds: 2 }] }),
 ]
 
 const MINUTE = 60_000
@@ -488,4 +499,16 @@ export function seedWorld(longLogLines: number) {
   const logSpan = longLogLines * 40
   ;[run] = seed({ id: '7bd20c4e11', workflow: 'feature-review', project: 'beacon', ago: logSpan / MINUTE + 3, done: 1 })
   attempt(run, Date.now() - logSpan, Status.Running, undefined, longLogLines)
+
+  // Session continuity: kept session, continued session, and a failed continuation with missing session.
+  ;[run, at] = seed({ id: 's35510n9a1', workflow: 'session-fix', project: 'atlas', ago: 22, done: 3 })
+  const planAtt = run.detail.steps![0].attempts![0]
+  planAtt.sessionId = 'sess-plan-0001a2b3c4d5e6f7'
+  const fixR1Att = run.detail.steps![1].attempts![0]
+  fixR1Att.sessionId = 'sess-fix-r1-998877665544'
+  const revR1Att = run.detail.steps![2].attempts![0]
+  revR1Att.sessionId = 'sess-rev-r1-112233445566'
+  revR1Att.continuedFrom = { runId: 's35510n9a1', stepId: 'plan', attemptId: planAtt.id }
+  attempt(run, at + 5000, Status.Failed, 'The session to continue is no longer available')
+  run.detail.steps![3].attempts![0].continuedFrom = { runId: 's35510n9a1', stepId: 'fix', attemptId: fixR1Att.id }
 }

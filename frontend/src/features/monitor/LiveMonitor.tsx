@@ -890,6 +890,30 @@ export function LiveMonitor({
               {activeStep.agent && <div><dt>Agent</dt><dd>{activeStep.agent}</dd></div>}
               <div><dt>Kind</dt><dd>{activeStep.kind}</dd></div>
               {activeStep.reusedFrom && <div><dt>Reused from</dt><dd>{activeStep.reusedFrom.runId}</dd></div>}
+              {activeAttempt?.continuedFrom && (() => {
+                const cf = activeAttempt.continuedFrom
+                const sameRun = cf.runId === detail.runId
+                const srcStep = sameRun ? allSteps.find(s => s.stepId === cf.stepId) : undefined
+                const srcIndex = srcStep?.attempts?.findIndex(a => a.id === cf.attemptId) ?? -1
+                const srcNumber = srcIndex >= 0 ? (srcStep!.attempts![srcIndex].number || srcIndex + 1) : 0
+                return <div>
+                  <dt>Continues</dt>
+                  <dd className="inline-flex items-baseline gap-1">
+                    <span>{srcStep ? stepName(srcStep) : cf.stepId}</span>
+                    {sameRun
+                      ? (srcNumber > 0 ? <span>(attempt {srcNumber})</span> : null)
+                      : <Button variant="link" className="h-auto p-0 font-mono text-xs" onClick={() => handleOpenRun(cf.runId)}>
+                        #{cf.runId.slice(0, 8)}
+                      </Button>}
+                  </dd>
+                </div>
+              })()}
+              {activeAttempt?.sessionId && <div>
+                <dt>Session</dt>
+                <dd className="font-mono" title={activeAttempt.sessionId}>
+                  {activeAttempt.sessionId.length > 12 ? activeAttempt.sessionId.slice(0, 12) + '…' : activeAttempt.sessionId}
+                </dd>
+              </div>}
             </dl>
           </div>
         </div>
@@ -897,6 +921,12 @@ export function LiveMonitor({
         {activeAttempt?.reason && <Notice className="flex-none max-[701px]:py-0 max-[701px]:text-xs">
           <strong className="block">Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
           <span className="block">{activeAttempt.reason}</span>
+          {activeAttempt.reason.includes('The session to continue is no longer available') && (() => {
+            const cf = activeAttempt.continuedFrom
+            const srcStep = cf?.runId === detail.runId ? allSteps.find(s => s.stepId === cf.stepId) : undefined
+            const target = srcStep ? stepName(srcStep) : (cf?.stepId || stepName(activeStep))
+            return <span className="mt-1 block text-muted-foreground">Rerun from {target} makes a new session.</span>
+          })()}
         </Notice>}
 
         {activeAttempt?.uncertain && activeAttempt.status !== Status.Running && <div className="em-inline-note" role="status">

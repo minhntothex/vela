@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { newStep, renameStep, StepType, type Definition, type Step } from './definition'
+import { newStep, renameStep, stepIssues, StepType, type Definition, type Step } from './definition'
 
 const agent = (ID: string, extra: Partial<Step> = {}): Step => ({ ...newStep(StepType.Agent), ID, ...extra })
 const definition = (steps: Step[], extra: Partial<Definition> = {}): Definition =>
@@ -66,4 +66,41 @@ test.each([['plan'], ['']])('only the step itself changes when its old ID %j doe
   expect(next.Steps!.slice(1)).toEqual(source.Steps!.slice(1))
   expect(next.Loops).toEqual(source.Loops)
   expect(drafts).toEqual(['{{ steps.plan }}'])
+})
+
+test('renameStep updates Continue and stepIssues validates Continue rules', () => {
+  const source = definition([
+    agent('plan', { Agent: 'claude' }),
+    agent('work', { Agent: 'claude', Continue: 'plan' }),
+  ])
+  const { definition: renamed } = renameStep(source, 0, 'design')
+  expect(renamed.Steps![1].Continue).toBe('design')
+
+  expect(stepIssues(definition([
+    agent('a', { Agent: 'claude', Continue: 'missing' }),
+  ]))[0]).toContain('Choose an existing step to continue a session.')
+
+  expect(stepIssues(definition([
+    agent('a', { Agent: 'claude', Disabled: true }),
+    agent('b', { Agent: 'claude', Continue: 'a' }),
+  ]))[1]).toContain('Enable the continued step, or start a new session.')
+
+  expect(stepIssues(definition([
+    { ...newStep(StepType.Command), ID: 'cmd' },
+    agent('b', { Agent: 'claude', Continue: 'cmd' }),
+  ]))[1]).toContain('Choose an agent step to continue a session.')
+
+  expect(stepIssues(definition([
+    agent('a', { Agent: 'codex' }),
+    agent('b', { Agent: 'claude', Continue: 'a' }),
+  ]))[1]).toContain('Choose a step that uses the same agent to continue its session.')
+
+  expect(stepIssues(definition([
+    agent('a', { Agent: 'claude', Continue: 'a' }),
+  ]))[0]).toContain('A step can continue its own session only inside a loop.')
+
+  expect(stepIssues(definition([
+    agent('a', { Agent: 'claude', Continue: 'b' }),
+    agent('b', { Agent: 'claude' }),
+  ]))[0]).toContain('Choose an earlier step to continue a session.')
 })

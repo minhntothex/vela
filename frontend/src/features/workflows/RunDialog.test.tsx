@@ -451,3 +451,24 @@ test('worktree switch is shown for a command-only workflow and keeps user choice
   await waitFor(() => expect(api.ReviewWorkflow).toHaveBeenCalledTimes(2))
   expect((screen.getByRole('checkbox', { name: 'Run in its own Git worktree' }) as HTMLInputElement).checked).toBe(true)
 })
+
+test('preview shows session continuity on steps and kept sessions in agent notes', async () => {
+  api.ReviewWorkflow.mockResolvedValue({ ...review, trusted: true })
+  api.PreviewRun.mockResolvedValueOnce({
+    ...preview,
+    steps: [
+      { ...agentStep('plan', { agent: 'claude', level: 'read-only' }), keepsSession: true },
+      { ...agentStep('work', { agent: 'codex', level: 'workspace-write' }), sourceId: 'work', loop: 'fix', round: 1, continues: 'work', keepsSession: true },
+      { ...agentStep('work-r2', { agent: 'codex', level: 'workspace-write' }), sourceId: 'work', loop: 'fix', round: 2, continues: 'work' },
+      { ...agentStep('review', { agent: 'claude', level: 'read-only' }), continues: 'plan' },
+    ],
+  })
+  await open()
+  click('Preview run')
+  await screen.findByRole('heading', { name: 'Run preview' })
+  screen.getByText('Continues its own session from round 2 on')
+  screen.getByText('Continues the session of plan')
+  const notes = screen.getByRole('region', { name: 'Agent notes' })
+  expect(notes.textContent).toContain('Claude Code keeps the sessions of plan in its own storage.')
+  expect(notes.textContent).toContain('Codex keeps the sessions of work in its own storage.')
+})

@@ -118,6 +118,35 @@ function ProfileField({ agent, value, change }: { agent: string; value: string; 
   </div>
 }
 
+function SessionField({ definition, index, step, change }: {
+  definition: Definition
+  index: number
+  step: Step
+  change: (next?: string) => void
+}) {
+  const steps = definition.Steps ?? []
+  const positions = new Map(steps.map((s, i) => [s.ID, i]))
+  const inLoop = Boolean(definition.Loops?.some(loop => {
+    const first = positions.get(loop.First)
+    const last = positions.get(loop.Last)
+    return first !== undefined && last !== undefined && index >= first && index <= last
+  }))
+  const earlier = steps.slice(0, index).filter(s => !s.Disabled && s.Type === StepType.Agent && s.Agent === step.Agent && s.ID)
+  const validValues = new Set(earlier.map(s => s.ID))
+  if (inLoop && step.ID) validValues.add(step.ID)
+  const value = step.Continue ?? ''
+  const unavailable = Boolean(value) && !validValues.has(value)
+  return <div className="col-span-full flex min-w-0 flex-col gap-1">
+    <Label>Session<Select value={value} onChange={e => change(e.target.value || undefined)}>
+      <option value="">Start a new session</option>
+      {earlier.map(s => <option key={s.ID} value={s.ID}>Continue {s.ID}</option>)}
+      {inLoop && step.ID && <option value={step.ID}>Continue its own round before</option>}
+      {unavailable && <option value={value}>{value} (not available)</option>}
+    </Select></Label>
+    {value && <small>The step knows everything the earlier session has read, whatever its own permissions are.</small>}
+  </div>
+}
+
 export function Fields({ definition, index, step, patch, file, switchSource, active, workflowID = '' }: {
   definition: Definition
   index: number
@@ -155,6 +184,7 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
           <option value="claude">Claude Code</option><option value="codex">Codex</option>
         </Select></Label>
         <ProfileField agent={step.Agent} value={step.Profile} change={Profile => patch({ Profile })} />
+        <SessionField definition={definition} index={index} step={step} change={Continue => patch({ Continue })} />
       </>}
       {step.Type === StepType.Command && <Label>Executable<Input className="font-mono text-xs" value={step.Executable}
         onChange={e => patch({ Executable: e.target.value })} /></Label>}

@@ -45,6 +45,7 @@ export function renameStep(definition: Definition, index: number, to: string, dr
         Prompt: text(step.Prompt),
         Args: step.Args && step.Args.map(text),
         When: step.When && step.When.map(condition => ({ ...condition, Ref: reference(condition.Ref) })),
+        Continue: step.Continue ? named(step.Continue) : step.Continue,
         Target: named(step.Target),
         Evidence: step.Evidence && step.Evidence.map(reference),
       })),
@@ -101,6 +102,20 @@ export function stepIssues(definition: Definition) {
         if (!match[2]) issues.add('Close the reference with }}.')
         else reference(match[1], false)
       }
+    }
+    if (step.Type === StepType.Agent && step.Continue) {
+      const target = positions.get(step.Continue)
+      if (target === undefined) issues.add('Choose an existing step to continue a session.')
+      else if (steps[target].Disabled) issues.add('Enable the continued step, or start a new session.')
+      else if (steps[target].Type !== StepType.Agent) issues.add('Choose an agent step to continue a session.')
+      else if (steps[target].Agent !== step.Agent) issues.add('Choose a step that uses the same agent to continue its session.')
+      else if (target === index) {
+        const inLoop = definition.Loops?.some(loop => {
+          const first = positions.get(loop.First), last = positions.get(loop.Last)
+          return first !== undefined && last !== undefined && index >= first && index <= last
+        })
+        if (!inLoop) issues.add('A step can continue its own session only inside a loop.')
+      } else if (target > index) issues.add('Choose an earlier step to continue a session.')
     }
     if (step.Type === StepType.Approval) {
       const target = positions.get(step.Target)

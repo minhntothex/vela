@@ -262,3 +262,69 @@ func TestPublishConfirmMessage(t *testing.T) {
 		t.Fatalf("hidden files are not named:\n%s", hidden)
 	}
 }
+
+func TestConfirmMessageSessionContinuity(t *testing.T) {
+	review := app.Review{
+		Project:   storage.Project{Name: "Atlas"},
+		Workspace: "/tmp/atlas",
+		Workflow:  app.Workflow{Definition: workflow.Definition{Name: "Fix with sessions"}},
+	}
+	basePreview := app.RunPreview{
+		Steps: []app.StepPreview{
+			{
+				ID: "plan", Executable: "/bin/claude", Policy: "Read-only",
+				Capabilities: &app.StepCapabilities{Agent: "claude", Level: "read-only"},
+			},
+			{
+				ID: "work", SourceID: "work", Loop: "fix_rounds", Round: 1,
+				Executable: "/bin/codex", Policy: "Workspace write",
+				Capabilities: &app.StepCapabilities{Agent: "codex", Level: "workspace-write"},
+			},
+			{
+				ID: "work-r2", SourceID: "work", Loop: "fix_rounds", Round: 2,
+				Executable: "/bin/codex", Policy: "Workspace write",
+				Capabilities: &app.StepCapabilities{Agent: "codex", Level: "workspace-write"},
+			},
+		},
+	}
+	plain := confirmMessage(review, basePreview, true)
+	if strings.Contains(plain, "continues") || strings.Contains(plain, "keeps the sessions") {
+		t.Fatalf("plain message should not mention sessions:\n%s", plain)
+	}
+
+	// With session continuity: grouped rounds stay grouped, self-continue says "from round 2 on",
+	// and each CLI with kept sessions gets one note line.
+	withSession := app.RunPreview{
+		Steps: []app.StepPreview{
+			{
+				ID: "plan", Executable: "/bin/claude", Policy: "Read-only", KeepsSession: true,
+				Capabilities: &app.StepCapabilities{Agent: "claude", Level: "read-only"},
+			},
+			{
+				ID: "work", SourceID: "work", Loop: "fix_rounds", Round: 1,
+				Executable: "/bin/codex", Policy: "Workspace write", Continues: "work", KeepsSession: true,
+				Capabilities: &app.StepCapabilities{Agent: "codex", Level: "workspace-write"},
+			},
+			{
+				ID: "work-r2", SourceID: "work", Loop: "fix_rounds", Round: 2,
+				Executable: "/bin/codex", Policy: "Workspace write", Continues: "work",
+				Capabilities: &app.StepCapabilities{Agent: "codex", Level: "workspace-write"},
+			},
+			{
+				ID: "review", Executable: "/bin/claude", Policy: "Read-only", Continues: "plan",
+				Capabilities: &app.StepCapabilities{Agent: "claude", Level: "read-only"},
+			},
+		},
+	}
+	msg := confirmMessage(review, withSession, true)
+	for _, want := range []string{
+		"work · rounds 1,2 · Workspace write · continues its own session from round 2 on",
+		"review · Read-only · continues the session of plan",
+		"Claude Code keeps the sessions of plan in its own storage.",
+		"Codex keeps the sessions of work in its own storage.",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("confirmMessage missing %q:\n%s", want, msg)
+		}
+	}
+}
