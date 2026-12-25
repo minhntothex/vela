@@ -70,11 +70,15 @@ Not assigned to a version.
 - [Git and PR integrations](git-and-pr-integrations.md)
 - [Interactive terminal](interactive-terminal.md)
 - [Multi-agent review](multi-agent-review.md)
+- [Plugins](plugins.md)
 - [Prompt library and templates](prompt-library-templates.md)
 - [Remote execution](remote-execution.md)
+- [Run comparison](run-comparison.md)
 - [Scheduling and triggers](scheduling-and-triggers.md)
+- [Single step test](single-step-test.md)
 - [Standalone runner and API](standalone-runner-and-api.md)
 - [Usage analytics](usage-analytics.md)
+- [Usage limit handling](usage-limit-handling.md)
 - VoiceOver check of every screen, by a person at the Mac: names, order, announcements and dialogs
 - [Workflow canvas](workflow-canvas.md)
 

@@ -11,6 +11,7 @@ The backlog holds work that V1 does not include. The groups below show how the i
 - [Agent capability profiles](agent-capability-profiles.md): what each profile's agent may do, from read-only up to editing and running commands.
 - [Session continuity](session-continuity.md): a later step continues an earlier session.
 - [Agent questions](agent-questions.md): answer an agent's question mid-step.
+- [Usage limit handling](usage-limit-handling.md): pause at a quota or rate limit and resume after the reset.
 - [Team workflow parity](team-workflow-parity.md): which of the items above and below a multi-role team chain needs.
 
 ## Workflow model
@@ -18,11 +19,13 @@ The backlog holds work that V1 does not include. The groups below show how the i
 - [Dependency graphs](dependency-graphs.md): non-sequential scheduling.
 - [Bounded loops](bounded-loops.md): repeat and reuse with hard limits.
 - [Prompt library and templates](prompt-library-templates.md): share and version workflow content.
+- [Plugins](plugins.md): install packs of workflows, prompts and profiles, pinned to an exact version.
 
 ## Editing and desktop experience
 
 - [Workflow canvas](workflow-canvas.md): visual and YAML editing over one validated definition.
 - [Insert variable menu](insert-variable-menu.md): insert valid template references from the prompt editor.
+- [Single step test](single-step-test.md): try one prompt or command without running the whole workflow.
 - [Interactive terminal](interactive-terminal.md): a live terminal beyond V1 logs.
 - [UI redesign](ui-redesign.md): the new look, with Tailwind CSS and shadcn/ui.
 - [GPUI native UI](gpui-native-ui.md): dropped, with the reasons.
@@ -31,6 +34,7 @@ The backlog holds work that V1 does not include. The groups below show how the i
 
 - [Git and PR integrations](git-and-pr-integrations.md): bind decisions to the exact change published.
 - [Usage analytics](usage-analytics.md): cost, tokens, and performance, where providers supply trustworthy data.
+- [Run comparison](run-comparison.md): two runs side by side, without cost figures.
 
 ## Automation and reach
 

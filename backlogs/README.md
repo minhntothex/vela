@@ -17,8 +17,12 @@ These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them t
 | [Bounded loops](bounded-loops.md) | Bounded review and fix loops, reusable sub-workflows |
 | [Workflow canvas](workflow-canvas.md) | Visual workflow canvas, YAML editing mode, undo and redo |
 | [Prompt library and templates](prompt-library-templates.md) | Prompt library, workflow templates, version browsing, and cross-run artifact reuse |
+| [Plugins](plugins.md) | Installable data-only packs of workflows, prompts and agent profiles |
+| [Single step test](single-step-test.md) | Run one step alone with sample inputs |
 | [Git and PR integrations](git-and-pr-integrations.md) | Git worktrees, diff viewer, issue tracker and pull request integrations |
 | [Multi-agent review](multi-agent-review.md) | Agent messaging, multi-agent review, and consensus |
+| [Usage limit handling](usage-limit-handling.md) | Pause at a quota or rate limit, show the reset time, and resume |
+| [Run comparison](run-comparison.md) | Compare two runs of a workflow side by side |
 | [Usage analytics](usage-analytics.md) | Cost, token usage, and performance analytics |
 | [Interactive terminal](interactive-terminal.md) | Interactive terminal and PTY support |
 | [Standalone runner and API](standalone-runner-and-api.md) | Standalone CLI, persistent background runner, and local API |
