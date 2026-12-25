@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as api from '../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as local from '../bindings/github.com/minhntothex/vela/internal/app/local'
 import type { CleanupPreview } from '../bindings/github.com/minhntothex/vela/internal/app/models'
-import type { Preferences as Stored } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
+import type { CommitIdentity, Preferences as Stored } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
 import { LoadState, useLoad } from '../components/LoadState'
 import { useFocusNext } from '../components/navigation'
@@ -13,7 +13,8 @@ import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { segment, segments } from '../components/ui/segments'
 import { cn } from '../lib/utils'
-import { actions, box, column, facts, firstTitle, Folder, formFields, line, lonePanel, note, panel, Section, toggle, useAction } from './shared'
+import { actions, box, column, facts, fields, firstTitle, Folder, formFields, grow, line, listPanel, lonePanel, note, panel, Remove, Row, Section, toggle, useAction } from './shared'
+import { safeBackendReason } from './workflows/safeBackendReason'
 
 export const themes = ['Light', 'Dark', 'System'] as const
 export type Theme = typeof themes[number]
@@ -89,6 +90,113 @@ function SettingsForm({ settings, theme, saved }: { settings: Stored; theme: The
 
 const bytes = (n: number) => n.toLocaleString() + ' bytes'
 async function usage() { return local.StorageUsage() }
+async function commitIdentities() { return (await api.ListCommitIdentities()) ?? [] }
+
+function CommitIdentityForm({ initial, cancel, saved }: {
+  initial: CommitIdentity
+  cancel: () => void
+  saved: (from: Element | null) => void
+}) {
+  const [name, setName] = useState(initial.name)
+  const [email, setEmail] = useState(initial.email)
+  const { busy, run, notice } = useAction()
+  return <form className="border-b border-border px-4 py-3 last:border-b-0"
+    onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        cancel()
+      }
+    }}
+    onSubmit={event => {
+      event.preventDefault()
+      const from = document.activeElement
+      void run(async () => {
+        await api.SaveCommitIdentity({ id: initial.id, name, email })
+        saved(from)
+      }, err => safeBackendReason(err) ?? 'Could not save the identity.')
+    }}>
+    <div className={fields}>
+      <Label>Name<Input autoFocus value={name} onChange={e => setName(e.target.value)} /></Label>
+      <Label>Email<Input className="font-mono text-xs" value={email} onChange={e => setEmail(e.target.value)} /></Label>
+      {notice}
+      <div className="col-span-full flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={cancel}>Cancel</Button>
+        <Button type="submit" variant="outline" disabled={busy} aria-busy={busy || undefined}>Save identity</Button>
+      </div>
+    </div>
+  </form>
+}
+
+function CommitIdentityRow({ item, onEdit, onRemoved }: {
+  item: CommitIdentity
+  onEdit: () => void
+  onRemoved: (from: Element | null) => void
+}) {
+  const { busy, run, notice } = useAction()
+  return <Row>
+    <div className={grow}>
+      <strong className="block truncate text-[14px] font-medium" title={item.name}>{item.name}</strong>
+      <small className="block truncate font-mono" title={item.email}>{item.email}</small>
+    </div>
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <Button type="button" variant="outline" data-identity={'edit-' + item.id} disabled={busy}
+        aria-label={'Edit ' + item.name} onClick={onEdit}>Edit</Button>
+      <Remove name={item.name} busy={busy} remove={() => {
+        const from = document.activeElement
+        void run(async () => {
+          await api.RemoveCommitIdentity(item.id)
+          onRemoved(from)
+        }, err => safeBackendReason(err) ?? 'Could not remove identity.')
+      }} />
+    </div>
+    {notice && <div className="basis-full">{notice}</div>}
+  </Row>
+}
+
+function CommitIdentities() {
+  const query = useLoad(commitIdentities)
+  const [editing, setEditing] = useState<{ kind: 'add' } | { kind: 'edit'; item: CommitIdentity } | null>(null)
+  const focusNext = useFocusNext()
+  const closeTo = (selector: string) => {
+    focusNext(selector)
+    setEditing(null)
+  }
+  return <section>
+    <Section title="Commit identities">
+      {query.data && <Button type="button" variant="outline" data-identity="add"
+        onClick={() => setEditing({ kind: 'add' })}>Add identity</Button>}
+    </Section>
+    <p className={note + ' mb-2'}>Vela uses these only for commits that you approve in Vela. It never changes your Git configuration.</p>
+    <div className={listPanel}>
+      <LoadState query={query} name="commit identities" skeleton={<Skeleton shape="lines" count={2} />}
+        empty={data => !data.length && editing?.kind !== 'add' && 'No identities yet. Commits use what Git gives them.'}>
+        {data => <>
+          {data.map(item => editing?.kind === 'edit' && editing.item.id === item.id
+            ? <CommitIdentityForm key={'edit-' + item.id} initial={item}
+              cancel={() => closeTo(`.management [data-identity="edit-${item.id}"]`)}
+              saved={from => {
+                focusNext(`.management [data-identity="edit-${item.id}"]`, from)
+                setEditing(null)
+                query.refresh()
+              }} />
+            : <CommitIdentityRow key={item.id} item={item}
+              onEdit={() => setEditing({ kind: 'edit', item })}
+              onRemoved={from => {
+                focusNext('.management [data-identity="add"]', from)
+                query.refresh()
+              }} />)}
+          {editing?.kind === 'add' && <CommitIdentityForm key="add" initial={{ id: '', name: '', email: '' }}
+            cancel={() => closeTo('.management [data-identity="add"]')}
+            saved={from => {
+              focusNext('.management [data-identity="add"]', from)
+              setEditing(null)
+              query.refresh()
+            }} />}
+        </>}
+      </LoadState>
+    </div>
+  </section>
+}
 
 function Storage() {
   const query = useLoad(usage)
@@ -152,6 +260,7 @@ function Preferences({ theme }: { theme: Theme }) {
     <LoadState query={query} name="settings" skeleton={<Skeleton shape="lines" count={5} />}>
       {data => <>
         <SettingsForm settings={data} theme={theme} saved={query.refresh} />
+        <CommitIdentities />
         <Storage key={data.retentionDays} />
       </>}
     </LoadState>

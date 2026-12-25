@@ -1,7 +1,7 @@
 // The invented projects, profiles, workflows and runs.
 import type { Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
 import { LimitKind } from '../src/bindings/github.com/minhntothex/vela/internal/executor/models'
-import { ConditionOutcome, Status, type Profile, type Project, type UsageLimit } from '../src/bindings/github.com/minhntothex/vela/internal/storage/models'
+import { ConditionOutcome, Status, type CommitIdentity, type Profile, type Project, type UsageLimit } from '../src/bindings/github.com/minhntothex/vela/internal/storage/models'
 import { OutputSource, StepType, type Definition, type Output, type Step } from '../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
 import { newStep } from '../src/features/workflows/definition'
 import {
@@ -164,9 +164,20 @@ export const question = ['set -euo pipefail', 'cd ~/code/atlas',
   ...Array.from({ length: 80 }, (_, i) => `go test ./internal/cache -run 'TestExpiry/case_${String(i + 1).padStart(2, '0')}' -count=1`),
 ].join('\n').slice(0, 4096)
 
+const commitIdentities: CommitIdentity[] = [
+  { id: 'personal', name: 'Alex Rivera', email: 'alex@example.com' },
+  { id: 'work', name: 'Alex Rivera (Work)', email: 'alex.work@example.com' },
+]
+
 export function seedWorld(longLogLines: number) {
+  world.commitIdentities = structuredClone(commitIdentities)
+  world.gitIdentities = new Map([
+    ['atlas', { name: 'Alex Rivera', email: 'alex@example.com', found: true }],
+    ['beacon', { name: '', email: '', found: false }],
+    ['atlas-infrastructure-and-deployment-tooling', { name: 'Alex Rivera (Work)', email: 'alex.work@example.com', found: true }],
+  ])
   world.projects = [
-    project('atlas', 'reviewer', { contextFiles: { rules: 'docs/rules.md' } }),
+    project('atlas', 'reviewer', { contextFiles: { rules: 'docs/rules.md' }, commitIdentityId: 'work' }),
     project('beacon', ''),
     project('atlas-infrastructure-and-deployment-tooling', 'operator',
       { root: '~/code/platform/shared/services/atlas-infrastructure-and-deployment-tooling', workingDirectory: 'deploy/environments' }),

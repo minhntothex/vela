@@ -19,11 +19,11 @@ The example assigns roles for illustration. Either supported agent can run any a
 | Screen | V1 behavior |
 |---|---|
 | Overview | Show pending decisions, active runs, recent failures and recent projects. A row opens its run or its project. |
-| Projects | Add, edit, and remove workspaces. Use a native folder picker. Set context files, working directory, and default profile. Show each project's logo, or a briefcase icon. The logo is a `logo`, `icon`, `favicon` or `apple-touch-icon` image (SVG, PNG, ICO, JPEG or WebP, up to 256 KiB) in the project folder or in `public`, `static`, `assets`, `docs`, `src/assets`, `app`, `src/app`, `build` or `.github`; nothing is fetched from the network. Environment references can be stored, but a run that uses them is refused. Removing a project leaves its source files intact. |
+| Projects | Add, edit, and remove workspaces. Use a native folder picker. Set context files, working directory, default profile, and commit identity, or see what Git uses in that folder. Show each project's logo, or a briefcase icon. The logo is a `logo`, `icon`, `favicon` or `apple-touch-icon` image (SVG, PNG, ICO, JPEG or WebP, up to 256 KiB) in the project folder or in `public`, `static`, `assets`, `docs`, `src/assets`, `app`, `src/app`, `build` or `.github`; nothing is fetched from the network. Environment references can be stored, but a run that uses them is refused. Removing a project leaves its source files intact. |
 | Workflows | Create, edit, duplicate, delete, validate, import, export, and reuse workflows across projects. |
 | Executions | Filter paginated history by project, workflow, status, and time, and search it. The filters and paging stay in place while the table scrolls. Open the live monitor or revisit an earlier attempt and its saved inputs, outputs, logs, artifacts, and decisions. |
 | Agents | Detect Codex and Claude Code, override executable paths, inspect versions, test connectivity, and create named profiles. A profile sets the model, effort, permission level and what the agent may load. Show authentication as unknown when it cannot be verified. |
-| Settings | Configure appearance, default workspace, timeout, concurrent runs, retention and notifications. Show storage usage, confirm cleanup, and list the keyboard shortcuts. Shortcuts, data location, retry defaults and trust settings cannot be changed. |
+| Settings | Configure appearance, default workspace, timeout, concurrent runs, retention and notifications. Manage saved commit identities without changing your Git configuration. Show storage usage, confirm cleanup, and list the keyboard shortcuts. Shortcuts, data location, retry defaults and trust settings cannot be changed. |
 
 ## Workflow editor
 

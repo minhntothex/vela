@@ -1,5 +1,5 @@
-import type { Review, Workflow, WorkflowSummary, WorkflowWarning } from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
-import type { Preferences, Profile, Project } from '../../src/bindings/github.com/minhntothex/vela/internal/storage/models'
+import type { GitIdentity, Review, Workflow, WorkflowSummary, WorkflowWarning } from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
+import type { CommitIdentity, Preferences, Profile, Project } from '../../src/bindings/github.com/minhntothex/vela/internal/storage/models'
 import type { Definition } from '../../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
 import { nextID, notSimulated, serve, world } from '../world'
 
@@ -36,6 +36,40 @@ export const RemoveProfile = serve((id: string): void => {
   if (world.projects.some(item => item.defaultProfileId === id)) throw new Error('record unavailable, changed or in use')
   world.profiles = world.profiles.filter(item => item.id !== id)
 })
+
+function joinNames(names: string[]) {
+  if (names.length === 1) return names[0]
+  if (names.length === 2) return `${names[0]} and ${names[1]}`
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+export const ListCommitIdentities = serve((): CommitIdentity[] =>
+  [...world.commitIdentities].sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email)))
+export const SaveCommitIdentity = serve((item: CommitIdentity): CommitIdentity => {
+  const next = { id: item.id, name: item.name.trim(), email: item.email.trim() }
+  if (!next.name || !next.email) throw new Error('Enter both a name and an email.')
+  if (new TextEncoder().encode(next.name).length > 200 || new TextEncoder().encode(next.email).length > 200) {
+    throw new Error('Shorten the name and email to 200 bytes or fewer.')
+  }
+  if (/[<>\p{Cc}]/u.test(next.name) || /[<>\p{Cc}]/u.test(next.email)) {
+    throw new Error('Use single-line UTF-8 text without angle brackets or control characters.')
+  }
+  if (!next.email.includes('@')) throw new Error('Enter an email address containing @.')
+  if (next.id && !world.commitIdentities.some(existing => existing.id === next.id)) {
+    throw new Error('This identity no longer exists. Reopen Settings.')
+  }
+  if (world.commitIdentities.some(existing => existing.id !== next.id && existing.name === next.name && existing.email === next.email)) {
+    throw new Error('This name and email are already in the list.')
+  }
+  return upsert(world.commitIdentities, next, 'identity')
+})
+export const RemoveCommitIdentity = serve((id: string): void => {
+  const used = world.projects.filter(item => item.commitIdentityId === id).map(item => item.name)
+  if (used.length) throw new Error(`Used by ${joinNames(used)}. Choose another identity there first.`)
+  world.commitIdentities = world.commitIdentities.filter(item => item.id !== id)
+})
+export const ProjectGitIdentity = serve((projectID: string): GitIdentity =>
+  world.gitIdentities.get(projectID) ?? { name: '', email: '', found: false })
 
 export const Settings = serve((): Preferences => world.settings, true)
 export const SaveSettings = serve((p: Preferences): void => { world.settings = p })

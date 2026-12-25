@@ -135,6 +135,14 @@ var migrations = []string{
 	ALTER TABLE step_attempts ADD COLUMN limit_resets_ms INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE step_attempts ADD COLUMN limit_changed_workspace INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE workflow_runs ADD COLUMN auto_resumes INTEGER NOT NULL DEFAULT 0;`,
+	// Commit identities stored in Settings and optionally chosen per project.
+	`CREATE TABLE commit_identities(
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		email TEXT NOT NULL,
+		UNIQUE(name,email)
+	) STRICT;
+	ALTER TABLE projects ADD COLUMN identity_id TEXT REFERENCES commit_identities(id);`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

@@ -57,3 +57,26 @@ func TestCatalogUpgradePreservesPreferences(t *testing.T) {
 		t.Fatal("preferences diverged", settings)
 	}
 }
+
+func TestCommitIdentitiesUpgradeFromV13KeepsProjects(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "v13.db")
+	db, err := sql.Open("sqlite", path)
+	requireOK(t, err)
+	requireOK(t, migrate(ctx, db, migrations[:13]))
+	_, err = db.Exec(`INSERT INTO projects(id,root,config) VALUES('p1','/synthetic','{"id":"p1","name":"Atlas","root":"/synthetic","workingDirectory":".","contextFiles":{},"environmentRefs":[],"defaultProfileId":""}')`)
+	requireOK(t, err)
+	requireOK(t, db.Close())
+
+	s := openTestStore(t, path)
+	projects, err := s.Projects(ctx)
+	requireOK(t, err)
+	if len(projects) != 1 || projects[0].ID != "p1" || projects[0].Name != "Atlas" || projects[0].CommitIdentityID != "" {
+		t.Fatalf("upgraded projects = %+v", projects)
+	}
+	identities, err := s.CommitIdentities(ctx)
+	requireOK(t, err)
+	if len(identities) != 0 {
+		t.Fatalf("unexpected identities = %+v", identities)
+	}
+}

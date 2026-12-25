@@ -40,6 +40,12 @@ export interface AttemptDetail {
     "artifacts": ArtifactSummary[] | null;
 }
 
+export interface CommitIdentity {
+    "id": string;
+    "name": string;
+    "email": string;
+}
+
 export enum ConditionOutcome {
     /**
      * The Go zero value for the underlying type of the enum.
@@ -133,6 +139,7 @@ export interface Project {
     "contextFiles": { [_ in string]?: string } | null;
     "environmentRefs": string[] | null;
     "defaultProfileId": string;
+    "commitIdentityId"?: string;
 }
 
 export interface ReusedAttemptRef {
