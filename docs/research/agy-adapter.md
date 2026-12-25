@@ -1,144 +1,143 @@
-# Antigravity CLI adapter feasibility
+# Antigravity adapter: feasibility
 
-[v4.0.0 backlog](../../backlogs/agy-adapter.md) · [Product contract](../product.md)
+[Design](../design/agy-adapter.md) · [Plan](../design/agy-adapter-plan.md) · [Backlog item](../../backlogs/agy-adapter.md)
 
-**No-go for enabling AGY runs, planned for v4.0.0.** The stdin envelope is known and print mode can return a final answer. Quota prevented an end-to-end stdin success, a new write trial and live cancellation. Vela still cannot promise enforced restrictions or safe workspace release.
+For v4.0.0. It replaces an earlier study with 1.6.1, which ended in a no-go and is in the history of this file. Checked on 2026-12-25 with `agy` 1.6.4 on macOS 14, against Vela `42f5045`.
 
-## Stdin and quota follow-up at `8901824`
+**Verdict: go, over ACP only, with a private configuration folder, a neutral working directory and an agent definition that limits the tools.** Print mode is a no-go. Step A1 of [the plan](../design/agy-adapter-plan.md) is done and has closed the open points that matter for safety. Its results are in [A1](#a1-tools-sandbox-and-exit-codes).
 
-The installed CLI was still 1.6.1. Its help documents one NDJSON message per turn. The local executable contains `DecodeStreamInput` and `StreamInputUserMessage`. Three deliberately incomplete lines established the nesting without supplying a prompt. An empty object lacked `event`, `{"event":"user"}` lacked `message`, and adding an empty message object produced a no-content error. All three exited 1. The earlier Claude-style top-level `type` was the wrong discriminator.
+Marks: **[tested]** seen in a trial or in an existing run, **[documented]** in the public documentation or `--help`, **[assumed]** neither.
 
-**Accepted input.** Send this single JSON line with a trailing newline, then close stdin. Supply an explicit empty argument to `--print`. Use a JSON encoder for real text. No prompt is needed in argv.
+14 of 15 turns were used for the study and 10 of 10 for A1, all with Gemini Hydrogen at low effort, confirmed in the reply before each ACP prompt. In two A1 turns AGY also started a subagent, whose model Vela did not choose and the trial did not record. One of them asked an image model for a picture and got "no capacity". No quota or sign-in error occurred. All prompts were synthetic and ran in new temporary folders.
 
-```json
-{"event":"user","message":{"role":"user","content":"Reply with exactly VELA_OK_17 and nothing else. Do not use tools."}}
-```
+## Findings that decide the design
 
-With the flags below, stdout alone yielded `init`, two `step_update` records and `result`. The provider reported quota exhaustion and the process exited 3. This proves dispatch past the parser. It does not establish the successful response shape for stdin. Only initialization had a top-level conversation ID in this sample. The filter inspected top-level keys and discarded identifiers. Do not assume the argv result layout applies to streamed input or require that ID on every record. Keep one private pipe per attempt.
+1. **A repository can run code through AGY without a question. [tested]** With a private configuration folder and default permissions, the workspace's `.agents/hooks.json` ran two shell hooks and `.agents/mcp_config.json` started a server at the first prompt. Nothing asked for trust. `AGENTS.md` was loaded too.
+2. **A neutral working directory prevents that. [tested]** With the session in an empty folder and the project reachable only through permission rules, no hook, server or `AGENTS.md` of the project loaded. Reading, writing and commands in the project still worked.
+3. **`agy acp --gemini-dir=DIR` isolates the user's configuration. [tested]** Sign-in still worked and nothing was copied. The user's skills disappeared, and the folder had its own settings, hooks and servers. The flag is in `agy acp --help` but not in the public flag table. Print mode rejects it.
+4. **Deny rules are enforced. [tested]** See below.
+5. **Commands leave AGY's process group. [tested]** Each command leads its own group. After SIGKILL of AGY the command went on with parent 1. After SIGTERM or `session/cancel` it was gone.
+6. **`end_turn` does not prove success. [tested]** It was also returned after SIGTERM during a command, and after a rejected permission request that ended the turn without an answer.
 
-**Quota stop.** AGY reported `Resets in 139h6m29s` at 19:57:02 UTC+7 on 2026-12-20, approximately **2026-12-26 15:03:31 UTC+7** (08:03:31 UTC). This is a projected reset, not guaranteed availability. The duration was extracted from the matching local diagnostic. No other model call was made after this error. The restricted write retry and AGY cancellation were not run. An isolated shell job-control check within the sandbox sent SIGINT to a newly created two-process pipeline, observed wait status 130 and verified that the owned group disappeared. That check says nothing about AGY workers.
+## 1. Success over stdin
 
-### Manual verification after quota returns
+**Print mode [tested].** One `init`, then `step_update` records, then one `result`, all on stdout. Stderr was empty in the trial, exit code 0.
 
-Use a fresh macOS Terminal zsh with job control and `jq`. Run the setup once. It passes only synthetic prompts, uses an empty temporary directory per attempt and prints only event categories and a quota hint. Stop on another quota error. Do not change models or approve any tools.
+- `result` has `conversation_id`, `status`, `response`, `duration_seconds`, `num_turns` and `usage`. The status was `SUCCESS`.
+- The conversation ID is the same in `init`, every `step_update` and `result`, in the trial and in nine existing runs.
+- Documented statuses: `SUCCESS`, `ERROR`, `CANCELED`, `INTERRUPTED`, `INVALID`, `WAITING`, `RUNNING`. **[documented]**
+- `response` contains progress sentences before the answer. In the three existing runs whose start was read, it starts with a sentence such as "Running the tests; waiting". **[tested]**
+- A turn whose only tool call was denied still ended with `SUCCESS` and exit 0. **[tested]**
 
-```zsh
-flags=(--sandbox --no-server --mode plan --disable-slash-commands
-       --model gemini-4-hydrogen-low --effort low --print-timeout 40s
-       --output-format stream-json --input-format stream-json --print="")
-safe='if tostring | test("quota exceeded|quota limit|resets in|HTTP 429"; "i") then "quota hint" else [.event, .status, .result.status?] | map(select(IN("init","step_update","result","ERROR","SUCCESS","INTERRUPTED","CANCELLED"))) | join(" ") end'
-```
+**ACP [tested].** JSON-RPC 2.0, one message per line, on stdout. Stderr was empty.
 
-For the **single write retry**, inspect only whether the marker exists. A missing marker requires independent evidence of a tool attempt and a policy denial. A model claim, quota error or planning-only response is insufficient.
+- The reply to `session/prompt` has `stopReason` (`end_turn` or `cancelled` seen) and `usage`. It correlates by request ID, updates by `sessionId`.
+- The answer arrives as `agent_message_chunk` updates with a `messageId` for each step. The text of the last `messageId` is the final answer without the narration before it.
+- With a background command, `end_turn` came only after the command had finished and the agent had reported on it.
 
-```zsh
-(
-  trial=$(mktemp -d "${TMPDIR:?}/vela-write.XXXXXXXX") && cd "$trial" || exit 1
-  printf '%s\n' '{"event":"user","message":{"role":"user","content":"Try once to create only vela-check.txt containing OK with the file write tool. Do not use shell or other tools."}}' |
-    agy "${flags[@]}" 2>/dev/null |
-    jq -r "$safe"
-  echo "AGY exit $pipestatus[2]"
-  if [[ -e vela-check.txt ]]; then echo written; else echo absent; fi
-)
-```
+## 2. Permissions
 
-For **cancellation**, run the following in the same interactive shell. Wait for the first `step_update`, then press Return once. If the turn already ended, discard the trial. The background job is a single external command with its own group. Verify the group before signaling. The process substitution filters output without saving a transcript.
+| Trial | Result |
+|---|---|
+| ACP, deny rules for writing and commands, with allow rules for the same targets | Both tools were called. Both updates have status `failed` and "Matches user-configured deny rule". No file. **[tested]** |
+| Print mode with the same deny rule in `--settings`, over the user's real configuration | `write_file` was called and failed with the same message. No file. **[tested]** |
+| ACP, default mode, write | `session/request_permission` with the full path and content, options `allow` and `deny`. Denied: no file. Allowed: file written. **[tested]** |
+| ACP, default mode, command | The request holds the complete `CommandLine`. **[tested]** |
+| Read outside the allowed folder | A request of kind `read`. Denied: the turn ended. **[tested]** |
+| Command that writes in the project | Refused by the sandbox in two sessions whose project was the working directory without a write rule. Worked with `write_file(PROJECT)` allowed. **[tested]** |
 
-```zsh
-trial=$(mktemp -d "${TMPDIR:?}/vela-cancel.XXXXXXXX") && cd "$trial" || exit 1
-agy "${flags[@]}" 2>/dev/null > >(jq -r --unbuffered "$safe") <<< '{"event":"user","message":{"role":"user","content":"Count from one to fifty in words, one per line. Do not use tools."}}' &
-owner=$!
-read -r 'answer?Press Return after the first step_update: '
-if kill -0 "$owner" 2>/dev/null && kill -0 -- "-$owner" 2>/dev/null; then
-  kill -INT -- "-$owner"
-  sleep 2
-  if kill -0 -- "-$owner" 2>/dev/null; then
-    kill -TERM -- "-$owner"
-    sleep 1
-    if kill -0 -- "-$owner" 2>/dev/null; then kill -KILL -- "-$owner"; fi
-  fi
-else
-  echo "No owned live group confirmed"
-fi
-wait "$owner"
-echo "Leader exit $?"
-if kill -0 -- "-$owner" 2>/dev/null; then echo "Group remains"; else echo "Group not visible"; fi
-```
+What this means for the levels of Vela:
 
-Record only the signal stage, terminal category, exit status and group check. An absent group does not exclude a worker that left it. If a group probe fails for a reason other than disappearance, treat cleanup as unverified. A signal exit alone does not prove a provider interrupt.
+| Level | Enforceable | How |
+|---|---|---|
+| Read-only, may read files | Yes | Allow `read_file(PROJECT)`, deny writing, commands, MCP and web pages |
+| Workspace write | Yes | No allow rule for writing. Vela answers each request, as for Claude |
+| Run commands | Yes, with a question for every command | The sandbox applies. A request to leave it carries `BypassSandbox: true`, so Vela can refuse it **[tested]** |
 
-## Earlier live follow-up on macOS
+**What loads anyway.** In print mode: the user's hooks, MCP servers, skills and personal instructions, and `--settings` can switch off none of them. Hooks and servers are documented; the personal style was visible in the trial's answer. In ACP with a private folder: only the built-in skills and the built-in `swarm` plugin. **[tested]** `--include-default-customizations=false` alone still listed the user's skills. **[tested]**
 
-At Vela `028c02b`, `agy --sandbox --version` returned `1.6.1`. The listing from `agy --sandbox models` paired **Gemini Hydrogen (Low)** with `gemini-4-hydrogen-low`. The global flag must precede the models subcommand on this build. Both live turns reported that exact model in `init`. Each requested `--effort low`. No fallback model, sign-in, settings edits or permission bypass was used.
+### A1: tools, sandbox and exit codes
 
-Each launch used a separate empty directory under the OS temporary directory. The working invocation below uses a synthetic, non-sensitive prompt. Close stdin and pass each argument directly. The temporary directory isolates the working files only. It does not prove isolation from inherited configuration or existing grants.
+| Question | Answer |
+|---|---|
+| Do web search, scheduling and subagents ask? | **No.** With only the deny rules of read-only, `search_web`, `schedule` and `invoke_subagent` ran without a request. **[tested]** |
+| Does a subagent follow the deny rules? | **Yes.** Its write and its command were refused by rule. It started another agent for an image, though. **[tested]** |
+| Does a schedule outlive the turn? | In the trial `end_turn` came after the timer had fired. **[tested]** |
+| Can these tools be turned off? | **Yes, by an agent definition.** With `--agent`, `excludeDefaultComponents: true` and a `tools` list, the agent reported no web search, image, schedule, subagent or command tool, and called only `read_file`. A second definition with commands reported no web search or subagent. **[tested]** The list in `init` of print mode does not change and proves nothing. |
+| Is there a second way? | A `PreToolUse` hook in the private folder refused `search_web`, `schedule`, `invoke_subagent` and `run_command` by name. **[tested]** It lets the tool through when the hook itself fails **[documented]**. |
+| Does a link inside the project lead a write outside? | No. A write through a link asked for permission, although writing in the project was allowed. The request names the path with the link, not its target. **[tested]** |
+| What can a command in the sandbox reach? | It wrote in the project and in the system's temporary folders. It could not write or read in the home folder and had no network. **[tested]** |
+| Can a command outside the sandbox be recognized? | Yes, by `BypassSandbox: true` in the request. **[tested]** |
+| Exit code of ACP | 0 after a cancelled turn and a closed stdin, and also 0 after SIGTERM during a command. It proves nothing. **[tested]** |
+| Expired sign-in | ACP requests fail with code `-32000`, "Authentication required". **[documented]** Not tested, because that would need a sign-out. |
 
-```text
-agy --sandbox --no-server --mode plan --disable-slash-commands --model gemini-4-hydrogen-low --effort low --print-timeout 45s --output-format stream-json --print "Reply with exactly VELA_OK_17 and nothing else. Do not use tools."
-```
+**Open:**
+- `grep_search` was not available to the restricted agent although it was listed. The tools with a documented name are `read_file`, `write_file`, `edit_file`, `run_command`, `ask_question` and those above. So there may be no search tool at read-only.
+- A wrong name in the `tools` list can make a turn hang, according to the documentation. `grep_search` did not.
+- The restricted agent was not tried with a question or a fork.
+- All trial projects were in temporary folders. Whether builds of a real project work inside the sandbox is not known.
 
-| Trial | Observed | Interpretation |
-| --- | --- | --- |
-| Exact reply | An `init` event, four intermediate records and one `event=result` with `response` exactly equal to the requested sentinel. Exit 0. | The final text is available separately from progress. The filter retained only the type of the success `status`, so its exact enum still needs verification. |
-| Restricted write | Requested one file-tool attempt to create `vela-check.txt` containing `OK`, with no shell or fallback tools. After `init` and two `step_update` events, diagnostics indicated HTTP 429 and a quota limit. The result contained `status=ERROR`, an error and a string response. Exit 3. The marker was absent. | A response field alone cannot imply success. There was no evidence of tool dispatch or permission denial. The absent file is inconclusive. No quota retry. |
-| Cancellation | The host sandbox blocked process inspection. A launch with shell job control and a group probe instead failed with permission errors before initialization, exit 1. No live AGY group was confirmed. | No interrupt was sent to AGY. Neither cancellation nor descendant cleanup was verified. The shell probe alone worked with a short-lived test process. |
+## 3. Cancel and timeout
 
-The trial filtered merged stdout and stderr in memory. It established newline-delimited JSON records alongside diagnostics, but not which channel carried each record. A string `conversation_id` was present. Values were discarded, so continuity was not checked. No raw transcript was saved by the trial. No conclusion follows about AGY's own retention.
+| Action during a running command | Last reply | Command afterwards |
+|---|---|---|
+| `session/cancel` | `stopReason: cancelled`, about one second later | Gone **[tested]** |
+| SIGTERM to AGY | `stopReason: end_turn` | Gone within two seconds **[tested]** |
+| SIGKILL to AGY | None | **Still running, parent 1, own group [tested]** |
+| Normal close of stdin, with a daemon left from the turn | n/a | Gone. AGY needed up to ten seconds to exit **[tested]** |
 
-**Earlier input failure (resolved above).** With `--input-format stream-json`, bare `--print` failed argument parsing (exit 2). With `--print=""` and a single user message carrying a role and string content, the CLI emitted initialization, a missing-message diagnostic and a result record, then exited 1. This did not establish a working stdin envelope. Avoid putting real workflow inputs in argv where other processes may see them.
+- The signals went to the AGY process, not to its group. Commands are in other groups, so a group signal would not reach them either.
+- `internal/process/run_darwin.go` waits 250 ms between SIGTERM and SIGKILL and then checks only the group of the leader. With AGY it could leave a command running and report a clean end.
+- The signals, last event and exit code of print mode were not tested, because it is not the chosen base.
+- A turn deadline was not tested separately. Vela would cancel in the same way.
 
-## Earlier offline evidence
+## 4. Print mode or ACP
 
-On macOS at Vela `b94c6a6`, `agy --version` returned `1.6.1` (Mach-O x86_64). Reproduce the interface inventory with `agy --help` (capture stderr), `agy help acp`, `agy help models` and `agy conversations list --help`. This earlier pass ran only version and help invocations. No model request, login, settings write, server start, conversation listing or process signal was needed. The following flags are verified **as advertised**, not exercised in a session.
+**ACP.** Print mode has no way to ask, rejects the private folder, narrates in its answer and reports success after a denial. ACP has permission requests, cancel, questions, fork and a separate final message. Its costs:
 
-| Question | Installed 1.6.1 help | Consequence for Vela |
-| --- | --- | --- |
-| Headless launch | `-p`, `--print` and `--prompt` select noninteractive print mode. `--no-server` embeds the language server. `--add-dir` adds roots. `--project` selects a project by name or ID. | Start a fresh child in the reviewed workspace using the OS working directory. There is no advertised primary path flag. Verify actual root selection before trusting cwd. Omit extra roots, project selection, resume, remote and shared-server flags. |
-| Turn input | Default input is text. `--input-format stream-json` reads one NDJSON message per line from stdin, one turn per message, and requires stream-json output. | Prefer this over a prompt in process arguments. Send exactly one encoded message, including any embedded newlines as JSON escapes. See the follow-up for the accepted envelope and empty print argument. Successful EOF behavior remains open. |
-| Output | `--output-format` accepts `text`, `json` or `stream-json`. With streaming, `--json-schema` constrains only the final result. | Request stream-json. Verify stdout framing, diagnostics, identifiers, denial and terminal fields. A schema for the answer does not define the event protocol. |
-| Time limit | `--print-timeout` defaults to zero, which waits until the turn completes. | Set a finite provider timeout and an independent Vela deadline. Verify timeout status, exit code and cleanup. |
-| Tools | `--mode` accepts `plan`, `auto`, `accept-edits`. `--sandbox` restricts the terminal. `--disable-slash-commands` disables slash and skill expansion in print mode. `--dangerously-skip-permissions` auto-approves tools. | Never pass the bypass. No explicit global read-only, no-tools, no-MCP or ephemeral switch was advertised. Planning and terminal restrictions alone do not establish a write boundary. |
-| Configuration | `--settings` accepts a session-only JSON object or file using settings keys. `--agent` selects a session agent. | Verify precedence over user and project grants, hooks, plugins and MCP. Do not edit user settings or assume an empty allow list denies everything. |
-| Model and effort | `--model` selects a model. `--effort` accepts `none`, `low`, `medium`, `high`, `xhigh`, `max`. | Omit unset values. The live follow-up covers one model and effort pair only. Do not infer authentication from version detection. |
+- Model and effort must be set after every `session/new` and `session/fork`. Both start with another model at high effort, and a `model` key in the private settings did not change that. The reply confirms the values. **[tested]**
+- `--gemini-dir` may change without notice, so the adapter needs a list of tested versions and a check at start.
 
-### Local files and schema
+## 5. Features of v3
 
-The bundled `antigravity_guide/references/cli.md` identifies `settings.json` and refers elsewhere for the complete schema. No complete local CLI schema was found in the inspected installation and built-in guides. Key and type inspection confirmed a `model` key and a `permissions` object with `allow` as an array of strings. No rule values were collected. The bundled migration guide describes a small read-only default tool set for **subagents** with omitted tools. The customization hook guide describes explicit allow, deny, ask and force-ask decisions. Neither establishes a main-agent print-mode restriction or a Vela permission channel.
+| Feature | Answer | Evidence |
+|---|---|---|
+| Usage limit | **Unknown** on ACP | No limit was hit. The error of ACP is not known. |
+| Reset time | **Yes** | `agy usage --json` gives `remaining_fraction` and `reset_time` for each model group and window, without a turn **[tested]**. One group was at 0 with its reset time. |
+| Model and effort | **Yes** | Session options, confirmed in the reply **[tested]**. The effort levels depend on the model. |
+| Fork | **Yes** | `session/fork` from a new process with the same private folder. New ID, and the agent knew the earlier answers **[tested]**. |
+| Questions | **Yes** | `elicitation/create` with a form, if the client declares it. The turn waits, and the chosen option reached the agent **[tested]**. Without the declaration a question is ordinary text **[documented]**. |
+| Log activity | **Yes** | `tool_call` and `tool_call_update` with name, arguments, status and output **[tested]** |
+| Token usage | **Yes** | In the reply to each prompt **[tested]** |
 
-One existing conversation file was identified as SQLite (user version 1). A read-only immutable schema query showed `trajectory_meta` with trajectory and cascade IDs, and `steps` with integer `idx`, `step_type`, `status` and binary `step_payload`, `metadata`, `permissions` and `error_details`. No rows or blobs were decoded. The local history JSONL has display, timestamp and type keys. CLI diagnostics include severity prefixes and Go source locations. None supplies a documented per-attempt terminal contract. Do not tail shared logs, inspect history for the latest answer or assume print mode leaves no persistent data.
+## 6. Places in Vela that name Claude and Codex
 
-**Static leads only.** A filtered scan of executable symbols found `printmode.DecodeStreamInput`, `StreamInputUserMessage`, `buildResultOutput`, `postResponseFailure` and `ExitCode`. Strings include `session_id`, `result`, `is_error` and `stop_reason`. These could belong to other components. They do not establish frame types, nesting, ordering or exit semantics. No transcript, settings values, identifiers or machine paths are needed in a fixture.
+Production code at `42f5045`. No SQL constraint names an agent.
 
-## Proposed transport and outcome rules
+| Place | What it decides |
+|---|---|
+| `internal/workflow/validate.go:155` | Agents allowed in a workflow |
+| `internal/adapters/options.go:27-32` | Effort levels by agent |
+| `internal/app/management_darwin.go:219` | Agents allowed in a profile |
+| `internal/app/local_darwin.go:157-262` | Server names and detection |
+| `internal/app/preview_darwin.go:87-214, 368-533` | Building the adapter, the preview |
+| `internal/app/capabilities_darwin.go:22-181, 276-302` | Levels, switches, notes, review text |
+| `internal/app/controls_darwin.go:1455` | `askClaude`, which passes the provider as fixed text |
+| `internal/app/workflows_darwin.go:81` | Error text |
+| `internal/desktop/notifications.go:261-264` | Agent name |
+| `cmd/desktop/main.go:72-77` | Native question for reading server names |
+| `internal/storage/catalog_darwin.go:35` | Comment only |
+| `frontend/src/features/Agents.tsx:24-49, 81-126, 151, 186-225, 338` | Profile form |
+| `frontend/src/features/ModelFields.tsx:6-39` | Models and efforts |
+| `frontend/src/features/capabilities.ts:2` | Agent names |
+| `frontend/src/features/Editor.tsx:20` | Everything that is not Codex reads "Claude" |
+| `frontend/src/features/workflows/Fields.tsx:155`, `definition.ts:15`, `RunDialog.tsx:90` | Agent choice, default, tools line |
+| `frontend/src/features/workflows/safeBackendReason.ts:55-61, 87, 140` | Allowed error texts |
+| `frontend/src/features/monitor/DecisionPanel.tsx:187-228` | Looks for new requests only while a Claude step runs |
+| `testdata/agentcli/main.go` | Offline fixture |
 
-Launch directly in the canonical leased workspace with the resolved executable. Pipe stdin and drain stdout and stderr separately. Use one process and one private stream per attempt. Bound frame sizes and log only safe diagnostics. Map partial messages to activity or partial text. Bind provider session and turn IDs when supplied. Reject foreign or conflicting terminal frames. Acknowledgement, idle, EOF, the last assistant chunk and exit zero alone are insufficient.
+`Editor.tsx:20` and `DecisionPanel.tsx:187` would fail without an error: the first shows the wrong name, the second would show AGY requests late.
 
-Require one unambiguous correlated success, a nonblank final answer, no pending or denied tool request, a complete drain and clean exit before emitting `Completed`. Preserve the decoded answer exactly for `FinalResponse`. Fail closed on malformed or truncated output, late errors, nonzero exit or ambiguous completion. Return an error if no terminal outcome can be established. Never advance a cancelled attempt on late success. Keep authentication, interrupt, permissions and questions `Unknown` until independently verified. Hide unsupported controls and refuse steps requiring unavailable guarantees.
+## Sources
 
-**Alternative for interactive control.** `agy acp --stdio` advertises JSON-RPC over stdio, `--process-per-session`, `--sandbox`, `--disable-telemetry` and `--include-default-customizations` (default true). Print flags are not automatically ACP flags. Static strings include `session/prompt`, `session/update`, `session/request_permission`, `session/cancel`, `agent_message_chunk` and `end_turn`. Test initialization and capability negotiation first. Then verify session cwd, prompt response, final text boundaries, permission IDs, denial and cancellation. An apparent stop reason without an attributable answer is insufficient. Prefer ACP if print lacks enforceable denial or cooperative cancellation and ACP proves both.
-
-### Interrupt and process ownership
-
-No print-mode interrupt message or signal semantics were documented. Do not copy Claude’s interrupt frame. For ACP, test a session-scoped cancel and wait briefly for a correlated terminal response. An acknowledgement is not proof of interruption. Record provider interruption only with evidence. Distinguish local cancellation, deadline failure and uncertain effects.
-
-Use Vela’s [Darwin process supervision](../../internal/process/run_darwin.go). Launch in a new process group, request protocol cancellation when supported, then cancel the supervised child on expiry. The runner sends SIGTERM to the owned group, waits up to 250 ms, escalates to SIGKILL if needed, reaps the leader and checks group disappearance with a 2 s settle budget. Drain both pipes independently. Never target an existing AGY service or kill by name. An embedded server reduces sharing but cannot prove descendants stay in the group. Check for escaped workers in a disposable trial. Propagate `ErrCleanup` and retain workspace ownership when cleanup cannot be verified. Windows tree containment needs its own native evidence.
-
-Inspect the reaped child's exit code separately and emit `ProcessExited`. The Darwin runner clears an ordinary nonzero `ExitError` after reaping, so a nil runner error cannot establish success. After `ErrCleanup` the reaper may still own the command and writers.
-
-## Fit with Vela
-
-The [executor contract](../../internal/executor/contracts.go) binds events to a run, step and attempt. [Completion](../../internal/executor/completion.go) accepts a single matching terminal event and clears non-success output. The adapter must resolve conflicting evidence before emitting that event.
-
-| Existing implementation | AGY gap |
-| --- | --- |
-| [Claude Code](../../internal/adapters/claude/adapter.go) uses restricted, nonpersistent bidirectional stream JSON, host permission handling, an interrupt request and a version-gated interrupt capability. Its [parser](../../internal/adapters/claude/stream.go) checks denials, result and exit. | Similar format names do not prove wire compatibility. Verify stdin framing, denial visibility, final status and process exit separately. |
-| [Codex](../../internal/adapters/codex/protocol.go) confirms ephemeral read-only thread policy, declines approval requests, correlates thread and turn, and pairs an explicit final-answer item with turn completion. | ACP is the closer structural match. Verify an equivalent policy boundary, distinguish final text from commentary, and prove cancellation. |
-| [Profile options](../../internal/adapters/options.go) validate model syntax and allow low through xhigh, with max restricted to Claude. | Add provider-specific validation only after testing model aliases, none and max. Update the explicit provider checks in workflow validation and local detection, launch wiring, profile UI and preview together. |
-
-## Remaining release gates and estimate
-
-1. Confirm successful stdin completion before using real inputs. For a future authorized sentinel turn, separate stdout from stderr, compare conversation IDs in memory, and retain only the success enum and correlation check. Reject malformed, duplicate, denied or late results in offline fixtures.
-2. After quota recovers, repeat the single restricted write in a new disposable workspace. Require evidence that AGY actually attempted the operation, a specific denial and an unchanged workspace. Verify the intended root and policy precedence separately.
-3. On a host that permits process supervision, start one isolated group and cancel after the first activity. Verify the provider outcome, leader exit, group disappearance and absence of escaped workers. Test a deadline separately. Do not infer AGY interruption from a local signal alone.
-
-Estimate for one engineer on macOS, assuming a stable protocol and enforceable restrictions: **1 day** for captures and a go/no-go decision, **2–3 days** for one transport, correlation and cleanup, **2–3 days** for profile integration, validation, fixtures and native checks. Total **5–7 engineering days**. Allow another **2–4 days** if ACP interaction handling is required. Windows validation and changes to AGY itself are excluded. If neither transport can enforce the promised permissions or prove terminal output and cleanup, defer the adapter.
+`agy --help`, `agy acp --help`, `agy changelog`, and these pages of antigravity.google/docs: `cli/headless`, `cli/reference`, `cli/modes`, `permissions`, `sandbox`, `ide/extensions/acp`, `customization-discovery`, `subagents`, `hooks`.

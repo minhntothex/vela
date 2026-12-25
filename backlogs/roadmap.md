@@ -65,7 +65,7 @@ One release, not split into minor versions, in this order. Each feature gets its
 
 ## v4.0.0
 
-- [AGY adapter](agy-adapter.md). Trials come first, when the account has quota again. They decide whether it is built.
+- [AGY adapter](agy-adapter.md). The trials say it can be built, over ACP only. [Design](../docs/design/agy-adapter.md), [plan](../docs/design/agy-adapter-plan.md).
 
 ## Next
 
