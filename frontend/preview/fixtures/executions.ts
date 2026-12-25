@@ -36,6 +36,7 @@ function summary({ detail }: Run): RunSummary {
     usageLimit: Boolean(detail.usageLimit) || undefined,
     pendingApprovalId: detail.pendingApproval?.id,
     pendingPermissionCount: detail.pendingPermissions?.length,
+    testStep: detail.testStep || undefined,
   }
 }
 
@@ -48,7 +49,8 @@ export const ListRuns = serve((filter: HistoryFilter): HistoryPage => {
       && (!filter.after || run.startedAt >= filter.after)
       && (!filter.before || run.startedAt <= filter.before)
       && (!filter.pendingDecisionOnly || Boolean(run.pendingApprovalId || run.pendingPermissionCount))
-      && [run.runId, run.projectName, run.workflowName, run.failureReason].join(' ').toLowerCase().includes(query))
+      && (!filter.tests || (filter.tests === 'exclude' ? !run.testStep : filter.tests === 'only' ? Boolean(run.testStep) : true))
+      && [run.runId, run.projectName, run.workflowName, run.testStep ? `Test of step ${run.testStep}` : '', run.failureReason].join(' ').toLowerCase().includes(query))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
   const from = Number(filter.cursor || 0)
   const end = from + filter.limit
@@ -97,7 +99,9 @@ export const GetResolvedStepInputs = serve((runID: string, stepID: string): Reso
   const step = run.detail.steps!.find(item => item.stepId === stepID)!
   const definition = stepDefinition(run, step)
   const fill = (text: string) => text.replace(/{{\s*([^}]+?)\s*}}/g, (all, reference: string) => {
-    const [root, name, , output] = reference.split('.')
+    const trimmed = reference.trim()
+    if (run.samples && Object.hasOwn(run.samples, trimmed)) return run.samples[trimmed]
+    const [root, name, , output] = trimmed.split('.')
     if (root === 'inputs') return run.detail.inputs?.[name] ?? all
     const found = outputs(run.detail.steps!.find(item => item.stepId === name)).find(item => item.name === output)
     return world.contents.get(`${found?.attemptId}:${output}`)?.trimEnd() ?? `[Pending output ${name}.${output}]`

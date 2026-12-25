@@ -16,6 +16,7 @@ import { RunList } from './RunRow'
 import { blankFilter, EXECUTIONS_UPDATED_EVENT, runStatusOptions } from './runFormat'
 
 type TimeWindow = '' | '24h' | '7d' | '30d'
+type RunKind = '' | 'exclude' | 'only'
 
 const PAGE_LIMIT = 25
 
@@ -52,6 +53,7 @@ export function History({
   const [workflowId, setWorkflowId] = useState('')
   const [status, setStatus] = useState<Status | ''>('')
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('')
+  const [kind, setKind] = useState<RunKind>('')
   const [pendingOnly, setPendingOnly] = useState(initialPendingOnly)
 
   const workflows = useLoad(workflowChoices, PROJECTS_CHANGED)
@@ -75,12 +77,13 @@ export function History({
     workflowId: '',
     status: '' as Status | '',
     timeWindow: '' as TimeWindow,
+    kind: '' as RunKind,
     pendingOnly: initialPendingOnly,
     cursor: '',
   })
 
   const currentCursor = cursors[pageIndex] ?? ''
-  filterRef.current = { query, projectId, workflowId, status, timeWindow, pendingOnly, cursor: currentCursor }
+  filterRef.current = { query, projectId, workflowId, status, timeWindow, kind, pendingOnly, cursor: currentCursor }
 
   useEffect(() => {
     mountedRef.current = true
@@ -113,6 +116,7 @@ export function History({
       statuses: current.status ? [current.status] : null,
       after: computeAfter(current.timeWindow),
       pendingDecisionOnly: current.pendingOnly,
+      ...(current.kind && { tests: current.kind }),
       limit: PAGE_LIMIT,
       cursor: current.cursor,
     })
@@ -142,7 +146,7 @@ export function History({
     setFailure(undefined)
     if (scroller.current) scroller.current.scrollTop = 0
     fetchRuns(true)
-  }, [query, projectId, workflowId, status, timeWindow, pendingOnly, currentCursor])
+  }, [query, projectId, workflowId, status, timeWindow, kind, pendingOnly, currentCursor])
 
   useEffect(() => {
     const onBackgroundRefresh = () => fetchRuns(false)
@@ -165,6 +169,7 @@ export function History({
     setWorkflowId('')
     setStatus('')
     setTimeWindow('')
+    setKind('')
     setPendingOnly(false)
     resetPage()
   }
@@ -182,7 +187,7 @@ export function History({
     setPageIndex(i => i - 1)
   }
 
-  const hasFilters = Boolean(query.trim() || projectId || workflowId || status || timeWindow || pendingOnly)
+  const hasFilters = Boolean(query.trim() || projectId || workflowId || status || timeWindow || kind || pendingOnly)
   // No empty message while another answer is awaited or beside a failure.
   const rows = page && (page.items.length > 0 || (!loading && failure === undefined)) ? page.items : undefined
   // Rows, or the skeleton that stands for them.
@@ -210,18 +215,18 @@ export function History({
         </label>
         {hasFilters && <Button type="button" variant="link" className="flex-none" onClick={() => { focusNext('[aria-label="Search executions"]'); clearFilters() }}>Clear filters</Button>}
       </div>
-      {/* One row at any width: each control gives up width before the row would wrap. */}
-      <div className="flex items-center gap-2">
+      {/* One row from 700 px up; wraps below 700 px so all five filters stay readable. */}
+      <div className="flex items-center gap-2 max-[701px]:flex-wrap">
         <SearchMenu label="Projects" load={projectChoices} empty="No projects."
           onPick={choice => { setProject(choice); resetPage() }}
-          trigger={<Button type="button" variant="outline" className="max-w-56 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal text-foreground">
+          trigger={<Button type="button" variant="outline" className="max-w-56 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal text-foreground max-[701px]:min-w-[140px]">
             <span className="sr-only">Filter by project: </span>
             {projectId && <ProjectIcon projectID={projectId} size={14} />}
             <span className="min-w-0 flex-1 truncate text-left" title={project.name}>{project.name}</span>
             <Icon name="down" size={14} />
           </Button>} />
         <Select
-          className="max-w-56 min-w-0 flex-1"
+          className="max-w-56 min-w-0 flex-1 max-[701px]:min-w-[140px]"
           aria-label="Filter by workflow"
           value={workflowId}
           onChange={e => { setWorkflowId(e.target.value); resetPage() }}
@@ -231,7 +236,7 @@ export function History({
           {workflowId && !workflows.data?.some(w => w.id === workflowId) && <option value={workflowId}>Removed workflow</option>}
         </Select>
         <Select
-          className="max-w-44 min-w-0 flex-1"
+          className="max-w-44 min-w-0 flex-1 max-[701px]:min-w-[130px]"
           aria-label="Filter by status"
           value={status}
           onChange={e => { setStatus(e.target.value as Status | ''); resetPage() }}
@@ -240,7 +245,7 @@ export function History({
           {runStatusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </Select>
         <Select
-          className="max-w-44 min-w-0 flex-1"
+          className="max-w-44 min-w-0 flex-1 max-[701px]:min-w-[130px]"
           aria-label="Filter by time"
           value={timeWindow}
           onChange={e => { setTimeWindow(e.target.value as TimeWindow); resetPage() }}
@@ -249,6 +254,16 @@ export function History({
           <option value="24h">Last 24 hours</option>
           <option value="7d">Last 7 days</option>
           <option value="30d">Last 30 days</option>
+        </Select>
+        <Select
+          className="max-w-44 min-w-0 flex-1 max-[701px]:min-w-[130px]"
+          aria-label="Filter by kind"
+          value={kind}
+          onChange={e => { setKind(e.target.value as RunKind); resetPage() }}
+        >
+          <option value="">All runs</option>
+          <option value="exclude">Without tests</option>
+          <option value="only">Tests only</option>
         </Select>
       </div>
       {workflows.error !== undefined && <LoadFailed name="workflows" {...workflows} />}

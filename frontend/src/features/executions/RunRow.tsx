@@ -64,6 +64,7 @@ export function RunList({
               className={cn(across, 'm-0 min-h-[52px] content-center items-center gap-y-0.5 rounded-none px-4 py-2 text-left font-normal text-foreground hover:enabled:bg-foreground/4')}>
               <span className="col-start-1 row-start-1 min-w-0">
                 <strong className="block truncate text-[14px] font-medium" title={name}>{name}</strong>
+                {run.testStep && <span className="block truncate text-muted-foreground" title={`Test of step ${run.testStep}`}>Test of step {run.testStep}</span>}
                 {run.failureReason && <span className="block truncate text-muted-foreground narrow:sr-only" title={run.failureReason}>{run.failureReason}</span>}
               </span>
               {/* Columns of their own, or one line under the name in a narrow window. */}

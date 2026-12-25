@@ -659,7 +659,7 @@ export function LiveMonitor({
     <div className="em-header flex-none">
       <PageHeader>
         <Button variant="link" data-back onClick={onBack}>← Executions</Button>
-        {detail && <CompareButton className="-mr-[11px] ml-auto" runId={detail.runId} workflowId={detail.workflowId} parentRunId={detail.parentRunId} />}
+        {detail && !detail.testStep && <CompareButton className="-mr-[11px] ml-auto" runId={detail.runId} workflowId={detail.workflowId} parentRunId={detail.parentRunId} />}
       </PageHeader>
       <div className="em-bar px-6 pt-1 pb-3 narrow:px-4 narrow:pb-2">
         <h2 title={title} className="min-w-0 text-[22px] leading-7 tracking-[-.35px] max-[701px]:truncate">{title}</h2>
@@ -709,6 +709,7 @@ export function LiveMonitor({
     {header(
       detail.workflowName,
       <>
+        {detail.testStep && <span className="flex-none font-medium text-foreground">Test of step {detail.testStep}</span>}
         {runFact(detail.runId)}
         {detail.projectName && <small className="inline-flex min-w-0 items-center gap-1">
           {detail.projectId && <ProjectIcon projectID={detail.projectId} size={14} />}
@@ -787,7 +788,7 @@ export function LiveMonitor({
           onInspectEvidence={handleInspectEvidence}
           onRequestRerunWithFeedback={handleRequestRerunWithFeedback}
         />
-        {waitingRecord && verdictStep && (
+        {!detail.testStep && waitingRecord && verdictStep && (
           <LimitPanel
             key={verdict ? artifactKey(verdict) : 'none'}
             loop={waitingRecord.loop!}

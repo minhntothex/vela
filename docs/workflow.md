@@ -274,6 +274,16 @@ A compared value reads one of four ways:
 
 A value that only one run has reads **Added** or **Removed**. The page is a snapshot: while a run is not finished, **Refresh** reads it again.
 
+## Test one step
+
+Open a saved workflow, select an agent or command step, and choose **Test…** to run that step on its own with sample values in place of earlier step outputs. Pick a project from the menu to review the workflow and open the test dialog. Save edits before testing.
+
+- **Real effects.** A test is a real run of one step: an agent turn uses quota, and a command or writing agent changes files. Turn on **Run in its own Git worktree** when testing a step that writes so changes stay on a separate branch and your project folder is not touched.
+- **Samples and copying.** Once the workflow version is trusted for the project, the dialog asks only for the run inputs and earlier outputs that the step refers to (`steps.STEP.outputs.NAME.content` and `previous.STEP.outputs.NAME.content`). A `final_line` sample chooses from its listed values or **Empty**; other samples take text and may be left empty, matching a skipped step or the first round of a loop. Choose **Copy from a run…** to load accepted outputs from an earlier real run of the same workflow, then edit them as needed.
+- **What is not evaluated.** The step's `when` conditions are not evaluated, a step in a loop runs once without rounds, earlier approvals in the workflow are not asked, and a step that continues a session starts a new one. The preview and native confirmation list every notice that applies.
+- **Steps that cannot be tested.** Approval steps have no **Test…** button. Disabled steps must be enabled and saved first. Steps targeted by any approval cannot be tested, whatever the approval's conditions are.
+- **No retry or continuation.** A test has one attempt, never retries and offers no automatic resume. A failure or usage limit ends it as failed. On the run page and in lists, a test is labelled with its step; **Cancel** stays available while it is active, and **Open workflow** replaces the continuation controls once it ends. Tests are never offered for comparison, and Executions can filter them with **All runs**, **Without tests** or **Tests only**.
+
 ## Running the example
 
 Use a disposable Go module with a test suite, Git, and both agents available. Review commands and project instructions before starting. Keep plan and review on the default read-only level. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each agent step's level and switches in Run preview. Remove environment references from the project and profiles before running.

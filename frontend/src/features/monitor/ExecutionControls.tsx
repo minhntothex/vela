@@ -15,6 +15,7 @@ import { Status, type RunDetail, type StepDetail } from '../../bindings/github.c
 import { useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
+import { go } from '../../route'
 import { AUTO_RESUME_NOTICE } from '../shared'
 import { BypassWarning } from '../workflows/ConditionNotes'
 import { safeBackendReason } from '../workflows/safeBackendReason'
@@ -253,10 +254,14 @@ export function ExecutionControls({
     steps[detail.nextStep]?.status === Status.Pending &&
     (steps[detail.nextStep]?.attempts?.length ?? 0) === 0
 
+  const isTest = Boolean(detail.testStep)
+  const testEnded = isTest && (status === Status.Completed || status === Status.Failed || status === Status.Cancelled || status === Status.Interrupted)
+  const testActive = isTest && !testEnded
+
   const activeStepProtected = Boolean(activeStepId) && isProtected(steps, activeStepId)
-  const canRetry = status === Status.Failed && Boolean(activeStepId) && !activeStepProtected && !detail.uncertain
-  const canRerun = status === Status.Completed || status === Status.Failed || status === Status.Cancelled
-  const canRunAgain = canRerun || status === Status.Interrupted
+  const canRetry = !isTest && status === Status.Failed && Boolean(activeStepId) && !activeStepProtected && !detail.uncertain
+  const canRerun = !isTest && (status === Status.Completed || status === Status.Failed || status === Status.Cancelled)
+  const canRunAgain = !isTest && (canRerun || status === Status.Interrupted)
 
   // Not stepsToRun[0]: a start step that its condition skips is not in that list.
   const pendingDisplayStepId = pendingAction
@@ -275,6 +280,18 @@ export function ExecutionControls({
     {/* Focusable from code only: focus lands here when what held it is gone. */}
     {/* Narrow, one row: a long step name is cut short, and its title has it whole. */}
     <div ref={toolbar} tabIndex={-1} className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2 max-[701px]:ml-0 max-[701px]:min-w-0 max-[701px]:flex-nowrap max-[701px]:[&>button]:block max-[701px]:[&>button]:min-w-0 max-[701px]:[&>button]:truncate max-[701px]:[&>button:not([title])]:shrink-0" role="toolbar" aria-label="Execution controls">
+      {isTest ? <>
+        {testActive && (
+          <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
+            Cancel
+          </Button>
+        )}
+        {testEnded && (
+          <Button type="button" variant="outline" onClick={() => go('Workflows', detail.workflowId)}>
+            Open workflow
+          </Button>
+        )}
+      </> : <>
       {status === Status.Running && <>
         {approvedBoundaryWaiting && (
           <Button type="button" variant={next} {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
@@ -330,6 +347,7 @@ export function ExecutionControls({
           Run again
         </Button>
       )}
+      </>}
     </div>
 
     {notice && <div className="em-inline-note basis-full rounded-md" role="status">{notice}</div>}

@@ -25,7 +25,8 @@ export function UsageLimitPanel({ detail, limit, selectedStepId, nowMs }:
   { detail: RunDetail; limit: UsageLimit; selectedStepId?: string; nowMs: number }) {
   const steps = detail.steps ?? []
   const name = (stepId: string) => stepNameById(steps, stepId)
-  const paused = detail.status === Status.Paused
+  const isTest = Boolean(detail.testStep)
+  const paused = !isTest && detail.status === Status.Paused
   const credits = limit.kind === 'credits'
   const message = steps.find(step => step.stepId === limit.stepId)?.attempts?.at(-1)?.reason
   const reset = limit.resetsMs ? formatReset(limit.resetsMs, nowMs) : undefined
@@ -140,7 +141,7 @@ export function UsageLimitPanel({ detail, limit, selectedStepId, nowMs }:
     </Button>}
     {cancelError && <p className="m-0 text-destructive">{cancelError}</p>}
     {current?.error && <p className="m-0 text-muted-foreground">{current.error}</p>}
-    {detail.status === Status.Failed && isProtected(steps, limit.stepId) && <p className="m-0">
+    {detail.status === Status.Failed && !isTest && isProtected(steps, limit.stepId) && <p className="m-0">
       The step needs its approval again. {select ? `Select step ${name(limit.stepId)}, then use` : 'Use'} Rerun from {name(start)}.
     </p>}
   </div>

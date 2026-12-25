@@ -176,6 +176,21 @@ const safeReasons = new Set([
   'Worktree removal confirmation is not available.',
   'Opening folders in Finder is not available.',
   'The folder does not exist.',
+  // Single-step tests.
+  'This is a test of one step. Test it again from the workflow page.',
+  'A test of one step cannot be compared.',
+  'Remove credentials from the samples.',
+  'Samples must be UTF-8 text without NUL characters.',
+  'Automatic resume is not available for a step test.',
+  'That step is not in this workflow.',
+  'Enable the step and save the workflow before testing it.',
+  'Approval steps cannot be tested.',
+  'Steps protected by an approval cannot be tested.',
+  'Remove inputs that this step does not use.',
+  'Supply every required sample.',
+  'Remove samples that this step does not use.',
+  'Choose a listed value for the sample.',
+  'Choose a real run of this workflow.',
 ])
 
 function messageOf(err: unknown): string | null {
@@ -209,6 +224,8 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
   }
   if (/^Used by [^\r\n]+\. Choose another identity there first\.$/.test(text)) return text
   if (/^Commit (?!\/)(?!\\)(?!\s)(?!(?:[^/\r\n]*\/)*\.\.(?:\/|$))[^\x00-\x1f\x7f]+ first, or run without a worktree\. It differs from the commit the worktree starts from\.$/.test(text)) return text
+  if (/^(?:Supply a sample for |Remove the unused sample )(?:steps|previous)\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.outputs\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.content\.$/.test(text)) return text
+  if (/^Choose a listed value or leave (?:steps|previous)\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.outputs\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.content empty\.$/.test(text)) return text
   const step = /^step ([\w-]+): /.exec(text)
   const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
   if (!safeReasons.has(reason)) return null

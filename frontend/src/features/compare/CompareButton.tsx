@@ -2,12 +2,28 @@
 // values, because the run's detail changes with every live event and would reload the open menu.
 import { useCallback } from 'react'
 import { ListRuns } from '../../bindings/github.com/minhntothex/vela/internal/app/executions'
+import type { RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { SearchMenu, type Choice } from '../../components/SearchMenu'
 import { Button } from '../../components/ui/button'
 import { cn } from '../../lib/utils'
 import { goCompare } from '../../route'
 import { blankFilter } from '../executions/runFormat'
 import { statusLabel } from '../monitor/liveState'
+
+export interface WorkflowRunChoice extends Choice {
+  run: RunSummary
+}
+
+// Lists up to 200 newest real runs (excluding single-step tests) of one workflow.
+export async function loadWorkflowRuns(workflowId: string): Promise<WorkflowRunChoice[]> {
+  const page = await ListRuns(blankFilter({ workflowId, tests: 'exclude', limit: 200 }))
+  return (page.items ?? []).map(run => ({
+    id: run.runId,
+    name: new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) + ' · ' + statusLabel(run.status),
+    detail: run.runId,
+    run,
+  }))
+}
 
 interface OtherRun extends Choice {
   // Whether it started before the run that is shown.
@@ -16,16 +32,15 @@ interface OtherRun extends Choice {
 
 export function CompareButton({ runId, workflowId, parentRunId, className }: { runId: string; workflowId: string; parentRunId?: string; className?: string }) {
   const load = useCallback(async (): Promise<OtherRun[]> => {
-    const page = await ListRuns(blankFilter({ workflowId, limit: 200 }))
+    const items = await loadWorkflowRuns(workflowId)
     // Newest first, so at an equal start time the run that comes later in the list is the earlier one.
     // A run that is not in the list is older than all of them.
-    const runs = page.items ?? []
-    const at = runs.findIndex(run => run.runId === runId)
-    const others = runs.map((run, i): OtherRun => ({
-      id: run.runId,
-      name: new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) + ' · ' + statusLabel(run.status),
-      detail: run.runId === parentRunId ? run.runId + ' · Parent run' : run.runId,
-      before: at >= 0 && (run.startedAt < runs[at].startedAt || (run.startedAt === runs[at].startedAt && i > at)),
+    const at = items.findIndex(item => item.id === runId)
+    const others = items.map((item, i): OtherRun => ({
+      id: item.id,
+      name: item.name,
+      detail: item.id === parentRunId ? item.id + ' · Parent run' : item.detail,
+      before: at >= 0 && (item.run.startedAt < items[at].run.startedAt || (item.run.startedAt === items[at].run.startedAt && i > at)),
     })).filter(run => run.id !== runId)
     return others.sort((a, b) => Number(b.id === parentRunId) - Number(a.id === parentRunId))
   }, [runId, workflowId, parentRunId])

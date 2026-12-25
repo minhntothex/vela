@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as runs from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
-import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, Workflow, WorktreePreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { Review, RunPreview, RunResult, StepCapabilities, StepCondition, StepTestDescription, StepTestSample, TestPreview, Workflow, WorktreePreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { Profile } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
-import { LoadState, useLoad } from '../../components/LoadState'
+import { LoadState, useLoad, type Load } from '../../components/LoadState'
 import { useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { ProjectIcon } from '../../components/ProjectIcon'
+import { SearchMenu } from '../../components/SearchMenu'
 import { Skeleton } from '../../components/Skeleton'
 import { Button } from '../../components/ui/button'
 import { Label } from '../../components/ui/label'
+import { Select } from '../../components/ui/select'
 import { Textarea } from '../../components/ui/textarea'
 import { AGENTS, LEVELS, SWITCHES, type Switch } from '../capabilities'
+import { loadWorkflowRuns } from '../compare/CompareButton'
 import { AUTO_RESUME_NOTICE, box, explanation, toggle } from '../shared'
 import { BypassWarning, describeTests } from './ConditionNotes'
 import { StepType } from './definition'
@@ -138,6 +141,32 @@ function WorktreeSection({ worktree }: { worktree: WorktreePreview }) {
   </section>
 }
 
+function TestSection({ test }: { test: TestPreview }) {
+  const notices: string[] = []
+  if (test.conditions?.length) {
+    notices.push('Conditions not evaluated: ' + test.conditions.map(c => `${c.ref} ${c.test}`).join(', '))
+  }
+  if (test.loop) {
+    notices.push(`Belongs to loop ${test.loop} · runs once`)
+  }
+  if (test.earlierApprovals?.length) {
+    notices.push('Earlier approvals not asked: ' + test.earlierApprovals.join(', '))
+  }
+  if (test.startsNewSession) {
+    notices.push('Starts a new session')
+  }
+  return <section aria-label="Test" className={row}>
+    <h4 className="mb-1.5 text-[13px] font-medium">Test</h4>
+    <div>Test of step {test.step}</div>
+    {notices.map(line => <div key={line} className="mt-1 text-muted-foreground">{line}</div>)}
+  </section>
+}
+
+function sampleLabel(sample: StepTestSample): string {
+  const base = `Output ${sample.output} of step ${sample.producer}`
+  return sample.previous ? `Previous round of output ${sample.output} of step ${sample.producer}` : base
+}
+
 function Preview({ preview, acknowledged, onAcknowledge }:
   { preview: RunPreview; acknowledged: boolean; onAcknowledge: (checked: boolean) => void }) {
   // Approval gates have conditions but no preview row.
@@ -145,6 +174,7 @@ function Preview({ preview, acknowledged, onAcknowledge }:
   const notes = [...new Set(preview.steps?.flatMap(step => step.capabilities?.notes ?? []))]
   return <>
     <h3 className={heading}>Run preview</h3>
+    {preview.test && <TestSection test={preview.test} />}
     {!preview.worktree && <p className="m-0 mb-2 font-mono text-xs">{preview.workspace}</p>}
     {preview.autoResume && <p className={note}>{AUTO_RESUME_NOTICE}</p>}
     {preview.worktree && <WorktreeSection worktree={preview.worktree} />}
@@ -180,12 +210,14 @@ function Preview({ preview, acknowledged, onAcknowledge }:
   </>
 }
 
-export function RunDialog({ workflow, project, close, onStarted }: {
+export function RunDialog({ workflow, project, stepId, close, onStarted }: {
   workflow: Workflow
   project: { id: string; name: string }
+  stepId?: string
   close: () => void
   onStarted?: (runId: string) => void
 }) {
+  const isTest = Boolean(stepId)
   const dialog = useRef<HTMLDialogElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const mounted = useRef(true)
@@ -201,6 +233,51 @@ export function RunDialog({ workflow, project, close, onStarted }: {
   // The digest confirmed in this dialog; the review was read before that.
   const [confirmed, setConfirmed] = useState('')
   const trusted = review !== undefined && (review.trusted || confirmed === review.digest)
+  // Step test description loads only once the review is trusted.
+  const [testRev, setTestRev] = useState(0)
+  const [testState, setTestState] = useState<{ data?: StepTestDescription; error?: unknown; loading: boolean }>({ loading: false })
+  const refreshTest = useCallback(() => setTestRev(n => n + 1), [])
+  useEffect(() => {
+    if (!stepId || !review || !trusted) {
+      setTestState({ loading: false })
+      return
+    }
+    let current = true
+    setTestState(prev => ({ ...prev, loading: true }))
+    runs.DescribeStepTest({
+      projectId: project.id,
+      workflowId: workflow.id,
+      versionId: workflow.versionId,
+      digest: review.digest,
+      stepId,
+    }).then(
+      data => {
+        if (!current) return
+        setTestState({ data, loading: false })
+        setSamples(prev => {
+          const next: Record<string, string> = {}
+          for (const s of data.samples ?? []) next[s.expression] = prev[s.expression] ?? ''
+          return next
+        })
+      },
+      (err: unknown) => {
+        if (!current) return
+        setTestState(prev => ({ data: prev.data, error: err ?? true, loading: false }))
+      },
+    )
+    return () => { current = false }
+  }, [stepId, review, trusted, project.id, workflow.id, workflow.versionId, testRev])
+  const testQuery: Load<StepTestDescription> = { ...testState, refresh: refreshTest }
+  const testDesc = testState.data
+  const testInputs = testDesc?.inputs ?? []
+  const testSamples = testDesc?.samples ?? []
+  const [samples, setSamples] = useState<Record<string, string>>({})
+  const [sampleReasons, setSampleReasons] = useState<Record<string, string>>({})
+  const [copiedNote, setCopiedNote] = useState('')
+  const [copyError, setCopyError] = useState('')
+  const [copying, setCopying] = useState(false)
+  const copySeq = useRef(0)
+  const loadCopyRuns = useCallback(() => loadWorkflowRuns(workflow.id), [workflow.id])
   // null when they could not be loaded.
   const [profiles, setProfiles] = useState<Profile[] | null>()
   const [choices, setChoices] = useState<ModelChoices>({})
@@ -215,11 +292,14 @@ export function RunDialog({ workflow, project, close, onStarted }: {
   const [running, setRunning] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
-  const missing = Object.entries(workflow.definition.Inputs ?? {}).some(([name, input]) => input?.Required && !inputs[name].trim())
+  const missing = isTest
+    ? testInputs.some(input => input.required && !(inputs[input.name] ?? '').trim())
+    : Object.entries(workflow.definition.Inputs ?? {}).some(([name, input]) => input?.Required && !inputs[name].trim())
   // Tied to the preview object, so any new preview needs a new acknowledgement.
   const [acknowledged, setAcknowledged] = useState<RunPreview>()
   const blocked = Boolean(preview?.bypasses?.length) && acknowledged !== preview
-  const agentSteps = (review?.workflow.definition.Steps ?? []).filter(step => step.Type === StepType.Agent && !step.Disabled)
+  const allAgentSteps = (review?.workflow.definition.Steps ?? []).filter(step => step.Type === StepType.Agent && !step.Disabled)
+  const agentSteps = stepId ? allAgentSteps.filter(step => step.ID === stepId) : allAgentSteps
 
   useEffect(() => {
     mounted.current = true
@@ -238,11 +318,70 @@ export function RunDialog({ workflow, project, close, onStarted }: {
 
   function dismiss() {
     if (running || busy) return
+    copySeq.current++
     if (preview && !result) void runs.CancelRun(preview.token).catch(() => {})
     close()
   }
+  async function trustVersion() {
+    if (!review || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await api.ConfirmWorkflow(project.id, workflow.id, workflow.versionId, review.digest)
+      if (!mounted.current) return
+      setConfirmed(review.digest)
+    } catch (err) {
+      if (!mounted.current) return
+      const reason = safeBackendReason(err)
+      setError(reason ?? 'Could not confirm this version. Reopen the workflow and try again.')
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+  async function copyFromRun(runId: string) {
+    if (!review || !stepId) return
+    const seq = ++copySeq.current
+    setCopying(true)
+    setCopyError('')
+    try {
+      const copied = (await runs.CopySamples({
+        projectId: project.id,
+        workflowId: workflow.id,
+        versionId: workflow.versionId,
+        digest: review.digest,
+        stepId,
+        runId,
+      })) ?? []
+      if (!mounted.current || copySeq.current !== seq) return
+      const foundCount = copied.filter(item => item.found).length
+      setSamples(prev => {
+        const next = { ...prev }
+        for (const item of copied) {
+          if (item.found) next[item.expression] = item.text ?? ''
+        }
+        return next
+      })
+      setSampleReasons(prev => {
+        const next = { ...prev }
+        for (const item of copied) {
+          if (item.found) delete next[item.expression]
+          else next[item.expression] = item.reason || 'Could not copy this sample.'
+        }
+        return next
+      })
+      const shortId = runId.length > 8 ? runId.slice(0, 8) : runId
+      setCopiedNote(`Copied ${foundCount} of ${testSamples.length} ${testSamples.length === 1 ? 'sample' : 'samples'} from run ${shortId}.`)
+    } catch (err) {
+      if (!mounted.current || copySeq.current !== seq) return
+      const reason = safeBackendReason(err)
+      setCopyError(reason ?? 'Could not copy samples from that run.')
+    } finally {
+      if (mounted.current && copySeq.current === seq) setCopying(false)
+    }
+  }
   async function prepare() {
     if (!review || missing || busy) return
+    if (isTest && !testDesc) return
     // An empty custom model ID would otherwise mean the CLI default.
     const unfinished = [...scroll.current?.querySelectorAll<HTMLInputElement>('input[name="model"]') ?? []]
       .find(input => !input.checkValidity())
@@ -259,11 +398,25 @@ export function RunDialog({ workflow, project, close, onStarted }: {
         await api.ConfirmWorkflow(project.id, workflow.id, workflow.versionId, review.digest)
         setConfirmed(review.digest)
       }
-      const next = await runs.PreviewRun({ projectId: project.id, workflowId: workflow.id,
-        versionId: workflow.versionId, digest: review.digest, inputs,
-        modelChoices: Object.keys(choices).length ? choices : undefined,
-        ...(autoResume && { autoResume: true }),
-        ...(worktree && { worktree: true }) })
+      const next = isTest
+        ? await runs.PreviewRun({
+          projectId: project.id,
+          workflowId: workflow.id,
+          versionId: workflow.versionId,
+          digest: review.digest,
+          inputs: Object.fromEntries(testInputs.map(input => [input.name, inputs[input.name] ?? ''])),
+          modelChoices: Object.keys(choices).length ? choices : undefined,
+          ...(worktree && { worktree: true }),
+          test: {
+            stepId: stepId!,
+            samples: Object.fromEntries(testSamples.map(sample => [sample.expression, samples[sample.expression] ?? ''])),
+          },
+        })
+        : await runs.PreviewRun({ projectId: project.id, workflowId: workflow.id,
+          versionId: workflow.versionId, digest: review.digest, inputs,
+          modelChoices: Object.keys(choices).length ? choices : undefined,
+          ...(autoResume && { autoResume: true }),
+          ...(worktree && { worktree: true }) })
       if (!next.token || next.workspace !== review.workspace) throw new Error()
       setPreview(next)
     } catch (err) {
@@ -306,7 +459,8 @@ export function RunDialog({ workflow, project, close, onStarted }: {
     onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); dismiss() }}>
     {/* The project is read first and drawn under the title: no small label stands above a heading. */}
     <div className="flex flex-none flex-col-reverse border-b border-border px-6 py-3 max-[701px]:px-3">
-      <small className="flex items-center gap-1.5">
+      <small className="flex flex-wrap items-center gap-1.5">
+        {stepId && <><span>Test of step {stepId}</span><span aria-hidden="true">·</span></>}
         <ProjectIcon projectID={project.id} size={14} />
         <span className="truncate" title={project.name}>{project.name}</span>
       </small>
@@ -325,7 +479,73 @@ export function RunDialog({ workflow, project, close, onStarted }: {
         : <LoadState name="the run review" skeleton={<Skeleton shape="lines" />} query={{ ...request, refresh: () => {
           focusNext('.wf-run textarea, .wf-run summary, .wf-run [data-preview]')
           request.refresh()
-        } }}>{review => <>
+        } }}>{review => isTest ? (!trusted ? <Scope review={review} />
+          : <LoadState name="the step test" skeleton={<Skeleton shape="lines" />} query={testQuery}>{desc => {
+            const descInputs = desc.inputs ?? []
+            const descSamples = desc.samples ?? []
+            return <>
+              {descInputs.length === 0 && descSamples.length === 0 && <p className={note}>This step needs no inputs or samples.</p>}
+              {descInputs.length > 0 && <>
+                <h3 className={heading}>Run inputs</h3>
+                <p className={note}>Use nonsecret values. Vela stores them with this run.</p>
+                {missing && <p className="m-0 mb-2 text-warning">Fill in every required run input.</p>}
+                {descInputs.map(input => <Label key={input.name} className="mb-3">{input.name}{input.required && ' · Required'}
+                  <Textarea className="font-sans text-[13px]" aria-label={input.name} required={input.required} disabled={busy} rows={2}
+                    value={inputs[input.name] ?? ''} onChange={e => setInputs({ ...inputs, [input.name]: e.target.value })} /></Label>)}
+              </>}
+              {descSamples.length > 0 && <>
+                <div className="mt-5 mb-1.5 flex flex-wrap items-center justify-between gap-2 first:mt-0">
+                  <h3 className="m-0 text-[13px]">Samples</h3>
+                  <SearchMenu label="Runs" load={loadCopyRuns} empty="No runs of this workflow."
+                    onPick={picked => void copyFromRun(picked.id)}
+                    trigger={<Button type="button" variant="outline" disabled={busy} aria-busy={copying || undefined}>Copy from a run…</Button>} />
+                </div>
+                <p className={note}>Empty means that the step was skipped or had no result.</p>
+                {copiedNote && <p className={note + ' block before:hidden'} role="status">{copiedNote}</p>}
+                {copyError && <Notice className="mb-2">{copyError}</Notice>}
+                {descSamples.map(sample => {
+                  const label = sampleLabel(sample)
+                  const reason = sampleReasons[sample.expression]
+                  return <div key={sample.expression} className="mb-3">
+                    <Label>{label}
+                      {sample.finalLine
+                        ? <Select aria-label={label} disabled={busy} value={samples[sample.expression] ?? ''}
+                          onChange={e => {
+                            const val = e.target.value
+                            setSamples(prev => ({ ...prev, [sample.expression]: val }))
+                            setSampleReasons(prev => { if (!(sample.expression in prev)) return prev; const next = { ...prev }; delete next[sample.expression]; return next })
+                          }}>
+                          <option value="">Empty</option>
+                          {(sample.values ?? []).map(v => <option key={v} value={v}>{v}</option>)}
+                        </Select>
+                        : <Textarea className="font-mono text-[13px]" aria-label={label} disabled={busy} rows={3}
+                          value={samples[sample.expression] ?? ''}
+                          onChange={e => {
+                            const val = e.target.value
+                            setSamples(prev => ({ ...prev, [sample.expression]: val }))
+                            setSampleReasons(prev => { if (!(sample.expression in prev)) return prev; const next = { ...prev }; delete next[sample.expression]; return next })
+                          }} />}
+                    </Label>
+                    <small className="mt-1 block font-mono text-muted-foreground">{sample.expression}</small>
+                    {reason && <small className="mt-1 block text-warning">{reason}</small>}
+                  </div>
+                })}
+              </>}
+              {agentSteps.length > 0 && profiles !== undefined && <StepModels steps={agentSteps} project={review.project}
+                profiles={profiles} choices={choices} disabled={busy} onChange={setChoices} />}
+              <div className="mt-4">
+                <Label className={toggle}>
+                  <input type="checkbox" className={box} checked={worktree} disabled={busy}
+                    aria-describedby="run-worktree-note"
+                    onChange={e => { worktreeEdited.current = true; setWorktree(e.target.checked) }} />
+                  Run in its own Git worktree
+                </Label>
+                <small id="run-worktree-note" className={explanation}>
+                  Changes stay in a separate folder on a new branch until you review them. The project folder is not touched.
+                </small>
+              </div>
+            </>
+          }}</LoadState>) : <>
           <h3 className={heading}>Run inputs</h3>
           <p className={note}>Use nonsecret values. Vela stores them with this run.</p>
           {missing && <p className="m-0 mb-2 text-warning">Fill in every required run input.</p>}
@@ -366,20 +586,25 @@ export function RunDialog({ workflow, project, close, onStarted }: {
         onClick={() => { focusNext('.wf-run .scroll'); void cancel() }}>Cancel run</Button> : <>
         <Button variant="outline" className="mr-auto" disabled={busy} onClick={dismiss}>{result ? 'Done' : 'Close'}</Button>
         {!result && preview && <Button variant="outline" onClick={() => {
-          focusNext('.wf-run textarea, .wf-run summary, .wf-run [data-preview]')
+          focusNext('.wf-run textarea, .wf-run select, .wf-run summary, .wf-run [data-preview]')
           void runs.CancelRun(preview.token).catch(() => {})
           setPreview(undefined)
-        }}>{agentSteps.length ? 'Edit inputs and models' : 'Edit inputs'}</Button>}
+        }}>{isTest ? (testSamples.length > 0 ? 'Edit samples' : 'Edit inputs') : (agentSteps.length ? 'Edit inputs and models' : 'Edit inputs')}</Button>}
         {!result && review && (preview
           ? <>
             {blocked && <small id="run-blocked" className="text-warning">Acknowledge the approval warning to start.</small>}
             <Button disabled={blocked} aria-describedby={blocked ? 'run-blocked' : undefined}
-              onClick={() => { focusNext('.wf-run .scroll'); void start() }}>Start run</Button>
+              onClick={() => { focusNext('.wf-run .scroll'); void start() }}>{isTest ? 'Start test' : 'Start run'}</Button>
           </>
-          : <Button data-preview disabled={busy || missing} aria-busy={busy || undefined}
-            onClick={() => { focusNext('.wf-run [role="region"]'); void prepare() }}>
-            {trusted ? 'Preview run' : 'Trust this version and preview'}
-          </Button>)}
+          : isTest && !trusted
+            ? <Button data-preview disabled={busy} aria-busy={busy || undefined}
+              onClick={() => { focusNext('.wf-run textarea, .wf-run select, .wf-run [data-preview]'); void trustVersion() }}>
+              Trust this version
+            </Button>
+            : (!isTest || testDesc) && <Button data-preview disabled={busy || missing} aria-busy={busy || undefined}
+              onClick={() => { focusNext('.wf-run [role="region"]'); void prepare() }}>
+              {isTest ? 'Preview test' : (trusted ? 'Preview run' : 'Trust this version and preview')}
+            </Button>)}
       </>}
     </div>
   </dialog>

@@ -64,6 +64,12 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
     await waitFor(() => expect(count()).toBeGreaterThan(first))
   },
   completed: () => screen.findByText('Condition not met'),
+  'step-test': async () => {
+    await screen.findByText('Test of step review')
+    await screen.findByRole('button', { name: 'Open workflow' })
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull()
+  },
   worktree: () => screen.findByRole('button', { name: 'vela/feature-review-a7c4e91f' }),
   compare: () => screen.findByRole('button', { name: /^write/ }),
   overview: () => screen.findByText(/exit status 1: TestCacheExpiry/),

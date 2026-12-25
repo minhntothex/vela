@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Divider } from '../components/Divider'
 import { Icon } from '../components/Icon'
 import { moveSelection } from '../components/navigation'
+import { SearchMenu, type Choice } from '../components/SearchMenu'
 import { Button } from '../components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu'
 import { Select } from '../components/ui/select'
@@ -23,16 +24,25 @@ function tool(step: Step) {
 interface Props {
   hidden: boolean
   active: boolean
+  screenActive: boolean
   // The saved workflow's ID, empty for a new one.
   workflowID: string
   definition: Definition
+  changed: boolean
+  invalid: boolean
+  loadProjects: () => Promise<Choice[]>
+  emptyProjects: ReactNode
+  onTestStep: (project: { id: string; name: string }, stepId: string) => void
   issues: string[][]
   warnings: WorkflowWarning[]
   update: (definition: Definition) => void
   onTyping: (state?: 'typed' | 'refused') => void
 }
 
-export function Editor({ hidden, active, workflowID, definition, issues, warnings, update, onTyping }: Props) {
+export function Editor({
+  hidden, active, screenActive, workflowID, definition, changed, invalid,
+  loadProjects, emptyProjects, onTestStep, issues, warnings, update, onTyping,
+}: Props) {
   const [index, select] = useState(0)
   const [width, setWidth] = useState(31)
   const [height, setHeight] = useState(25)
@@ -178,6 +188,14 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
   }
 
   const first = issues.findIndex(row => row.length > 0)
+  const testableKind = step && (step.Type === StepType.Agent || step.Type === StepType.Command)
+  const protectedByApproval = Boolean(step && steps.some(s => s.Type === StepType.Approval && s.Target === step.ID))
+  const testReason = !testableKind ? ''
+    : step.Disabled ? 'Enable the step and save first'
+    : protectedByApproval ? 'Steps protected by an approval cannot be tested'
+    : changed || !workflowID ? 'Save changes before testing'
+    : ''
+  const testDisabled = !active || invalid || Boolean(testReason)
   // Up to 700 px the step list becomes one row above the form, and its divider is hidden. Edit mode
   // puts the list under that row.
   return <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card max-[701px]:flex-col" hidden={hidden}>
@@ -286,10 +304,18 @@ export function Editor({ hidden, active, workflowID, definition, issues, warning
               <StepID id={step.ID} ids={steps.filter((_, i) => i !== index).map(s => s.ID)} field={idField} commit={rename} onTyping={onTyping} />
             </div>
             <div className="flex flex-wrap gap-1.5">
+              {testableKind && screenActive && !hidden && (
+                <SearchMenu label="Projects" load={loadProjects} empty={emptyProjects}
+                  onPick={project => onTestStep({ id: project.id, name: project.name }, step.ID)}
+                  trigger={<Button variant="outline" data-test-step disabled={testDisabled}
+                    title={testReason || 'Review and test this step'}
+                    aria-describedby={testReason ? 'step-test-reason' : undefined}>Test…</Button>} />
+              )}
               <Button variant="outline" onClick={() => now(() => duplicate(index))}>Duplicate</Button>
               <Button variant="outline" onClick={() => toggle(index)}>{step.Disabled ? 'Enable' : 'Disable'}</Button>
               <Button variant="destructive" onClick={() => now(() => remove(index))}>Delete</Button>
             </div>
+            {testReason && <small id="step-test-reason" className="basis-full text-muted-foreground">{testReason}</small>}
           </div>
           {view.inactive && <small>Only the selected prompt source is saved. The other draft stays available until you close this workflow.</small>}
           {warnings.filter(warning => warning.consumer === step.ID).map((warning, i) =>

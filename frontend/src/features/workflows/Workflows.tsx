@@ -30,10 +30,11 @@ const choice = segment + ' disabled:cursor-default disabled:opacity-45'
 const muted = 'text-[13px] text-muted-foreground'
 
 const workflows = async () => await api.ListWorkflows() ?? []
-// What the Run menu offers. The folder tells apart two projects with the same name.
+// What the Run and Test menus offer. The folder tells apart two projects with the same name.
 const projects = async () => (await api.ListProjects() ?? []).map(project => ({
   id: project.id, name: project.name, detail: project.root, icon: <ProjectIcon projectID={project.id} />,
 }))
+const noProjects = <>No project yet. <a className="text-primary underline" href="#/projects/new">Add a project</a></>
 
 // The workflow that the address names, until it is loaded into the editor.
 function Opening({ id, open }: { id: string; open: (workflow: Workflow) => void }) {
@@ -66,8 +67,8 @@ export function Workflows({ active, onOpenRun, unsaved }: {
   const root = useRef<HTMLDivElement>(null)
   // A panel and the control that opened it replace each other, so focus is sent after them.
   const focusNext = useFocusNext()
-  // The project picked for a run, while its dialog is open.
-  const [run, setRun] = useState<{ id: string; name: string }>()
+  // The project picked for a run or step test, while its dialog is open.
+  const [run, setRun] = useState<{ id: string; name: string; stepId?: string }>()
   const [advice, setAdvice] = useState<{ definition: Workflow['definition']; source?: string; warnings: WorkflowWarning[] }>()
   const [summary, setSummary] = useState<{ definition: Workflow['definition']; warnings: WorkflowWarning[]; unavailable?: boolean }>()
   const adviceVersion = useRef(0)
@@ -262,7 +263,8 @@ export function Workflows({ active, onOpenRun, unsaved }: {
   }, [page, held, changed, busy, panel])
 
   return <div ref={root} className="wf flex min-h-0 flex-1 flex-col wrap-anywhere" hidden={!active}>
-    {run && draft && <RunDialog workflow={draft} project={run} close={() => { focusNext('[data-run]'); setRun(undefined) }} onStarted={onOpenRun} />}
+    {run && draft && <RunDialog workflow={draft} project={run} stepId={run.stepId}
+      close={() => { focusNext(run.stepId ? '[data-test-step]' : '[data-run]'); setRun(undefined) }} onStarted={onOpenRun} />}
     {(draft || opening) && <PageHeader>
       {draft ? <Button variant="link" data-opens="discard-" data-page-start disabled={busy} onClick={() => go('Workflows')}>
         <span className="before:content-['←_']">Workflows</span>
@@ -295,7 +297,7 @@ export function Workflows({ active, onOpenRun, unsaved }: {
         <Button variant="outline" disabled={!editing || blocked || !changed} onClick={() => check(true)}>Save</Button>
         {/* The menu is outside this hidden screen in the page, so it leaves with the screen. */}
         {active && <SearchMenu label="Projects" load={projects}
-          empty={<>No project yet. <a className="text-primary underline" href="#/projects/new">Add a project</a></>}
+          empty={noProjects}
           onPick={project => setRun({ id: project.id, name: project.name })}
           trigger={<Button data-run disabled={!editing || changed || invalid} title={changed ? 'Save changes before running' : 'Review and preview'}>Run…</Button>} />}
       </div>
@@ -345,7 +347,10 @@ export function Workflows({ active, onOpenRun, unsaved }: {
             setDirty(event.target.value !== yaml.original)
           }} />
       </section>}
-      <Editor hidden={!!yaml} active={editing && !yaml && !settings} workflowID={draft.id} definition={draft.definition}
+      <Editor hidden={!!yaml} active={editing && !yaml && !settings} screenActive={active}
+        workflowID={draft.id} definition={draft.definition} changed={changed} invalid={invalid}
+        loadProjects={projects} emptyProjects={noProjects}
+        onTestStep={(project, stepId) => setRun({ id: project.id, name: project.name, stepId })}
         issues={issues} warnings={warnings} update={update}
         onTyping={state => { if (state) clear(); setTyping(state) }} />
     </div> : opening ? opening !== 'new' && <Opening key={opening} id={opening} open={edit} />

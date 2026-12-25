@@ -72,4 +72,40 @@ describe('safeBackendReason', () => {
       expect(safeBackendReason(new Error(rejected))).toBeNull()
     }
   })
+
+  it('allows single-step test reasons and exact sample expressions only', () => {
+    for (const reason of [
+      'This is a test of one step. Test it again from the workflow page.',
+      'A test of one step cannot be compared.',
+      'Remove credentials from the samples.',
+      'Samples must be UTF-8 text without NUL characters.',
+      'Automatic resume is not available for a step test.',
+      'That step is not in this workflow.',
+      'Enable the step and save the workflow before testing it.',
+      'Approval steps cannot be tested.',
+      'Steps protected by an approval cannot be tested.',
+      'Remove inputs that this step does not use.',
+      'Supply every required sample.',
+      'Remove samples that this step does not use.',
+      'Choose a listed value for the sample.',
+      'Choose a real run of this workflow.',
+      'Supply a sample for steps.plan.outputs.plan.content.',
+      'Supply a sample for previous.review_1.outputs.verdict-line.content.',
+      'Remove the unused sample steps.plan.outputs.plan.content.',
+      'Remove the unused sample previous.review.outputs.report.content.',
+      'Choose a listed value or leave steps.review.outputs.verdict.content empty.',
+      'Choose a listed value or leave previous.review.outputs.verdict.content empty.',
+    ]) {
+      expect(safeBackendReason(new Error(reason))).toBe(reason)
+    }
+    for (const rejected of [
+      'Supply a sample for inputs.task.',
+      'Supply a sample for steps.plan.outputs.plan.path.',
+      'Supply a sample for steps.-bad.outputs.plan.content.',
+      'Remove the unused sample steps.plan.outputs.plan.content with extra.',
+      'Choose a listed value or leave steps.review.outputs.verdict.content\ninjected empty.',
+    ]) {
+      expect(safeBackendReason(new Error(rejected))).toBeNull()
+    }
+  })
 })
