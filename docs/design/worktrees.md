@@ -22,7 +22,7 @@ With Git 2.36 in a throwaway repository: a tree written through a temporary inde
 - **Hooks** do not run for any Git command by Vela. Filters such as Git LFS do, because file content would be wrong without them.
 - **Refused** when the project is not in a Git repository, has no commit, is in the middle of a merge or rebase, or uses a sparse checkout.
 
-The preview shows the branch and base commit, and warns about what is not in the worktree: the number of uncommitted changes, ignored files such as installed dependencies or `.env`, and submodules. A prompt or context file that differs from its version in the base commit refuses the preview by name, because the agent would read other text than the reviewed one.
+The preview shows the branch and base commit, and warns about what is not in the worktree: the number of uncommitted changes, ignored files such as installed dependencies or `.env`, and submodules. A context file that differs from its version in the base commit refuses the preview by name, because the agent would read other text than the reviewed one. So does `.mcp.json` when a Claude step uses servers from it. A changed prompt file is no reason: Vela sends the reviewed text from the project folder, not the one in the worktree. A working directory that the base commit does not have refuses too.
 
 ## Running in it
 
