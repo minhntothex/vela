@@ -34,7 +34,7 @@ The preview shows the branch and base commit, and warns about what is not in the
 
 ## Review, commit and push
 
-Available on a run with a worktree once the run is completed, failed or cancelled, has no uncertain attempt and nothing works in the worktree. Vela holds the lease meanwhile.
+Available on a run with a worktree once the run is completed, failed or cancelled, has no uncertain attempt and nothing works in the worktree. Vela holds the lease while it prepares and while it commits or pushes, not while the user reads. A review is out of date as soon as something changes, and the approval then refuses.
 
 1. **Prepare.** Vela reads `HEAD` into a temporary index, adds all files that are not ignored, and writes the tree. A nested repository, an unreadable file or a value that Vela treats as a credential refuses, with the path. No change means nothing to commit.
 2. **Show.** The files and the difference from the base commit to the tree, commits that steps already made, the branch, the message, and the identity with its source. Binary files show their size. A shortened difference says so and gives the number of hidden lines.
@@ -44,6 +44,9 @@ Available on a run with a worktree once the run is completed, failed or cancelle
 
 Two things refuse or warn before a push. A change with files that Git LFS stores is not pushed, because the upload of their content is the `pre-push` hook's work and the remote would get pointers without content. The review says to push such a branch from a terminal. And if the base commit is not on the remote, the push also sends the user's own earlier commits: the review lists them, says how many there are and that Vela did not check them, and the approval covers their number.
 
+**What a push can send without a commit by Vela.** If there is nothing to commit but steps have made commits, the same review pushes the tip of the branch. Vela searches those commits for credentials too. Files that are not committed do not go along, and the question says how many there are.
+
+**A commit that was made stays made.** If the push, the record of it or the update of the worktree's index fails afterwards, the answer names the commit and says what is missing. A push that was cancelled or timed out counts as unknown: it may have arrived, and pushing again is safe.
 
 Each publication is recorded with the run: parent, commit, tree, name, email, message, and the remote and result of a push. After a commit the workspace no longer matches the run's checkpoint, so a linked rerun is refused. The review says so.
 
