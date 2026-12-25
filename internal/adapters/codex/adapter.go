@@ -206,6 +206,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		result, err = executor.Result{Status: executor.Failed, Reason: string(turnRefused)}, nil
 	}
 	if err == nil {
+		if result.UsageLimit.Kind == executor.LimitUsage && ctx.Err() == nil {
+			s.readReset(ctx, &result.UsageLimit)
+		}
 		terminal = &result
 	}
 	return err

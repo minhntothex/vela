@@ -9,12 +9,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/executor"
 )
 
 const maxEarly = 32
+
+// limitTimeout covers the one read of the rate limits after a usage limit.
+const limitTimeout = 5 * time.Second
 
 var errProtocol = errors.New("invalid Codex App Server message")
 
@@ -80,6 +84,8 @@ type state struct {
 	finalID, finalText string
 	serverRequests     map[string]struct{}
 	failure            string
+	// errorInfo is the code of the last error that Codex did not retry.
+	errorInfo json.RawMessage
 	// started names the server of each start-up notice, empty when unreadable.
 	started []string
 }
@@ -219,6 +225,68 @@ func providerMessage(raw json.RawMessage) string {
 		return strings.TrimSpace(detail.Message)
 	}
 	return ""
+}
+
+// errorInfo returns codexErrorInfo of a turn error, or nil.
+func errorInfo(raw json.RawMessage) json.RawMessage {
+	var detail struct{ CodexErrorInfo json.RawMessage }
+	if !object(raw, &detail) || string(detail.CodexErrorInfo) == "null" {
+		return nil
+	}
+	return detail.CodexErrorInfo
+}
+
+func limitKind(info json.RawMessage) executor.LimitKind {
+	var code string
+	if json.Unmarshal(info, &code) != nil {
+		return "" // Absent, or an object, which names another kind of error.
+	}
+	switch code {
+	case "usageLimitExceeded":
+		return executor.LimitUsage
+	case "apiKeySpendLimitExceeded", "projectSpendLimitExceeded",
+		"organizationSpendLimitExceeded", "gatewaySpendLimitExceeded":
+		return executor.LimitCredits
+	}
+	return ""
+}
+
+// readReset asks when a usage limit ends, which the turn's error does not say.
+// Every failure leaves limit as it was.
+func (s *state) readReset(ctx context.Context, limit *executor.UsageLimit) {
+	ctx, cancel := context.WithTimeout(ctx, limitTimeout)
+	defer cancel()
+	if s.send(ctx, request(limitRequest, "account/rateLimits/read", nil)) != nil {
+		return
+	}
+	f, err := s.wait(ctx, "n:"+strconv.Itoa(limitRequest))
+	type window struct {
+		UsedPercent float64
+		ResetsAt    int64
+	}
+	var read struct {
+		RateLimits *struct {
+			Primary, Secondary   *window
+			RateLimitReachedType string
+		}
+	}
+	if err != nil || len(f.Error) != 0 || !object(f.Result, &read) || read.RateLimits == nil {
+		return
+	}
+	if strings.HasSuffix(read.RateLimits.RateLimitReachedType, "credits_depleted") {
+		limit.Kind = executor.LimitCredits
+	}
+	var latest int64
+	for _, w := range []*window{read.RateLimits.Primary, read.RateLimits.Secondary} {
+		if w == nil || w.UsedPercent < 100 {
+			continue
+		}
+		if w.ResetsAt <= 0 {
+			return // The unknown reset may be the later one.
+		}
+		latest = max(latest, w.ResetsAt)
+	}
+	limit.ResetsAt = executor.ResetTime(latest, time.Now())
 }
 
 func (s *state) decodeReply(f frame, dst any) error {
@@ -400,6 +468,11 @@ func (s *state) event(f frame, permission bool, cause error) (executor.Result, b
 	switch *f.Method {
 	case "error":
 		s.failure = providerMessage(params.Error)
+		// Decoded apart from params: an odd willRetry must not fail the turn.
+		var retry struct{ WillRetry *bool }
+		if json.Unmarshal(f.Params, &retry) == nil && retry.WillRetry != nil && !*retry.WillRetry {
+			s.errorInfo = errorInfo(params.Error)
+		}
 		s.emit(executor.Event{Kind: executor.Diagnostic, Text: "Codex reported a turn error"})
 	case "item/completed":
 		var item struct {
@@ -440,7 +513,12 @@ func (s *state) event(f frame, permission bool, cause error) (executor.Result, b
 			if msg := providerMessage(params.Turn.Error); msg != "" {
 				s.failure = msg
 			}
-			return executor.Result{Status: executor.Failed, Reason: "Codex turn failed"}, true, nil
+			info := errorInfo(params.Turn.Error)
+			if info == nil {
+				info = s.errorInfo
+			}
+			return executor.Result{Status: executor.Failed, Reason: "Codex turn failed",
+				UsageLimit: executor.UsageLimit{Kind: limitKind(info)}}, true, nil
 		default:
 			return executor.Result{Status: executor.Interrupted, Reason: "Codex turn interrupted"}, true, nil
 		}

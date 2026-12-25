@@ -37,6 +37,8 @@ const (
 	// IDs 0 to 3 are initialize, thread/start, turn/start and turn/interrupt.
 	configRequest = 4
 	listRequest   = 5
+	// The listing takes one ID for each page.
+	limitRequest = listRequest + maxServerPages
 )
 
 // query sends one request that a switch depends on. Every failure refuses the

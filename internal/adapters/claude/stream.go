@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/executor"
@@ -64,6 +65,7 @@ type turn struct {
 	acknowledged     bool
 	streamed         string
 	streamedOverflow bool
+	resetsAt         int64 // Of the last rejected rate limit event.
 }
 
 func (t *turn) reject() bool {
@@ -197,11 +199,13 @@ func (t *turn) consume(line []byte) bool {
 			}
 			t.send(executor.Event{Kind: executor.PartialText, Text: d.Text})
 		}
+	case "rate_limit_event":
+		t.rateLimit(line)
 	case "result":
 		if f.SessionID == "" || f.IsError == nil || f.Subtype == "" {
 			return t.reject()
 		}
-		result := t.decodeResult(f)
+		result := t.decodeResult(f, line)
 		t.result = &result
 		return false
 	}
@@ -210,7 +214,45 @@ func (t *turn) consume(line []byte) bool {
 
 const permissionDenied = "Claude Code tool permission denied"
 
-func (t *turn) decodeResult(f frame) executor.Result {
+// rateLimit and usageLimit decode apart from frame: a field of an unexpected
+// type means that nothing is known, not that the stream is invalid.
+func (t *turn) rateLimit(line []byte) {
+	var event struct {
+		Info struct {
+			Status   string
+			ResetsAt int64
+		} `json:"rate_limit_info"`
+	}
+	// The error is ignored on purpose: a rejected event with a malformed time
+	// still replaces the earlier one, and leaves the time unknown.
+	_ = json.Unmarshal(line, &event)
+	if event.Info.Status == "rejected" {
+		t.resetsAt = event.Info.ResetsAt
+	}
+}
+
+func (t *turn) usageLimit(line []byte) executor.UsageLimit {
+	var result struct {
+		Status int    `json:"api_error_status"`
+		Code   string `json:"api_error"`
+	}
+	var limit executor.UsageLimit
+	if json.Unmarshal(line, &result) != nil {
+		return limit
+	}
+	switch {
+	case result.Code == "usage_limit_reached" && result.Status == 429:
+		limit.Kind = executor.LimitUsage
+	case result.Code == "credits_required":
+		limit.Kind = executor.LimitCredits
+	default:
+		return limit
+	}
+	limit.ResetsAt = executor.ResetTime(t.resetsAt, time.Now())
+	return limit
+}
+
+func (t *turn) decodeResult(f frame, line []byte) executor.Result {
 	switch {
 	case t.denied:
 		return executor.Result{Status: executor.Failed, Reason: permissionDenied}
@@ -228,7 +270,11 @@ func (t *turn) decodeResult(f frame) executor.Result {
 		if t.failure == "" && *f.IsError {
 			t.failure = strings.TrimSpace(f.Result)
 		}
-		return executor.Result{Status: executor.Failed, Reason: "Claude Code reported failure"}
+		result := executor.Result{Status: executor.Failed, Reason: "Claude Code reported failure"}
+		if *f.IsError {
+			result.UsageLimit = t.usageLimit(line)
+		}
+		return result
 	case strings.TrimSpace(f.Result) == "" || (f.Stop != "" && f.Stop != "end_turn"):
 		return executor.Result{Status: executor.Failed, Reason: "Claude Code returned an incomplete response"}
 	default:
