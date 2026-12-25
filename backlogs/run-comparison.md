@@ -21,4 +21,4 @@ The comparison is read-only. It changes neither run, starts nothing and approves
 - More than two runs, runs of different workflows, and a verdict on which run is better.
 - Workspace changes between runs. The diff viewer belongs to [Git and PR integrations](git-and-pr-integrations.md).
 
-**First question:** How should steps be matched when their IDs, order or loop rounds differ between two workflow versions?
+**Design:** [Run comparison](../docs/design/run-comparison.md) answers how steps are matched when two versions differ.

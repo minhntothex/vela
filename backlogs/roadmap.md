@@ -56,8 +56,8 @@ Fixes only. See the [steps](../docs/steps.md#long-codex-messages-and-steady-inte
 
 One release, not split into minor versions, in this order. Each feature gets its own analysis and plan before it is built.
 
-- [Usage limit handling](usage-limit-handling.md)
-- [Run comparison](run-comparison.md)
+- [Usage limit handling](usage-limit-handling.md). [Design](../docs/design/usage-limits.md).
+- [Run comparison](run-comparison.md). [Design](../docs/design/run-comparison.md).
 - [Worktrees and approved commits](git-and-pr-integrations.md#worktrees-and-approved-commits): a worktree per run, and commit and push only after an approval bound to the exact diff. The rest of Git and PR integrations stays in Next.
 - [Commit identity](commit-identity.md)
 - [Single step test](single-step-test.md), after worktrees, so that a step that writes can be tried outside the real workspace.

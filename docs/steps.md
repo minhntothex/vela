@@ -253,3 +253,24 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). It was built on the `ui
 | U22 | C4 | U21 | The workflow list, editor, YAML view and Run dialog follow the Console look. | Accepted in `1a82555` |
 | U23 | C3 | U20 | Projects, Agents and Settings follow the Console look. | Accepted in `a4d8fab` |
 | U24 | C4 | U22, U23 | Documentation matches, and all checks of U9 pass again, with the performance profile. | Merged at `92f14a2`. Go tests, 322 interface tests and the four window smokes pass. The [performance profile](perf.md#redesigned-interface) meets the budgets, except that log scrolling stays just under 60 FPS. |
+
+## Usage limits
+
+For v3.0.0. [Design](design/usage-limits.md).
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| Q1 | C1 | Design | Both adapters report a usage or credit limit with its reset time, from sanitized fixtures. Missing or malformed data means an unknown time, never an invalid stream. Other failures are unchanged. | Active |
+| Q2 | C1 | Q1 | A limit pauses the run at its step with the attempt kept, and Resume continues it, also after a restart. Protected steps, cancel, pause and uncertain attempts follow the design. The run detail and the notification name the limit. | Planned |
+| Q3 | C1 | Q2 | The run page, lists and confirmation show the limit in both themes and at 640×520. | Planned |
+| Q4 | C1 | Q2 | Automatic resume follows every rule in the design, tested with a fake clock. A failed rule leaves the run paused and names the rule. | Planned |
+| Q5 | C1 | Q3, Q4 | The Run dialog offers the choice, the run page shows and cancels the plan, and the guides match. | Planned |
+
+## Run comparison
+
+For v3.0.0. [Design](design/run-comparison.md).
+
+| Step | Owner | After | Acceptance | Status |
+|---|---|---|---|---|
+| R1 | C2 | Design | The backend matches steps, decides equality and compares lines as designed. Missing, redacted, shortened and binary content is never reported as the same. The monitor's resolved inputs are unchanged. | Active |
+| R2 | C2 | R1 | The page opens from a run, works by keyboard, in both themes and at 640×520, and the guides match. | Planned |

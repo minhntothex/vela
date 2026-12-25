@@ -25,16 +25,10 @@ Auto-resume never answers for the user. Workflow approvals and agent permission 
 
 ## Known facts
 
-Checked on 2026-12-25 in the documentation and code, without reaching a real limit.
-
-- Claude's [`rate_limit_event`](https://code.claude.com/docs/en/agent-sdk/typescript) has a `rate_limit_info` with a `status` of `allowed`, `allowed_warning` or `rejected`. `resetsAt` is an optional number with no documented unit. Only `rejected` is a limit that stops work.
-- The same event can carry the error code `credits_required`: the session cannot continue until the user buys credits. Waiting may not help, so this case never resumes automatically.
-- Vela's Claude adapter ignores the event. Its [tests](../internal/adapters/claude/stream_test.go) cover it only as trailing metadata after a result.
-- What Codex reports has not been checked.
-- The engine can retry a failed step automatically only if told that the step is repeatable. The app never says so today, so every retry is manual.
+Measured on 2026-12-25. Both CLIs report a limit in a machine-readable form, and both give reset times in Unix seconds. The captures, their gaps and the design are in [Usage limits](../docs/design/usage-limits.md).
 
 ## Not in scope
 
 Reading a CLI's login token, calling undocumented usage endpoints, switching to another account, agent or model, and buying credits. Usage totals belong to [usage analytics](usage-analytics.md).
 
-**First question:** What does each CLI send when a real limit stops a turn, and in which unit is the reset time? Without a captured example from both, only the manual pause is safe to build.
+**Still to capture:** a `rejected` event from Claude Code and a failed App Server turn from Codex. Until then a missing reset time reads as unknown.
