@@ -10,6 +10,8 @@ import type {
   RunRequest,
   RunResult,
   StepControlRequest,
+  WorktreeRemoval,
+  WorktreeUsage as WorktreeUsageSummary,
 } from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type ApprovalSummary, type StepDetail } from '../../src/bindings/github.com/minhntothex/vela/internal/storage/models'
 import { StepType } from '../../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
@@ -248,3 +250,20 @@ export const CancelAutoResume = serve((runID: string): void => {
     emit('vela:auto-resume', runID)
   }
 })
+
+export const RemoveWorktree = serve((runID: string): WorktreeRemoval => {
+  const run = findRun(runID)
+  const worktree = run.detail.worktree
+  if (!worktree) throw new Error('This run does not have a Git worktree.')
+  if (worktree.missing) throw new Error('The worktree is already gone.')
+  worktree.missing = true
+  changed(run)
+  return { branch: worktree.branch, branchKept: true }
+})
+
+export const WorktreeUsage = serve((): WorktreeUsageSummary =>
+  ({ folder: '/Users/demo/Library/Application Support/Vela/worktrees', count: 3, bytes: 412_000_000, unlisted: 1 }))
+
+export const ShowWorktree = serve((_runID: string): void => notSimulated('opening a folder in Finder'))
+
+export const ShowWorktreesFolder = serve((): void => notSimulated('opening a folder in Finder'))
