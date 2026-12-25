@@ -52,6 +52,17 @@ Each publication is recorded with the run: parent, commit, tree, name, email, me
 
 Repository hooks such as `pre-commit` do not run, because they could change the approved content. The review says so when the repository has one. A push does not run `pre-push`.
 
+### The review page
+
+The review has its own page, `#/review/<run id>`, because a difference needs the width of the window. The run page leads to it with **Review changes** in the worktree panel.
+
+- **From top to bottom:** the branch and base commit, what Vela already published for this run, commits that steps made with their authors, the changed files, and the approval. A file is closed until it is opened, and its difference is read then.
+- **The approval** has the message, the identity and the destination. The message starts empty and nothing is pushed unless a remote is chosen, so the shortest way never sends anything away.
+- **A refresh keeps** the message, the identity and the destination as far as they still exist. Files that were open close, because their content may be different.
+- **After a commit** the page says what was made and what became of the push, then reads the change again. The next push needs that new review.
+- **Leaving the page** does not stop a commit or push. Its record is on the run.
+- **An interrupted run** has not ended: it can still be continued. So it offers neither the review nor the removal.
+
 ## Commit identity
 
 - Settings keeps a list of name and email pairs. A project can choose one.
