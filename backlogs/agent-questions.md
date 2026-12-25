@@ -11,4 +11,4 @@ Let an agent ask the user a question in the middle of a step. V1 handles permiss
 - Define a timeout and what happens when nobody answers, so an unattended run cannot wait forever.
 - Keep it distinct from approvals. An answer never approves a protected action.
 
-**First question:** Which CLI exposes a question in a form Vela can answer and verify, and what should an unanswered question do to the step?
+**Decided** in the [design](../docs/design/agent-questions.md).

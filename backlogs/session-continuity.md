@@ -11,4 +11,4 @@ Let a later step continue an earlier agent session. V1 starts every step cold: C
 - Fall back to a cold start with a visible notice when the CLI cannot resume, or fail the step if the workflow requires continuity.
 - State how long session transcripts are kept and where. Do not store them in the run history by default.
 
-**First question:** How can a resumed session stay bounded and auditable? The frozen definition, prompt capture and artifact checks assume one clean prompt per attempt.
+**Decided** in the [design](../docs/design/session-continuity.md).
