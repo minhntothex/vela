@@ -11,6 +11,8 @@ A test runs one agent or command step of a saved, reviewed workflow with sample 
 - **A disabled step cannot be tested.** Enable it and save first.
 - **A test never retries and is never continued.** It has one attempt. A failure or a usage limit ends it as failed. After a pause or a restart of Vela it can only be cancelled. Test again from the workflow page.
 - **A step in a loop is tested once**, as in the reviewed workflow, without rounds.
+- **A step that continues a session starts a new one in a test.** The preview says so. No session of a real run is touched.
+- **A test cannot be paused.** It has no next step to pause before.
 
 ## What is stored
 
@@ -51,7 +53,7 @@ The preview and the native confirmation say **Test of step NAME**, and:
 ## Kept apart from real runs
 
 - Lists, the run page and notifications label a test with its step. History can show all runs, only real runs or only tests.
-- Resume, Retry, Skip, Rerun from a step, Run again and automatic resume are refused in the backend and not offered. Cancel works.
+- Pause, Resume, Retry, Skip, Rerun from a step, Run again and automatic resume are refused in the backend and not offered. Cancel works.
 - A test has no approvals, and nothing links to it as a parent. It is never offered for run comparison.
 
 ## Not in scope
