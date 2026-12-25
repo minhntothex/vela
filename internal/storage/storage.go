@@ -143,6 +143,11 @@ var migrations = []string{
 		UNIQUE(name,email)
 	) STRICT;
 	ALTER TABLE projects ADD COLUMN identity_id TEXT REFERENCES commit_identities(id);`,
+	// Session ID and source attempt for agent session continuity.
+	`ALTER TABLE step_attempts ADD COLUMN session_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE step_attempts ADD COLUMN continued_run_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE step_attempts ADD COLUMN continued_step_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE step_attempts ADD COLUMN continued_attempt_id TEXT NOT NULL DEFAULT '';`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

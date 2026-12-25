@@ -111,7 +111,7 @@ func (s *state) handshake(ctx context.Context) (string, error) {
 }
 
 // initialize opens a thread that holds no more than the switches of a allow.
-func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, a Adapter) error {
+func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, a Adapter, sess executor.Session) error {
 	codexHome, err := s.handshake(ctx)
 	if err != nil {
 		return err
@@ -123,11 +123,17 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 	// The thread is read-only even for a step that writes: Codex records a
 	// writable thread's project as trusted in the user's configuration, then
 	// starts that project's MCP servers. turn/start applies the write sandbox.
-	params := map[string]any{"cwd": cwd, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "on-request", "config": config}
+	params := map[string]any{"cwd": cwd, "ephemeral": !sess.Keep, "sandbox": "read-only", "approvalPolicy": "on-request", "config": config}
 	if a.Model != "" {
 		params["model"] = a.Model
 	}
-	if err := s.send(ctx, request(1, "thread/start", params)); err != nil {
+	method := "thread/start"
+	if sess.From != "" {
+		method = "thread/fork"
+		params["threadId"] = sess.From
+		params["excludeTurns"] = true
+	}
+	if err := s.send(ctx, request(1, method, params)); err != nil {
 		return err
 	}
 	var started struct {
@@ -147,6 +153,9 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 		return err
 	}
 	if len(f.Error) != 0 {
+		if sess.From != "" && strings.Contains(strings.ToLower(providerMessage(f.Error)), "no rollout found") {
+			return sessionUnavailable
+		}
 		return threadRejected
 	}
 	if !object(f.Result, &started) {
@@ -155,6 +164,12 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 	if strings.TrimSpace(started.Thread.ID) == "" || started.Sandbox.Type != "readOnly" ||
 		started.ApprovalPolicy != "on-request" {
 		return errors.New("Codex did not confirm thread and requested sandbox policy")
+	}
+	if (sess.Keep || sess.From != "") && !executor.ValidSessionID(started.Thread.ID) {
+		return errors.New("Codex reported an invalid thread ID")
+	}
+	if sess.From != "" && started.Thread.ID == sess.From {
+		return refusal("Codex reused the source thread instead of forking")
 	}
 	// Older or minimal replies may omit cwd. Any supplied echo must
 	// identify the requested directory, including through macOS symlinks.

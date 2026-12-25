@@ -159,14 +159,16 @@ type ReusedAttemptRef struct {
 }
 
 type AttemptDetail struct {
-	ID         string            `json:"id"`
-	Number     int               `json:"number"`
-	Status     Status            `json:"status"`
-	Reason     string            `json:"reason,omitempty"`
-	Uncertain  bool              `json:"uncertain,omitempty"`
-	StartedAt  string            `json:"startedAt,omitempty"`
-	FinishedAt string            `json:"finishedAt,omitempty"`
-	Artifacts  []ArtifactSummary `json:"artifacts"`
+	ID            string            `json:"id"`
+	Number        int               `json:"number"`
+	Status        Status            `json:"status"`
+	Reason        string            `json:"reason,omitempty"`
+	Uncertain     bool              `json:"uncertain,omitempty"`
+	StartedAt     string            `json:"startedAt,omitempty"`
+	FinishedAt    string            `json:"finishedAt,omitempty"`
+	SessionID     string            `json:"sessionId,omitempty"`
+	ContinuedFrom *ReusedAttemptRef `json:"continuedFrom,omitempty"`
+	Artifacts     []ArtifactSummary `json:"artifacts"`
 }
 
 type ArtifactSummary struct {
@@ -707,7 +709,8 @@ WHERE r.run_id=?`, runID).Scan(
 
 	stepRows, err := tx.QueryContext(ctx, `SELECT s.step_id, s.position, s.kind, s.disabled, s.status,
  coalesce(a.attempt_id,''), coalesce(a.status,''), coalesce(a.reason,''), coalesce(a.uncertain,0),
- coalesce(a.limit_kind,''), coalesce(a.limit_resets_ms,0), coalesce(a.limit_changed_workspace,0)
+ coalesce(a.limit_kind,''), coalesce(a.limit_resets_ms,0), coalesce(a.limit_changed_workspace,0),
+ coalesce(a.session_id,''), coalesce(a.continued_run_id,''), coalesce(a.continued_step_id,''), coalesce(a.continued_attempt_id,'')
 FROM step_runs s LEFT JOIN step_attempts a USING(run_id,step_id)
 WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 	if err != nil {
@@ -726,8 +729,10 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 		var attemptStatus Status
 		var uncertain bool
 		var limit UsageLimit
+		var sessionID, cRun, cStep, cAttempt string
 		if err := stepRows.Scan(&stepID, &pos, &kind, &disabled, &stepStatus, &attemptID, &attemptStatus, &reason, &uncertain,
-			&limit.Kind, &limit.ResetsMS, &limit.ChangedWorkspace); err != nil {
+			&limit.Kind, &limit.ResetsMS, &limit.ChangedWorkspace,
+			&sessionID, &cRun, &cStep, &cAttempt); err != nil {
 			return RunDetail{}, err
 		}
 		if len(detail.Steps) == 0 || detail.Steps[len(detail.Steps)-1].StepID != stepID {
@@ -765,7 +770,7 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 			if arts == nil {
 				arts = []ArtifactSummary{}
 			}
-			cur.Attempts = append(cur.Attempts, AttemptDetail{
+			ad := AttemptDetail{
 				ID:         attemptID,
 				Number:     len(cur.Attempts) + 1,
 				Status:     attemptStatus,
@@ -774,7 +779,14 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 				StartedAt:  times.startedAt,
 				FinishedAt: times.finishedAt,
 				Artifacts:  arts,
-			})
+			}
+			if executor.ValidSessionID(sessionID) {
+				ad.SessionID = sessionID
+			}
+			if cRun != "" && cStep != "" && cAttempt != "" {
+				ad.ContinuedFrom = &ReusedAttemptRef{RunID: cRun, StepID: cStep, AttemptID: cAttempt}
+			}
+			cur.Attempts = append(cur.Attempts, ad)
 			if pos == detail.NextStep {
 				limit.StepID, limit.Agent = stepID, cur.Agent
 				latest = limit

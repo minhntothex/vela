@@ -96,6 +96,7 @@ type Step struct {
 
 	Agent      string `yaml:"agent,omitempty"`
 	Profile    string `yaml:"profile,omitempty"`
+	Continue   string `yaml:"continue,omitempty" json:",omitempty"`
 	Prompt     string `yaml:"prompt,omitempty"`
 	PromptFile string `yaml:"prompt_file,omitempty"`
 

@@ -3,6 +3,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/minhntothex/vela/internal/process"
@@ -10,6 +11,39 @@ import (
 
 // ErrCleanup requires retaining workspace ownership until cleanup is verified.
 var ErrCleanup = process.ErrCleanup
+
+// SessionUnavailable is the fixed failure sentence when a session to continue
+// cannot be opened or no longer exists.
+const SessionUnavailable = "The session to continue is no longer available"
+
+// ErrSessionUnavailable marks a definite failure because the session to
+// continue cannot be opened or is no longer available.
+var ErrSessionUnavailable = errors.New(SessionUnavailable)
+
+// Session requests session persistence and/or continuation for an agent attempt.
+type Session struct {
+	Keep bool
+	From string
+}
+
+// ValidSessionID reports whether id is 1 to 128 ASCII letters, digits, hyphens
+// or underscores, starting with a letter or digit.
+func ValidSessionID(id string) bool {
+	if len(id) < 1 || len(id) > 128 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		alnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if i == 0 && !alnum {
+			return false
+		}
+		if !alnum && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
 
 // AttemptKey is assigned before dispatch. A retry gets a new AttemptID.
 type AttemptKey struct {
@@ -22,6 +56,7 @@ type Attempt struct {
 	Key       AttemptKey
 	Workspace string
 	Prompt    string
+	Session   Session
 	// ProviderError accepts untrusted diagnostics only for immediate redaction.
 	ProviderError func(string)
 }
@@ -94,6 +129,7 @@ type Result struct {
 	Status        Status
 	FinalResponse string
 	Reason        string
+	Session       string     // Completed only, when Session.Keep was requested.
 	UsageLimit    UsageLimit // Failed only. The zero value is no limit.
 }
 

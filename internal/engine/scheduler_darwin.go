@@ -197,6 +197,7 @@ func (s *Scheduler) scanContext(ctx context.Context) (context.Context, context.C
 
 func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out Execution, start int, prepared *workflow.ResolvedStep) (Execution, error) {
 	d := snap.Version.Definition
+	keepSessions := d.KeepSessions()
 	reviewedOnly := s.reviewedContextOnly(ctx, snap)
 	if reviewedOnly {
 		prepared = nil
@@ -337,12 +338,48 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		if step.Timeout == 0 {
 			step.Timeout = snap.Frozen.DefaultTimeout
 		}
-		beginCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		if decision != nil {
-			err = s.Snapshots.BeginConditionalAttempt(beginCtx, key, checkpoint.LastSequence, *decision)
-		} else {
-			err = s.Snapshots.BeginAttempt(beginCtx, key)
+		var session executor.Session
+		var continued *executor.AttemptKey
+		var sessionLog string
+		var sessionUnavailable bool
+		if step.Type == workflow.Agent {
+			session.Keep = keepSessions[step.ID]
+			if step.Continue != "" {
+				stepStatus := make(map[string]Status, len(out.Steps))
+				for _, sr := range out.Steps {
+					stepStatus[sr.StepID] = sr.Status
+				}
+				sourceStep, srcErr := d.ContinueSource(step.ID, func(id string) bool { return stepStatus[id] == Completed })
+				switch {
+				case srcErr != nil:
+					sessionUnavailable = true
+				case sourceStep == "":
+					sessionLog = "Starting a new session: no previous round to continue."
+				case stepStatus[sourceStep] == Skipped:
+					sessionLog = "Starting a new session: step " + sourceStep + " was skipped."
+				default:
+					sid, srcKey, lookupErr := s.Snapshots.StepSession(context.WithoutCancel(ctx), out.ID, sourceStep)
+					if lookupErr != nil {
+						return out.finishPending(ctx, s.Snapshots, record, Failed, lookupErr)
+					}
+					if srcKey.AttemptID != "" {
+						continued = &srcKey
+					}
+					if sid == "" {
+						sessionUnavailable = true
+					} else {
+						session.From = sid
+						sessionLog = "Continuing the session of " + sourceStep + "."
+					}
+				}
+			}
 		}
+		beginCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		err = s.Snapshots.BeginAttemptWithOptions(beginCtx, key, storage.BeginAttemptOptions{
+			Decision:  decision,
+			Sequence:  checkpoint.LastSequence,
+			Continued: continued,
+		})
 		stop()
 		if err != nil {
 			return out.pendingError(record, err)
@@ -350,8 +387,15 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		record.Status = Running
 		record.Attempts = append(record.Attempts, Attempt{ID: key.AttemptID, Status: Running})
 		latest := &record.Attempts[len(record.Attempts)-1]
-		attempt := executor.Attempt{Key: key, Workspace: snap.Frozen.Workspace, Prompt: resolved.Prompt}
-		outputs, status, err := s.execute(ctx, step, attempt, resolved.Args)
+		var outputs []artifacts.Metadata
+		var status Status
+		var sessionID string
+		if sessionUnavailable {
+			status, err = Failed, fmt.Errorf("%w: %w", errDefiniteFailure, executor.ErrSessionUnavailable)
+		} else {
+			attempt := executor.Attempt{Key: key, Workspace: snap.Frozen.Workspace, Prompt: resolved.Prompt, Session: session}
+			outputs, status, sessionID, err = s.execute(ctx, step, attempt, resolved.Args, sessionLog)
+		}
 		if err != nil {
 			outputs = nil
 		}
@@ -366,13 +410,13 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			status, err, outputs = Failed, errors.Join(err, scanErr), nil
 		}
 		_, outputFailure := artifacts.OutputFailure(err)
-		options := storage.OutcomeOptions{Workspace: fp, Uncertain: scanErr != nil || errors.Is(err, executor.ErrCleanup) || err != nil && !errors.Is(err, errDefiniteFailure) && !outputFailure}
+		options := storage.OutcomeOptions{Workspace: fp, Session: sessionID, Uncertain: scanErr != nil || errors.Is(err, executor.ErrCleanup) || err != nil && !errors.Is(err, errDefiniteFailure) && !outputFailure}
 		// A limit pauses for Resume instead of retrying. A step that an approval
 		// protects cannot be run again in place, so it stays failed.
 		var limit storage.UsageLimitError
 		limited := status == Failed && !options.Uncertain && errors.As(err, &limit)
 		options.PauseAtLimit = limited && !protected(d, step.ID) && snap.Frozen.Test == nil
-		if status == Failed && !options.Uncertain && !limited && step.Retry != nil && countedAttempts(record.Attempts) < step.Retry.MaxAttempts &&
+		if status == Failed && !options.Uncertain && !limited && !errors.Is(err, executor.ErrSessionUnavailable) && step.Retry != nil && countedAttempts(record.Attempts) < step.Retry.MaxAttempts &&
 			ctx.Err() == nil && s.Repeatable != nil && s.Repeatable(out.ID, d.SourceID(step.ID)) && !protected(d, step.ID) {
 			prior, readErr := s.Snapshots.LoadCheckpoint(ctx, out.ID)
 			options.AutoRetry = readErr == nil && prior.Workspace == fp
@@ -485,10 +529,10 @@ func stopStatus(step workflow.Step, err error) Status {
 	return status
 }
 
-func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt executor.Attempt, args []string) (outputs []artifacts.Metadata, status Status, err error) {
+func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt executor.Attempt, args []string, sessionLog string) (outputs []artifacts.Metadata, status Status, sessionID string, err error) {
 	capture, err := s.Artifacts.Begin(attempt, step.Outputs)
 	if err != nil {
-		return nil, Failed, err
+		return nil, Failed, "", err
 	}
 	defer func() {
 		if closeErr := capture.Close(); closeErr != nil {
@@ -507,7 +551,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		OnEntry: onEntry,
 	})
 	if err != nil {
-		return nil, Failed, err
+		return nil, Failed, "", err
 	}
 	var logMu sync.Mutex
 	var logErr error
@@ -533,9 +577,13 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			if status == Completed {
 				status = Failed
 				outputs = nil
+				sessionID = ""
 			}
 		}
 	}()
+	if sessionLog != "" {
+		recordLogErr(logWriter.WriteEntry(string(executor.Activity), sessionLog))
+	}
 	if step.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, step.Timeout)
@@ -548,7 +596,7 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 	switch step.Type {
 	case workflow.Agent:
 		if s.Adapter == nil {
-			return nil, Failed, errors.New("missing agent configuration")
+			return nil, Failed, "", errors.New("missing agent configuration")
 		}
 		secrets := append([]string{attempt.Prompt, attempt.Workspace}, s.LogSecrets...)
 		attempt.ProviderError = func(text string) { diagnostic = redact.Provider(text, secrets...) }
@@ -570,10 +618,10 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			if diagnostic.Error() != "" {
 				err = fmt.Errorf("%w: %w", err, diagnostic)
 			}
-			return nil, errorStatus(err), err
+			return nil, errorStatus(err), "", err
 		}
-		// A limit without a message has a fixed reason of its own.
-		if result.Status == executor.Failed && diagnostic.Error() == "" && result.UsageLimit.Kind == "" {
+		// A limit or missing session has a fixed reason of its own.
+		if result.Status == executor.Failed && diagnostic.Error() == "" && result.UsageLimit.Kind == "" && result.Reason != executor.SessionUnavailable {
 			diagnostic = redact.Provider(result.Reason, secrets...)
 			result.Reason = "" // Never propagate the unsanitized fallback.
 		}
@@ -592,47 +640,50 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		result = cmd.Terminal.Result
 		known = cmd.ExitCode != nil
 		if cmd.CleanupFailed {
-			return nil, Failed, fmt.Errorf("%w: %s", executor.ErrCleanup, result.Reason)
+			return nil, Failed, "", fmt.Errorf("%w: %s", executor.ErrCleanup, result.Reason)
 		}
 		input.Stdout = artifacts.Text{Value: cmd.Stdout.Text, Truncated: cmd.Stdout.Truncated}
 	default:
-		return nil, Failed, errors.New("unsupported execution step")
+		return nil, Failed, "", errors.New("unsupported execution step")
 	}
 	recordLogErr(logWriter.Close())
 	// A limit the provider reported stays definite when the deadline passes
 	// after it. A cancel still wins.
 	limit := result.UsageLimit
 	if err := ctx.Err(); err != nil && (limit.Kind == "" || !errors.Is(err, context.DeadlineExceeded)) {
-		return nil, errorStatus(err), err
+		return nil, errorStatus(err), "", err
 	}
 	if limit.Kind != "" {
 		err = fmt.Errorf("%w: %w", errDefiniteFailure, storage.UsageLimitError{Limit: limit})
 		if diagnostic.Error() != "" {
 			err = fmt.Errorf("%w: %w", err, diagnostic)
 		}
-		return nil, Failed, err
+		return nil, Failed, "", err
 	}
 	if result.Status != executor.Completed {
+		if result.Status == executor.Failed && result.Reason == executor.SessionUnavailable {
+			return nil, Failed, "", fmt.Errorf("%w: %w", errDefiniteFailure, executor.ErrSessionUnavailable)
+		}
 		err = fmt.Errorf("%s: %s", result.Status, result.Reason)
 		if result.Status == executor.Failed && diagnostic.Error() != "" {
-			return nil, Failed, fmt.Errorf("%w: %w", errDefiniteFailure, diagnostic)
+			return nil, Failed, "", fmt.Errorf("%w: %w", errDefiniteFailure, diagnostic)
 		}
 		if result.Status == executor.Failed && known {
 			err = fmt.Errorf("%w: %s", errDefiniteFailure, result.Reason)
 		}
-		return nil, Status(result.Status), err
+		return nil, Status(result.Status), "", err
 	}
 	if getLogErr() != nil {
-		return nil, Failed, nil
+		return nil, Failed, "", nil
 	}
 	outputs, err = capture.Publish(input)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, errorStatus(ctx.Err()), errors.Join(err, ctx.Err())
+			return nil, errorStatus(ctx.Err()), "", errors.Join(err, ctx.Err())
 		}
-		return nil, Failed, err
+		return nil, Failed, "", err
 	}
-	return outputs, Completed, nil
+	return outputs, Completed, result.Session, nil
 }
 
 // stdoutLimit keeps as much stdout as the artifact store accepts, only for a

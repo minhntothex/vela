@@ -48,6 +48,8 @@ func checkYAMLTypes(root *yaml.Node) error {
 		return checkSequence("steps", value, func(step *yaml.Node) error {
 			return checkFields(step, func(key string, value *yaml.Node) error {
 				switch key {
+				case "continue":
+					return checkString(key, value)
 				case "outputs":
 					return checkFields(value, func(_ string, output *yaml.Node) error {
 						return checkFields(output, func(field string, v *yaml.Node) error {

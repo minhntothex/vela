@@ -33,11 +33,12 @@ type frame struct {
 		Type  string
 		Delta struct{ Type, Text string }
 	}
-	Result  string
-	Errors  json.RawMessage
-	IsError *bool             `json:"is_error"`
-	Stop    string            `json:"stop_reason"`
-	Denials []json.RawMessage `json:"permission_denials"`
+	Result   string
+	Errors   json.RawMessage
+	IsError  *bool             `json:"is_error"`
+	NumTurns *int              `json:"num_turns"`
+	Stop     string            `json:"stop_reason"`
+	Denials  []json.RawMessage `json:"permission_denials"`
 }
 
 // Fixed reasons for a run that cannot be checked before the agent starts.
@@ -49,6 +50,8 @@ const (
 type turn struct {
 	// tools and servers are what the first frame may list.
 	tools, servers []string
+	keep           bool
+	from           string
 	// refused ends the attempt with this reason and stops the process.
 	refused string
 
@@ -112,6 +115,12 @@ func (t *turn) consume(line []byte) bool {
 		if t.session != "" || strings.TrimSpace(f.SessionID) == "" {
 			return t.reject()
 		}
+		if (t.keep || t.from != "") && !executor.ValidSessionID(f.SessionID) {
+			return t.reject()
+		}
+		if t.from != "" && f.SessionID == t.from {
+			return t.refuse("Claude Code reused the source session instead of forking")
+		}
 		if !t.expected(line) {
 			return t.refuse(unexpectedStart)
 		}
@@ -122,6 +131,16 @@ func (t *turn) consume(line []byte) bool {
 	// Control frames in the capture lack session IDs. They belong to the
 	// dedicated pipes for this attempt. Other sessions cannot supply a result.
 	if t.session == "" {
+		if t.from != "" && f.Type == "result" && f.IsError != nil && *f.IsError && f.NumTurns != nil && *f.NumTurns == 0 {
+			msg := resultErrorText(f)
+			if strings.Contains(msg, "No conversation found with session ID") {
+				return t.refuse(executor.SessionUnavailable)
+			}
+			if msg != "" {
+				t.failure = msg
+				return false
+			}
+		}
 		return t.refuse(missingStart)
 	}
 	if f.SessionID != "" && f.SessionID != t.session {
@@ -282,6 +301,19 @@ func (t *turn) decodeResult(f frame, line []byte) executor.Result {
 	}
 }
 
+func resultErrorText(f frame) string {
+	var messages []string
+	if json.Unmarshal(f.Errors, &messages) == nil && len(messages) > 0 {
+		if msg := strings.TrimSpace(messages[0]); msg != "" {
+			return msg
+		}
+	}
+	if f.IsError != nil && *f.IsError {
+		return strings.TrimSpace(f.Result)
+	}
+	return ""
+}
+
 func (t *turn) outcome(exit int) executor.Result {
 	switch {
 	case t.ctx.Err() == context.DeadlineExceeded:
@@ -293,6 +325,10 @@ func (t *turn) outcome(exit int) executor.Result {
 	case exit != 0:
 		return executor.Result{Status: executor.Failed, Reason: "Claude Code exited unsuccessfully"}
 	default:
-		return *t.result
+		res := *t.result
+		if t.keep {
+			res.Session = t.session
+		}
+		return res
 	}
 }
