@@ -118,6 +118,44 @@ func (r *Runs) checkWorktreeRunsEnded(ctx context.Context, runID, root string) e
 	return nil
 }
 
+func (r *Runs) beginWorktreeOp(ctx context.Context, key string, busyErr error) (context.Context, func(), error) {
+	r.mu.Lock()
+	if r.closing || ctx.Err() != nil {
+		r.mu.Unlock()
+		return nil, nil, errStart
+	}
+	if r.removing == nil {
+		r.removing = make(map[string]context.CancelFunc)
+	}
+	if r.removing[key] != nil {
+		r.mu.Unlock()
+		return nil, nil, busyErr
+	}
+	opCtx, opCancel := context.WithCancel(ctx)
+	r.removing[key] = opCancel
+	r.wg.Add(1)
+	r.mu.Unlock()
+	done := func() {
+		opCancel()
+		r.mu.Lock()
+		delete(r.removing, key)
+		r.mu.Unlock()
+		r.wg.Done()
+	}
+	return opCtx, done, nil
+}
+
+func acquireWorktreeLease(snap storage.RunSnapshot, leaseID string) (*workspace.Lease, error) {
+	wt := snap.Frozen.Worktree
+	leasePath := snap.Frozen.Workspace
+	if wt != nil && leasePath != wt.Root {
+		if info, statErr := os.Stat(leasePath); statErr != nil || !info.IsDir() {
+			leasePath = wt.Root
+		}
+	}
+	return workspace.Acquire(leasePath, leaseID, []workflow.Step{{ID: leaseID, Type: workflow.Command}}, nil)
+}
+
 // RemoveWorktree inspects what would be lost, asks natively, and removes the
 // run's Git worktree (and its branch if nothing beyond base remains).
 func (r *Runs) RemoveWorktree(ctx context.Context, runID string) (WorktreeRemoval, error) {
@@ -136,36 +174,21 @@ func (r *Runs) RemoveWorktree(ctx context.Context, runID string) (WorktreeRemova
 
 	r.mu.Lock()
 	confirmFn := r.confirmWorktree
+	r.mu.Unlock()
 	if confirmFn == nil {
-		r.mu.Unlock()
 		return WorktreeRemoval{}, errWorktreeNoConfirm
 	}
-	if r.closing || ctx.Err() != nil {
-		r.mu.Unlock()
-		return WorktreeRemoval{}, errStart
+	remCtx, endOp, err := r.beginWorktreeOp(ctx, wt.Root, errWorktreeRemoving)
+	if err != nil {
+		return WorktreeRemoval{}, err
 	}
-	if r.removing == nil {
-		r.removing = make(map[string]context.CancelFunc)
-	}
-	if r.removing[wt.Root] != nil {
-		r.mu.Unlock()
-		return WorktreeRemoval{}, errWorktreeRemoving
-	}
-	remCtx, remCancel := context.WithCancel(ctx)
-	r.removing[wt.Root] = remCancel
-	r.wg.Add(1)
-	r.mu.Unlock()
 
 	var lease *workspace.Lease
 	defer func() {
-		remCancel()
 		if lease != nil {
 			_ = lease.Release(true)
 		}
-		r.mu.Lock()
-		delete(r.removing, wt.Root)
-		r.mu.Unlock()
-		r.wg.Done()
+		endOp()
 	}()
 
 	if err := r.checkWorktreeRunsEnded(remCtx, runID, wt.Root); err != nil {
@@ -175,14 +198,8 @@ func (r *Runs) RemoveWorktree(ctx context.Context, runID string) (WorktreeRemova
 		return WorktreeRemoval{}, errWorktreeAlreadyGone
 	}
 
-	leasePath := snap.Frozen.Workspace
-	if leasePath != wt.Root {
-		if info, statErr := os.Stat(leasePath); statErr != nil || !info.IsDir() {
-			leasePath = wt.Root
-		}
-	}
 	var leaseErr error
-	lease, leaseErr = workspace.Acquire(leasePath, "remove:"+runID, []workflow.Step{{ID: "remove", Type: workflow.Command}}, nil)
+	lease, leaseErr = acquireWorktreeLease(snap, "remove:"+runID)
 	if leaseErr != nil {
 		return WorktreeRemoval{}, mapSafeError(leaseErr, errStart)
 	}

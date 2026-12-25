@@ -148,6 +148,32 @@ var migrations = []string{
 	ALTER TABLE step_attempts ADD COLUMN continued_run_id TEXT NOT NULL DEFAULT '';
 	ALTER TABLE step_attempts ADD COLUMN continued_step_id TEXT NOT NULL DEFAULT '';
 	ALTER TABLE step_attempts ADD COLUMN continued_attempt_id TEXT NOT NULL DEFAULT '';`,
+	// Approved commits and pushes recorded for runs in Git worktrees.
+	`CREATE TABLE run_commits(
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		run_id TEXT NOT NULL REFERENCES run_snapshots(run_id) ON DELETE CASCADE,
+		commit_hash TEXT NOT NULL,
+		parent_hash TEXT NOT NULL,
+		tree_hash TEXT NOT NULL,
+		branch TEXT NOT NULL,
+		author_name TEXT NOT NULL,
+		author_email TEXT NOT NULL,
+		message TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+	) STRICT;
+	CREATE INDEX idx_run_commits_run ON run_commits(run_id, id);
+	CREATE TABLE run_pushes(
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		run_id TEXT NOT NULL REFERENCES run_snapshots(run_id) ON DELETE CASCADE,
+		commit_hash TEXT NOT NULL,
+		branch TEXT NOT NULL,
+		remote TEXT NOT NULL,
+		remote_url TEXT NOT NULL,
+		result TEXT NOT NULL CHECK(result IN ('pushed','failed','unknown')),
+		failure_kind TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+	) STRICT;
+	CREATE INDEX idx_run_pushes_run ON run_pushes(run_id, id);`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

@@ -210,3 +210,55 @@ func TestRemoveWorktreeMessage(t *testing.T) {
 		t.Fatalf("a file name changed the question:\n%q", odd)
 	}
 }
+
+func TestPublishConfirmMessage(t *testing.T) {
+	got := publishConfirmMessage(app.PublishConfirm{
+		Base:               "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Parent:             "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		Tree:               "3333333ccccccccccccccccccccccccccccccccc",
+		Branch:             "vela/ship-12345678",
+		Files:              3,
+		Added:              12,
+		Removed:            4,
+		MessageFirstLine:   "Add feature\nSpoofed line",
+		MessageExtraLines:  2,
+		AuthorName:         "Alex\nEvil",
+		AuthorEmail:        "alex@example.com",
+		Commits:            []app.ChangeCommitItem{{Hash: "4444444ddddddddddddddddddddddddddddddddd", Subject: "step\ncommit", Name: "Bot"}},
+		CommitsTotal:       1,
+		Remote:             "origin",
+		RemoteURL:          "https://example.com/repo.git",
+		UnpushedBeforeBase: 2,
+	})
+	if strings.Contains(got, "\nSpoofed line") || strings.Contains(got, "\nEvil") || strings.Contains(got, "\ncommit") {
+		t.Fatalf("control character injected a line:\n%s", got)
+	}
+	for _, want := range []string{
+		"Branch · vela/ship-12345678",
+		"Base 1111111 · Parent 2222222 · Tree 3333333",
+		"3 files (+12 -4)",
+		"(+2 more lines)",
+		"Push · origin (https://example.com/repo.git) → vela/ship-12345678",
+		"Also pushes 2 earlier commits before base that Vela did not check.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+
+	pushOnly := publishConfirmMessage(app.PublishConfirm{
+		PushOnly:         true,
+		Base:             "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Parent:           "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		Branch:           "vela/ship-12345678",
+		UncommittedFiles: 2,
+		Remote:           "origin",
+		RemoteURL:        "https://example.com/repo.git",
+	})
+	if !strings.Contains(pushOnly, "2 uncommitted files are not included in this push.") {
+		t.Fatalf("pushOnly missing uncommitted note:\n%s", pushOnly)
+	}
+	if hidden := publishConfirmMessage(app.PublishConfirm{Files: 900, FilesHidden: 400}); !strings.Contains(hidden, "900 files (+0 -0), 400 of them neither listed") {
+		t.Fatalf("hidden files are not named:\n%s", hidden)
+	}
+}

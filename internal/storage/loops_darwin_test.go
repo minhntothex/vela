@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -697,8 +698,9 @@ func TestUpgradeKeepsReviewsAndApprovals(t *testing.T) {
 	requireOK(t, err)
 	defer db.Close()
 	// v1.2.0 has 9 migrations, v1.3.0 has 10, v1.4 has 11 and v2.0 has 12. None may open the file.
-	for _, older := range []int{9, 10, 11, 12, 13, 14} {
-		if err := migrate(ctx, db, migrations[:older]); err == nil || err.Error() != "unsupported schema version 15" {
+	wantUnsupported := fmt.Sprintf("unsupported schema version %d", len(migrations))
+	for _, older := range []int{9, 10, 11, 12, 13, 14, 15} {
+		if err := migrate(ctx, db, migrations[:older]); err == nil || err.Error() != wantUnsupported {
 			t.Fatalf("previous version %d: %v", older, err)
 		}
 	}

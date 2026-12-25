@@ -115,6 +115,8 @@ type RunDetail struct {
 	UsageLimit         *UsageLimit         `json:"usageLimit,omitempty"`
 	TestStep           string              `json:"testStep,omitempty"`
 	Worktree           *WorktreeSummary    `json:"worktree,omitempty"`
+	Commits            []RunCommit         `json:"commits,omitempty"`
+	Pushes             []RunPush           `json:"pushes,omitempty"`
 	Inputs             map[string]string   `json:"inputs"`
 	Steps              []StepDetail        `json:"steps"`
 	PendingApproval    *ApprovalSummary    `json:"pendingApproval,omitempty"`
@@ -665,6 +667,12 @@ WHERE r.run_id=?`, runID).Scan(
 	}
 	if wt := run.Frozen.Worktree; wt != nil {
 		detail.Worktree = &WorktreeSummary{Folder: wt.Root, Branch: wt.Branch, Base: wt.Base}
+	}
+	if detail.Commits, err = listRunCommits(ctx, tx, runID); err != nil {
+		return RunDetail{}, err
+	}
+	if detail.Pushes, err = listRunPushes(ctx, tx, runID); err != nil {
+		return RunDetail{}, err
 	}
 
 	stepDefByID := make(map[string]workflow.Step, len(def.Steps))

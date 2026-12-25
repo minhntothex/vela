@@ -14,7 +14,9 @@ import (
 )
 
 // dropLimitColumns undoes the newest migrations, for tests that rewind the schema.
-const dropLimitColumns = `ALTER TABLE step_attempts DROP COLUMN session_id;
+const dropLimitColumns = `DROP TABLE run_pushes;
+	DROP TABLE run_commits;
+	ALTER TABLE step_attempts DROP COLUMN session_id;
 	ALTER TABLE step_attempts DROP COLUMN continued_run_id;
 	ALTER TABLE step_attempts DROP COLUMN continued_step_id;
 	ALTER TABLE step_attempts DROP COLUMN continued_attempt_id;
