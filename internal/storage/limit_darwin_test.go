@@ -16,7 +16,8 @@ import (
 // dropLimitColumns undoes the newest migration, for tests that rewind the schema.
 const dropLimitColumns = `ALTER TABLE step_attempts DROP COLUMN limit_kind;
 	ALTER TABLE step_attempts DROP COLUMN limit_resets_ms;
-	ALTER TABLE step_attempts DROP COLUMN limit_changed_workspace;`
+	ALTER TABLE step_attempts DROP COLUMN limit_changed_workspace;
+	ALTER TABLE workflow_runs DROP COLUMN auto_resumes;`
 
 func TestUsageLimitUpgradeKeepsAttempts(t *testing.T) {
 	ctx := t.Context()
@@ -34,9 +35,9 @@ func TestUsageLimitUpgradeKeepsAttempts(t *testing.T) {
 
 	s := openTestStore(t, path)
 	var got string
-	requireOK(t, s.db.QueryRowContext(ctx, `SELECT reason||'|'||limit_kind||'|'||limit_resets_ms||'|'||limit_changed_workspace
-		FROM step_attempts WHERE run_id='r' AND attempt_id='a'`).Scan(&got))
-	if got != "kept||0|0" {
+	requireOK(t, s.db.QueryRowContext(ctx, `SELECT a.reason||'|'||a.limit_kind||'|'||a.limit_resets_ms||'|'||a.limit_changed_workspace||'|'||r.auto_resumes
+		FROM step_attempts a JOIN workflow_runs r USING(run_id) WHERE a.run_id='r' AND a.attempt_id='a'`).Scan(&got))
+	if got != "kept||0|0|0" {
 		t.Fatalf("upgraded attempt = %q", got)
 	}
 }
@@ -124,5 +125,44 @@ func TestUsageLimitOutcome(t *testing.T) {
 				t.Fatal("redelivery added events")
 			}
 		})
+	}
+}
+
+func TestUseAutoResume(t *testing.T) {
+	ctx := t.Context()
+	s, _, key, _ := runFixture(t)
+	_, err := s.StartRun(ctx, "run")
+	requireOK(t, err)
+	requireOK(t, s.BeginAttempt(ctx, key))
+	cause := UsageLimitError{executor.UsageLimit{Kind: executor.LimitUsage, ResetsAt: time.Unix(1798207200, 0)}}
+	got, err := s.CommitOutcome(ctx, key, Failed, cause, nil, OutcomeOptions{PauseAtLimit: true})
+	requireOK(t, err)
+	if got != Paused {
+		t.Fatalf("status = %s", got)
+	}
+	c, err := s.LoadCheckpoint(ctx, "run")
+	requireOK(t, err)
+	if c.AutoResumes != 0 {
+		t.Fatalf("initial auto_resumes = %d", c.AutoResumes)
+	}
+	if err := s.UseAutoResume(ctx, "run", c.LastSequence-1, 3); !errors.Is(err, ErrStale) {
+		t.Fatalf("stale sequence err = %v", err)
+	}
+	for want := 1; want <= 3; want++ {
+		requireOK(t, s.UseAutoResume(ctx, "run", c.LastSequence, 3))
+		c, err = s.LoadCheckpoint(ctx, "run")
+		requireOK(t, err)
+		if c.AutoResumes != want {
+			t.Fatalf("auto_resumes = %d, want %d", c.AutoResumes, want)
+		}
+	}
+	if err := s.UseAutoResume(ctx, "run", c.LastSequence, 3); !errors.Is(err, ErrStale) {
+		t.Fatalf("over max err = %v", err)
+	}
+	requireOK(t, s.ResumeRun(ctx, "run", c.LastSequence))
+	c, err = s.LoadCheckpoint(ctx, "run")
+	requireOK(t, err)
+	if err := s.UseAutoResume(ctx, "run", c.LastSequence, 5); !errors.Is(err, ErrStale) {
+		t.Fatalf("running status err = %v", err)
 	}
 }

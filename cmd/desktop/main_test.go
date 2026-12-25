@@ -109,3 +109,17 @@ func TestConfirmMessageListsNotesOnce(t *testing.T) {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestConfirmMessageShowsAutoResumeNotice(t *testing.T) {
+	const notice = "If a usage limit stops a read-only step, Vela resumes the run by itself after the reset, at most 3 times."
+	review := app.Review{Workflow: app.Workflow{Definition: workflow.Definition{Name: "Deliver"}}, Workspace: "/demo"}
+	preview := app.RunPreview{
+		AutoResume: true,
+		Warning:    notice,
+		Steps:      []app.StepPreview{{ID: "plan", Policy: "Claude Code · read-only", Executable: "/bin/claude"}},
+	}
+	got := confirmMessage(review, preview, true)
+	if !strings.Contains(got, notice) {
+		t.Fatalf("missing auto-resume notice:\n%s", got)
+	}
+}

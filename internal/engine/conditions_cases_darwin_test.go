@@ -804,6 +804,7 @@ func TestConditionPendingApprovalSurvivesUpgrade(t *testing.T) {
 		ALTER TABLE step_attempts DROP COLUMN limit_kind;
 		ALTER TABLE step_attempts DROP COLUMN limit_resets_ms;
 		ALTER TABLE step_attempts DROP COLUMN limit_changed_workspace;
+		ALTER TABLE workflow_runs DROP COLUMN auto_resumes;
 		PRAGMA user_version=8`)
 	check(t, err)
 	check(t, raw.Close())

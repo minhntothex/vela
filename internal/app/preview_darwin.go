@@ -31,6 +31,9 @@ type RunRequest struct {
 	// ModelChoices replaces a profile's model and effort for this run, by
 	// source step ID.
 	ModelChoices map[string]ModelChoice `json:"modelChoices,omitempty"`
+	// AutoResume allows Vela to resume read-only steps automatically after a
+	// usage limit resets, up to 3 times.
+	AutoResume bool `json:"autoResume,omitempty"`
 }
 
 type StepPreview struct {
@@ -67,6 +70,7 @@ type RunPreview struct {
 	Steps              []StepPreview    `json:"steps"`
 	Conditions         []StepCondition  `json:"conditions,omitempty"`
 	Bypasses           []ApprovalBypass `json:"bypasses,omitempty"`
+	AutoResume         bool             `json:"autoResume,omitempty"`
 	Warning            string           `json:"-"` // shown only in the native confirmation
 }
 
@@ -81,6 +85,11 @@ var (
 // editsUnasked is what the preview and the native confirmation say about a step
 // that uses a profile with EditWithoutAsking.
 const editsUnasked = "Claude edits files without asking. Later command steps run the edited code with your account's access."
+
+const (
+	autoResumeMax    = 3
+	autoResumeNotice = "If a usage limit stops a read-only step, Vela resumes the run by itself after the reset, at most 3 times."
+)
 
 type launchPlan struct {
 	prepared
@@ -359,6 +368,14 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	f := forecast(d, v.frozen, prior)
 	l.preview.Conditions, l.preview.Bypasses = f.conditions, f.bypasses
 	l.preview.Warning = bypassNotice(f.bypasses)
+	if req.AutoResume {
+		l.frozen.AutoResumeMax = autoResumeMax
+		if prior.frozen != nil && prior.frozen.AutoResumeMax > 0 {
+			l.frozen.AutoResumeMax = prior.frozen.AutoResumeMax
+		}
+		l.preview.AutoResume = true
+		addWarning(&l.preview, autoResumeNotice)
+	}
 	outlooks := make(map[string]engine.Outlook, len(d.Steps))
 	for i, s := range d.Steps {
 		outlooks[s.ID] = f.outlooks[i]

@@ -157,6 +157,50 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 	}
 }
 
+// NotifyAutoResumeStopped notifies once per (runID, sequence) when a planned
+// automatic resume is dropped at its due time.
+func (n *Notifier) NotifyAutoResumeStopped(ctx context.Context, runID string, sequence int64, reason string) {
+	if n == nil || runID == "" || reason == "" {
+		return
+	}
+	if n.cfg.Enabled != nil && !n.cfg.Enabled(ctx) {
+		return
+	}
+	seenID := fmt.Sprintf("auto_resume:%s:%d", runID, sequence)
+	if !n.markSeen(seenID) {
+		return
+	}
+	var desc RunDescriptor
+	if n.cfg.Describe != nil {
+		desc, _ = n.cfg.Describe(ctx, runID)
+	}
+	var parts []string
+	if name := strings.TrimSpace(desc.WorkflowName); name != "" {
+		parts = append(parts, name)
+	} else {
+		parts = append(parts, "Run "+runID)
+	}
+	if proj := strings.TrimSpace(desc.ProjectName); proj != "" {
+		parts = append(parts, proj)
+	}
+	parts = append(parts, reason)
+	note := Notification{
+		ID:       seenID,
+		RunID:    runID,
+		StepID:   desc.CurrentStepID,
+		Kind:     "auto_resume_stopped",
+		Title:    "Automatic resume stopped",
+		Body:     strings.Join(parts, " · "),
+		Sequence: sequence,
+	}
+	if n.cfg.Send != nil {
+		_ = n.cfg.Send(note)
+	}
+	if n.cfg.Emit != nil {
+		n.cfg.Emit(note)
+	}
+}
+
 // HandleResponse routes an activated OS notification back to its run.
 func (n *Notifier) HandleResponse(runID string) {
 	if n == nil || n.cfg.OpenRun == nil {

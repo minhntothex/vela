@@ -64,6 +64,18 @@ export interface ArtifactPreviewRequest {
     "maxBytes": number;
 }
 
+/**
+ * AutoResumeStatus describes the automatic-resume state of one run.
+ */
+export interface AutoResumeStatus {
+    "enabled": boolean;
+    "used": number;
+    "max": number;
+    "plannedMs": number;
+    "waiting": boolean;
+    "reason"?: string;
+}
+
 export interface CleanupPreview {
     "token": string;
     "retentionDays": number;
@@ -525,6 +537,7 @@ export interface RunPreview {
     "steps": StepPreview[] | null;
     "conditions"?: StepCondition[] | null;
     "bypasses"?: ApprovalBypass[] | null;
+    "autoResume"?: boolean;
 }
 
 /**
@@ -543,6 +556,12 @@ export interface RunRequest {
      * source step ID.
      */
     "modelChoices"?: { [_ in string]?: ModelChoice } | null;
+
+    /**
+     * AutoResume allows Vela to resume read-only steps automatically after a
+     * usage limit resets, up to 3 times.
+     */
+    "autoResume"?: boolean;
 }
 
 export interface RunResult {

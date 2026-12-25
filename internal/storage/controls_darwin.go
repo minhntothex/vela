@@ -327,3 +327,23 @@ func canSkip(snap RunSnapshot, index int, id string) bool {
 	step.Disabled = true
 	return d.Validate() == nil
 }
+
+// UseAutoResume increments a run's automatic resume count in one transaction
+// while verifying that the run is still paused at the expected sequence and
+// below max.
+func (s *Store) UseAutoResume(ctx context.Context, id string, sequence int64, max int) error {
+	if max <= 0 {
+		return ErrStale
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := oneRequest(tx.ExecContext(ctx, `UPDATE workflow_runs
+ SET auto_resumes=auto_resumes+1
+ WHERE run_id=? AND status='paused' AND last_sequence=? AND auto_resumes<?`, id, sequence, max)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

@@ -192,3 +192,38 @@ func TestUsageLimitNotifications(t *testing.T) {
 		t.Fatalf("protected step: %+v", sent)
 	}
 }
+
+func TestAutoResumeStoppedNotification(t *testing.T) {
+	enabled := false
+	var sent []Notification
+	n := NewNotifier(NotifierConfig{
+		Enabled: func(context.Context) bool { return enabled },
+		Describe: func(context.Context, string) (RunDescriptor, bool) {
+			return RunDescriptor{WorkflowName: "Feature", ProjectName: "Demo", CurrentStepID: "work"}, true
+		},
+		Send: func(note Notification) error { sent = append(sent, note); return nil },
+	})
+	// Suppressed while notifications are off, without poisoning dedup.
+	n.NotifyAutoResumeStopped(t.Context(), "r", 7, "Workspace changed.")
+	if len(sent) != 0 {
+		t.Fatalf("notified while disabled: %+v", sent)
+	}
+	enabled = true
+	n.NotifyAutoResumeStopped(t.Context(), "r", 7, "Workspace changed.")
+	n.NotifyAutoResumeStopped(t.Context(), "r", 7, "Workspace changed.")
+	if len(sent) != 1 {
+		t.Fatalf("expected one deduplicated notification: %+v", sent)
+	}
+	want := Notification{
+		ID:       "auto_resume:r:7",
+		RunID:    "r",
+		StepID:   "work",
+		Kind:     "auto_resume_stopped",
+		Title:    "Automatic resume stopped",
+		Body:     "Feature · Demo · Workspace changed.",
+		Sequence: 7,
+	}
+	if sent[0] != want {
+		t.Fatalf("got %+v, want %+v", sent[0], want)
+	}
+}
