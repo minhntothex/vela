@@ -295,6 +295,6 @@ For v3.0.0. [Design](design/single-step-test.md).
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| T1 | A1 or A2 | Design | A stored test run is restored to its one step and resolves its samples. The engine runs it to an end, and storage refuses every way to continue it. Other runs are unchanged. Independent of G2. | Active |
+| T1 | A1 or A2 | Design | A stored test run is restored to its one step and resolves its samples. The engine runs it to an end, and storage refuses every way to continue it. Other runs are unchanged. Independent of G2. | Accepted in `6c6ddae` |
 | T2 | A1 or A2 | T1, G2 | The backend says what a step needs, copies samples from a real run, previews, confirms and starts a test, and refuses protected steps. | Planned |
 | T3 | A1 or A2 | T2, G4 | Test step works from the workflow page by keyboard, in both themes and at 640×520. Tests are labelled everywhere, and the guides match. | Planned |

@@ -68,6 +68,7 @@ export interface HistoryFilter {
     "after": string;
     "before": string;
     "pendingDecisionOnly": boolean;
+    "tests"?: string;
     "limit": number;
     "cursor": string;
 }
@@ -169,6 +170,7 @@ export interface RunDetail {
     "uncertain"?: boolean;
     "limitReached"?: boolean;
     "usageLimit"?: UsageLimit | null;
+    "testStep"?: string;
     "inputs": { [_ in string]?: string } | null;
     "steps": StepDetail[] | null;
     "pendingApproval"?: ApprovalSummary | null;
@@ -208,6 +210,7 @@ export interface RunSummary {
      * Paused or failed at a usage limit.
      */
     "usageLimit"?: boolean;
+    "testStep"?: string;
 }
 
 export enum Status {
@@ -215,6 +218,13 @@ export enum Status {
      * The Go zero value for the underlying type of the enum.
      */
     $zero = "",
+
+    /**
+     * Requests are run-level events, not run states. The next run transition
+     * supersedes the request in the same transaction as the step boundary.
+     */
+    PauseRequested = "pause_requested",
+    CancelRequested = "cancel_requested",
 
     Pending = "pending",
     Running = "running",
@@ -225,13 +235,6 @@ export enum Status {
     Cancelled = "cancelled",
     Skipped = "skipped",
     Interrupted = "interrupted",
-
-    /**
-     * Requests are run-level events, not run states. The next run transition
-     * supersedes the request in the same transaction as the step boundary.
-     */
-    PauseRequested = "pause_requested",
-    CancelRequested = "cancel_requested",
 };
 
 /**
