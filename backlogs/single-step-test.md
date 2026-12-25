@@ -21,4 +21,4 @@ A test is recorded as a test, with the workflow version, step and sample inputs,
 
 Simulated agents, a temporary copy of the workspace, testing several steps together, and automatic scoring of a prompt.
 
-**First question:** Should a step that can write be testable in the real workspace, or wait for the worktrees in [Git and PR integrations](git-and-pr-integrations.md)?
+**Decided** in the [design](../docs/design/single-step-test.md): a step that can write is testable, in the project folder or in a worktree of its own.
