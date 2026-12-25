@@ -176,6 +176,42 @@ const safeReasons = new Set([
   'Worktree removal confirmation is not available.',
   'Opening folders in Finder is not available.',
   'The folder does not exist.',
+  // Change review, commit and push.
+  'This review is out of date. Refresh it.',
+  "A step's outcome is unknown and its process may still be writing. Inspect the workspace before reviewing changes.",
+  'Another worktree action is already in progress for this worktree.',
+  'Commit and push confirmation is not available.',
+  'The commit identity changed or is no longer available. Refresh the review.',
+  "The project's commit identity changed. Refresh the review.",
+  'The chosen remote is not part of this review. Refresh it.',
+  'There are no commits beyond the base to push.',
+  'This change has files stored by Git LFS. Push this branch from a terminal so LFS uploads their content.',
+  'This remote has more than one push URL.',
+  "The worktree has a detached HEAD. Switch back to the run's branch first.",
+  "The worktree is on another branch. Switch back to the run's branch first.",
+  'The worktree has no commit yet.',
+  'The worktree is in the middle of a merge, rebase or similar Git operation.',
+  'The base commit is no longer part of the branch.',
+  'Sparse checkout is enabled in this worktree.',
+  'The worktree contains a nested repository or changed submodule.',
+  'Vela could not read a file while preparing the change.',
+  'Possible secret found in the change. Remove it before committing.',
+  'That file is not part of this review.',
+  'The worktree changed since this review was prepared. Refresh the review.',
+  'There is nothing to commit.',
+  'Enter a valid UTF-8 commit message without NUL characters.',
+  'The commit name or email is invalid.',
+  'The commit was made, but the worktree index was not updated.',
+  "The remote's push address changed since this review was prepared.",
+  'The remote branch has newer commits. Pull or push from a terminal.',
+  'The remote requires authentication. Push from a terminal or configure credentials.',
+  'Could not reach the remote repository.',
+  'The push was rejected by the remote.',
+  "Git output exceeded Vela's size limit.",
+  'Git could not complete the request.',
+  'Possible secret found in the commit message or identity. Remove it before committing.',
+  'The commit was made, but Vela could not record it in history.',
+  'The push was cancelled or timed out. It may have arrived on the remote; pushing again is safe.',
 ])
 
 function messageOf(err: unknown): string | null {
@@ -208,7 +244,13 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
     case 'check required inputs and workspace prompt files': return 'Check that prompt files are readable and contain valid text and references.'
   }
   if (/^Used by [^\r\n]+\. Choose another identity there first\.$/.test(text)) return text
-  if (/^Commit (?!\/)(?!\\)(?!\s)(?!(?:[^/\r\n]*\/)*\.\.(?:\/|$))[^\x00-\x1f\x7f]+ first, or run without a worktree\. It differs from the commit the worktree starts from\.$/.test(text)) return text
+  const relPath = '(?!\\/)(?!\\\\)(?!\\s)(?!(?:[^/\\r\\n]*\\/)*\\.\\.(?:\\/|$))[^\\x00-\\x1f\\x7f]*\\S'
+  if (new RegExp(`^Commit ${relPath} first, or run without a worktree\\. It differs from the commit the worktree starts from\\.$`).test(text)) return text
+  if (new RegExp(`^The worktree contains a nested repository or changed submodule at ${relPath}\\.$`).test(text)) return text
+  if (new RegExp(`^Vela could not read ${relPath} while preparing the change\\.$`).test(text)) return text
+  if (new RegExp(`^Possible secret found in ${relPath}\\. Remove it before committing\\.$`).test(text)) return text
+  if (/^The remote requires authentication\. Push from a terminal or configure credentials\. [^\x00-\x1f\x7f]{1,320}$/.test(text)) return text
+  if (/^The push was rejected by the remote\. [^\x00-\x1f\x7f]{1,320}$/.test(text)) return text
   const step = /^step ([\w-]+): /.exec(text)
   const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
   if (!safeReasons.has(reason)) return null

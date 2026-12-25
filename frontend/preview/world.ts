@@ -1,6 +1,7 @@
 // The invented state, held in memory, and what moves a run forward. It is just
 // believable enough to click through: no engine and no validation.
-import type { AutoResumeStatus, GitIdentity, RunRequest, Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
+import type { AutoResumeStatus, ChangeCommitItem, ChangeFileItem, ChangeRemote, GitIdentity, RunRequest, Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
+import type { FileDiff } from '../src/bindings/github.com/minhntothex/vela/internal/gitrepo/models'
 import type { LogEntry } from '../src/bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import type { RunEvent } from '../src/bindings/github.com/minhntothex/vela/internal/events/models'
 import {
@@ -17,11 +18,27 @@ import {
 import { OutputSource, StepType, type Step } from '../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
 import { emit } from './fixtures/runtime'
 
+export interface WorktreeChangeState {
+  unchanged: boolean
+  parent: string
+  tree: string
+  files: ChangeFileItem[]
+  filesHidden?: number
+  diffs: Record<string, FileDiff>
+  commits: ChangeCommitItem[]
+  commitsTotal: number
+  hooks?: string[]
+  hasLfs?: boolean
+  remotes: ChangeRemote[]
+  failPush?: boolean
+}
+
 export interface Run {
   detail: RunDetail
   events: RunEvent[]
   workflow: Workflow
   pauseRequested?: boolean
+  change?: WorktreeChangeState
 }
 
 interface Log {
@@ -55,6 +72,7 @@ function empty() {
     questions: new Map<string, string>(),
     previews: new Map<string, RunRequest>(),
     autoResume: new Map<string, AutoResumeStatus>(),
+    changeReview: null as { token: string; runId: string; tree: string; parent: string } | null,
   }
 }
 

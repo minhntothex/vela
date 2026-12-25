@@ -5,14 +5,28 @@ import { Icon } from '../../components/Icon'
 import { useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
+import { goReview } from '../../route'
 import { safeBackendReason } from '../workflows/safeBackendReason'
 
-const REMOVABLE = new Set<Status>([
+const ENDED = new Set<Status>([
   Status.Completed,
   Status.Failed,
   Status.Cancelled,
-  Status.Interrupted,
 ])
+
+function publishedLines(detail: RunDetail): string[] {
+  const lines: string[] = []
+  for (const c of detail.commits ?? []) {
+    lines.push(`Committed ${c.commitHash.slice(0, 7)}`)
+  }
+  for (const p of detail.pushes ?? []) {
+    const hash = p.commitHash.slice(0, 7)
+    if (p.result === 'pushed') lines.push(`Pushed ${hash} to ${p.remote}`)
+    else if (p.result === 'unknown') lines.push(`Push of ${hash} to ${p.remote} — result not known`)
+    else lines.push(`Push of ${hash} to ${p.remote} failed`)
+  }
+  return lines
+}
 
 export function WorktreeFact({
   detail,
@@ -27,7 +41,24 @@ export function WorktreeFact({
 }) {
   const worktree = detail.worktree
   if (!worktree) return null
+  const records = publishedLines(detail)
   if (worktree.missing) {
+    if (records.length > 0) {
+      return <button
+        ref={triggerRef}
+        type="button"
+        className="inline-flex min-w-[9ch] max-w-[30ch] shrink-[10] items-center gap-1 rounded px-1 py-0.5 text-xs text-foreground hover:bg-foreground/6 focus-visible:outline-2"
+        aria-expanded={open}
+        aria-controls="em-worktree-panel"
+        title={`Worktree removed · ${worktree.branch}`}
+        onClick={onToggle}
+      >
+        <span className="flex-none">Worktree removed</span>
+        <span className="narrow:hidden" aria-hidden="true">·</span>
+        <span className="truncate font-mono narrow:hidden">{worktree.branch}</span>
+        <Icon name={open ? 'up' : 'down'} size={12} />
+      </button>
+    }
     return <small className="inline-flex flex-none items-center gap-1" title={worktree.branch}>
       <span className="flex-none">Worktree removed</span>
       <span className="narrow:hidden" aria-hidden="true">·</span>
@@ -67,7 +98,8 @@ export function WorktreePanel({
   const worktree = detail.worktree
   if (!worktree) return null
 
-  const canRemove = REMOVABLE.has(detail.status)
+  const canAct = ENDED.has(detail.status)
+  const records = publishedLines(detail)
 
   async function handleShow() {
     setError('')
@@ -103,10 +135,31 @@ export function WorktreePanel({
   }
 
   if (worktree.missing) {
-    if (!removedNotice) return null
-    return <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground before:hidden max-[701px]:py-2" role="status" tabIndex={-1}>
-      {removedNotice}
-    </div>
+    if (!removedNotice && (!open || records.length === 0)) return null
+    return <>
+      {removedNotice && (
+        <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground before:hidden max-[701px]:py-2" role="status" tabIndex={-1}>
+          {removedNotice}
+        </div>
+      )}
+      {open && records.length > 0 && (
+        <section
+          id="em-worktree-panel"
+          aria-label="Worktree"
+          className="flex flex-none flex-col items-start gap-1 px-4 py-3 text-xs max-[701px]:py-2"
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              onClose(true)
+            }
+          }}
+        >
+          <ul className="m-0 list-none space-y-1 p-0 font-mono">
+            {records.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        </section>
+      )}
+    </>
   }
 
   if (!open) {
@@ -133,11 +186,25 @@ export function WorktreePanel({
       <dt className="text-muted-foreground">Base commit</dt>
       <dd className="font-mono" title={worktree.base}>{worktree.base.slice(0, 7)}</dd>
     </dl>
+    {records.length > 0 && (
+      <ul className="m-0 list-none space-y-1 p-0 font-mono text-xs text-muted-foreground">
+        {records.map((line, i) => <li key={i}>{line}</li>)}
+      </ul>
+    )}
     <div className="flex flex-wrap items-center gap-2">
+      {canAct && <Button
+        type="button"
+        variant="outline"
+        data-row={'review/' + detail.runId}
+        disabled={removing}
+        onClick={() => goReview(detail.runId)}
+      >
+        Review changes
+      </Button>}
       <Button type="button" variant="outline" disabled={removing} onClick={() => void handleShow()}>
         Show in Finder
       </Button>
-      {canRemove && <Button
+      {canAct && <Button
         type="button"
         variant="destructive"
         disabled={removing}

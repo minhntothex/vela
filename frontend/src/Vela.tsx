@@ -11,6 +11,7 @@ import { stateMarks } from './components/ui/state-mark'
 import { Workflows } from './features/workflows/Workflows'
 import { LiveMonitor } from './features/monitor/LiveMonitor'
 import { ComparePage } from './features/compare/ComparePage'
+import { ReviewPage } from './features/review/ReviewPage'
 import { Screens, type HistoryPreset } from './features/Screens'
 import { useAppearance } from './features/Settings'
 import { EXECUTIONS_UPDATED_EVENT, type DesktopNotification } from './features/executions/runFormat'
@@ -60,6 +61,9 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
   const route = useRoute()
   const { screen } = route
   const runId = screen === 'Executions' ? route.id : undefined
+  const prevReviewRef = useRef<string | undefined>(undefined)
+  const returnedFromReview = !route.review && runId && prevReviewRef.current === runId ? runId : undefined
+  useEffect(() => { prevReviewRef.current = route.review }, [route.review])
   const [historyPreset, setHistoryPreset] = useState<HistoryPreset>({})
   const [notifications, setNotifications] = useState<DesktopNotification[]>([])
   const [theme, choose] = useAppearance()
@@ -204,8 +208,10 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
       <Workflows active={screen === 'Workflows'} onOpenRun={openRun} unsaved={unsaved} />
       {route.compare ? (
         <ComparePage key={route.compare.join('..')} earlier={route.compare[0]} later={route.compare[1]} />
+      ) : route.review ? (
+        <ReviewPage key={route.review} runId={route.review} />
       ) : runId ? (
-        <LiveMonitor key={runId} runId={runId} onBack={() => go('Executions')} onOpenRun={openRun} />
+        <LiveMonitor key={runId} runId={runId} initialWorktreeOpen={returnedFromReview === runId} onBack={() => go('Executions')} onOpenRun={openRun} />
       ) : screen !== 'Workflows' && <>
         <PageHeader>
           <h2>{screen}</h2>

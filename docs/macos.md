@@ -42,7 +42,9 @@ Use a disposable folder for the first project. Vela runs as your user.
 macOS may ask for access to protected folders or for notification permission.
 Grant only the access needed for your workspace. Notifications are optional.
 Review commands and agent permissions before starting a workflow. Commands
-can modify files, and agents can send prompts to external services.
+can modify files, and agents can send prompts to external services. When you
+approve a push from the change review page, Git pushes the reviewed branch to
+the remote repository you chose; nothing is pushed without your approval.
 
 To uninstall, finish or cancel active runs, quit Vela, move Vela.app to the
 Trash and discard the downloaded disk image. This leaves projects, exported
@@ -63,8 +65,10 @@ Vela and copy that Vela directory before you install 2.0.0.
 
 For a full history reset, quit every copy and back up that Vela directory
 before moving it to the Trash. This removes local settings, profiles, workflow
-definitions, history and stored outputs, including data shared with development
-builds. Do not delete the project directory.
+definitions, history, stored outputs, saved commit identities, and recorded
+publication history (author name and email, commit message, branch, and remote
+address), including data shared with development builds. Do not delete the
+project directory.
 
 ## Build
 

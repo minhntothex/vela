@@ -310,10 +310,163 @@ export const QuestionInteractions = serve((runID: string): QuestionInteraction[]
 
 export const AnswerQuestion = serve((_req: AnswerQuestionRequest): void => notSimulated('answering an agent question'))
 
-export const PrepareChange = serve((_runID: string): ChangeReview => notSimulated('reviewing the change of a worktree'))
+export const PrepareChange = serve((runID: string): ChangeReview => {
+  const run = findRun(runID)
+  const wt = run.detail.worktree
+  if (!wt) throw new Error('This run does not have a Git worktree.')
+  if (wt.missing) throw new Error("The run's worktree is gone, so this run cannot continue.")
+  const state = run.change ?? {
+    unchanged: true,
+    parent: wt.base,
+    tree: wt.base,
+    files: [],
+    diffs: {},
+    commits: [],
+    commitsTotal: 0,
+    remotes: [{ name: 'origin', url: `git@example.com:team/${run.detail.projectId ?? 'project'}.git`, canPush: true }],
+  }
+  const project = world.projects.find(item => item.id === run.detail.projectId)
+  const identities = world.commitIdentities.map(item => ({ id: item.id, name: item.name, email: item.email }))
+  const git = project ? world.gitIdentities.get(project.id) : undefined
+  const gitIdentity = git?.found ? { name: git.name, email: git.email } : undefined
+  const projectChoice = project?.commitIdentityId
+    ? identities.find(item => item.id === project.commitIdentityId)
+    : undefined
+  const identity = projectChoice
+    ? { id: projectChoice.id, name: projectChoice.name, email: projectChoice.email, source: 'project' }
+    : gitIdentity
+      ? { name: gitIdentity.name, email: gitIdentity.email, source: 'git' }
+      : { source: 'none' }
 
-export const ChangeFile = serve((_token: string, _path: string): FileDiff => notSimulated('the difference of a file'))
+  const token = nextID('change')
+  world.changeReview = { token, runId: runID, tree: state.tree, parent: state.parent }
+  return {
+    token,
+    runId: runID,
+    base: wt.base,
+    parent: state.parent,
+    branch: wt.branch,
+    tree: state.tree,
+    unchanged: state.unchanged,
+    files: state.files,
+    filesTotal: state.files.length + (state.filesHidden ?? 0),
+    filesHidden: state.filesHidden,
+    commits: state.commits,
+    commitsTotal: state.commitsTotal,
+    hasLfs: state.hasLfs,
+    identity,
+    identities,
+    gitIdentity,
+    remotes: state.remotes,
+    hooks: state.hooks,
+    recordedCommits: run.detail.commits ?? [],
+    recordedPushes: run.detail.pushes ?? [],
+  }
+})
 
-export const CommitChange = serve((_req: CommitChangeRequest): CommitChangeResult => notSimulated('committing a change'))
+export const ChangeFile = serve((token: string, path: string): FileDiff => {
+  const active = world.changeReview
+  if (!active || active.token !== token) throw new Error('This review is out of date. Refresh it.')
+  const run = findRun(active.runId)
+  const diff = run.change?.diffs[path]
+  if (!diff) throw new Error('That file is not part of this review.')
+  return diff
+})
 
-export const PushChange = serve((_req: PushChangeRequest): PushChangeResult => notSimulated('pushing a branch'))
+export const CommitChange = serve((req: CommitChangeRequest): CommitChangeResult => {
+  const active = world.changeReview
+  if (!active || active.token !== req.token) throw new Error('This review is out of date. Refresh it.')
+  const run = findRun(active.runId)
+  const wt = run.detail.worktree!
+  const state = run.change
+  if (!state || state.unchanged) throw new Error('There is nothing to commit.')
+  if (!req.message.trim()) throw new Error('Enter a valid UTF-8 commit message without NUL characters.')
+  const chosen = req.identityId
+    ? world.commitIdentities.find(item => item.id === req.identityId)
+    : world.gitIdentities.get(run.detail.projectId ?? '')
+  if (!chosen || ('found' in chosen && !chosen.found)) {
+    throw new Error('The commit identity changed or is no longer available. Refresh the review.')
+  }
+  const commitHash = (Date.now().toString(16) + 'abcdef1234567890abcdef1234567890abcdef12').slice(0, 40)
+  world.changeReview = null
+  const createdAt = new Date().toISOString()
+  run.detail.commits = [...(run.detail.commits ?? []), {
+    commitHash,
+    parentHash: state.parent,
+    treeHash: state.tree,
+    branch: wt.branch,
+    name: chosen.name,
+    email: chosen.email,
+    message: req.message,
+    createdAt,
+  }]
+  state.parent = commitHash
+  state.unchanged = true
+  state.files = []
+  state.diffs = {}
+  state.commits = [{
+    hash: commitHash,
+    subject: req.message.split(/\r?\n/)[0] ?? '',
+    name: chosen.name,
+    email: chosen.email,
+  }, ...state.commits]
+  state.commitsTotal += 1
+
+  const out: CommitChangeResult = { commit: commitHash }
+  if (req.remote) {
+    const rem = state.remotes.find(item => item.name === req.remote)
+    if (!rem) throw new Error('The chosen remote is not part of this review. Refresh it.')
+    if (!rem.canPush) throw new Error(rem.pushReason || 'The push was rejected by the remote.')
+    const failed = Boolean(state.failPush)
+    out.pushed = !failed
+    out.pushResult = failed ? 'failed' : 'pushed'
+    out.pushFailureKind = failed ? 'unreachable' : ''
+    out.pushMessage = failed ? 'Could not reach the remote repository.' : ''
+    run.detail.pushes = [...(run.detail.pushes ?? []), {
+      commitHash,
+      branch: wt.branch,
+      remote: rem.name,
+      url: rem.url,
+      result: out.pushResult,
+      failureKind: out.pushFailureKind,
+      createdAt,
+    }]
+  }
+  changed(run)
+  return out
+})
+
+export const PushChange = serve((req: PushChangeRequest): PushChangeResult => {
+  const active = world.changeReview
+  if (!active || active.token !== req.token) throw new Error('This review is out of date. Refresh it.')
+  const run = findRun(active.runId)
+  const wt = run.detail.worktree!
+  const state = run.change
+  if (!state || state.commitsTotal === 0) throw new Error('There are no commits beyond the base to push.')
+  const rem = state.remotes.find(item => item.name === req.remote)
+  if (!rem) throw new Error('The chosen remote is not part of this review. Refresh it.')
+  if (!rem.canPush) throw new Error(rem.pushReason || 'The push was rejected by the remote.')
+  const failed = Boolean(state.failPush)
+  const result = failed ? 'failed' : 'pushed'
+  const failureKind = failed ? 'unreachable' : ''
+  const message = failed ? 'Could not reach the remote repository.' : ''
+  run.detail.pushes = [...(run.detail.pushes ?? []), {
+    commitHash: state.parent,
+    branch: wt.branch,
+    remote: rem.name,
+    url: rem.url,
+    result,
+    failureKind,
+    createdAt: new Date().toISOString(),
+  }]
+  changed(run)
+  return {
+    commit: state.parent,
+    branch: wt.branch,
+    remote: rem.name,
+    pushed: !failed,
+    result,
+    failureKind,
+    message,
+  }
+})

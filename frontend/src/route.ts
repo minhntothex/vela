@@ -8,6 +8,8 @@ export interface Route {
   id?: string
   // The two runs that the comparison page reads. The page belongs to Executions.
   compare?: [string, string]
+  // The run whose worktree change is under review. The page belongs to Executions.
+  review?: string
 }
 
 const unknown: Route = { screen: 'Overview' }
@@ -27,6 +29,15 @@ export function parseRoute(hash: string): Route {
       return unknown
     }
   }
+  const [, reviewRaw] = /^#\/review\/([^/?#]+)$/.exec(hash) ?? []
+  if (reviewRaw) {
+    try {
+      const review = decodeURIComponent(reviewRaw).trim()
+      return review ? { screen: 'Executions', review } : unknown
+    } catch {
+      return unknown
+    }
+  }
   const [, name, raw] = /^#\/([a-z]+)(?:\/([^/?#]+))?$/.exec(hash) ?? []
   // Notifications use `#/runs/:id`.
   const screen = name === 'runs' && raw ? 'Executions' : screens.find(item => item.toLowerCase() === name)
@@ -41,7 +52,7 @@ export function parseRoute(hash: string): Route {
 
 export function at(screen: Screen, id?: string) {
   const here = parseRoute(window.location.hash)
-  return here.screen === screen && here.id === id && !here.compare
+  return here.screen === screen && here.id === id && !here.compare && !here.review
 }
 
 export function go(screen: Screen, id?: string, { replace = false } = {}) {
@@ -52,6 +63,11 @@ export function go(screen: Screen, id?: string, { replace = false } = {}) {
 export function goCompare(earlier: string, later: string) {
   const part = (id: string) => encodeURIComponent(id).replaceAll('.', '%2E')
   const next = '#/compare/' + part(earlier) + '..' + part(later)
+  if (window.location.hash !== next) move(next)
+}
+
+export function goReview(runId: string) {
+  const next = '#/review/' + encodeURIComponent(runId)
   if (window.location.hash !== next) move(next)
 }
 
@@ -75,21 +91,23 @@ export function useRoute(): Route {
 
 // After a change of page, focus that fell to the body goes to the row just left, or to the start of
 // the new page. Both may appear only when their data does.
-export function useRouteFocus({ screen, id, compare }: Route) {
+export function useRouteFocus({ screen, id, compare, review }: Route) {
   const previous = useRef<Route>(undefined)
   useEffect(() => {
     const from = previous.current
-    previous.current = { screen, id, compare }
-    if (!from || (from.screen === screen && from.id === id && from.compare?.join('..') === compare?.join('..'))) return
+    previous.current = { screen, id, compare, review }
+    if (!from || (from.screen === screen && from.id === id && from.compare?.join('..') === compare?.join('..') && from.review === review)) return
     // The rows or controls that stand for what was just left. Without them the new page's start does.
     let rows: string[] | undefined
     // A comparison leaves a run page by its Compare button, and a list by the row of either run.
     // A reused result's run, outside the pair, is a new page.
     if (from.compare && !compare) rows = !id ? from.compare.map(run => 'executions/' + run) : from.compare.includes(id) ? ['compare/' + id] : undefined
+    // Coming back from the change review focuses Review changes on that run, or its row in Executions.
+    else if (from.review && !review) rows = !id ? ['executions/' + from.review] : id === from.review ? ['review/' + id] : undefined
     // Overview lists runs too.
-    else if (!id && !compare && from.id && (screen === from.screen || (screen === 'Overview' && from.screen === 'Executions'))) {
+    else if (!id && !compare && !review && from.id && (screen === from.screen || (screen === 'Overview' && from.screen === 'Executions'))) {
       rows = [from.screen.toLowerCase() + '/' + from.id]
-    } else if (!id && !compare) return
+    } else if (!id && !compare && !review) return
     function take() {
       // What has focus may still be the control that led here, about to be removed.
       if (document.activeElement !== document.body) return false
@@ -97,7 +115,7 @@ export function useRouteFocus({ screen, id, compare }: Route) {
         .filter(el => !el.closest('[hidden]') && !el.matches(':disabled'))
       let target = rows ? shown.find(el => rows.includes(el.dataset.row!)) : shown[0]
       // Neither compared run is in the list that loaded, so its first run takes focus.
-      if (!target && from?.compare && !id) target = shown.find(el => el.dataset.row!.startsWith('executions/'))
+      if (!target && (from?.compare || from?.review) && !id) target = shown.find(el => el.dataset.row!.startsWith('executions/'))
       target?.focus()
       return !!target
     }
@@ -112,5 +130,5 @@ export function useRouteFocus({ screen, id, compare }: Route) {
     window.addEventListener('pointerdown', stop, true)
     window.addEventListener('keydown', stop, true)
     return stop
-  }, [screen, id, compare])
+  }, [screen, id, compare, review])
 }

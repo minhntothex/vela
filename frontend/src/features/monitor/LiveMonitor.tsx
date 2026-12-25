@@ -87,10 +87,12 @@ function stepMetaText(step: StepDetail, nowMs: number): ReactNode {
 
 export function LiveMonitor({
   runId,
+  initialWorktreeOpen = false,
   onBack,
   onOpenRun,
 }: {
   runId: string
+  initialWorktreeOpen?: boolean
   onBack: () => void
   onOpenRun?: (runId: string) => void
 }) {
@@ -103,9 +105,8 @@ export function LiveMonitor({
   const [width, setWidth] = useState(19)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [rerunTrigger, setRerunTrigger] = useState<{ stepId: string; feedback: string; version: number } | null>(null)
-  const [worktreeOpen, setWorktreeOpen] = useState(false)
+  const [worktreeOpen, setWorktreeOpen] = useState(initialWorktreeOpen)
   const worktreeTriggerRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => { setWorktreeOpen(false) }, [runId])
   const [selectionState, setSelectionState] = useState(() => ({
     runId,
     value: loadSavedSelection(runId),
