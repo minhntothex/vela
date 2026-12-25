@@ -10,6 +10,7 @@ import { Button } from './components/ui/button'
 import { stateMarks } from './components/ui/state-mark'
 import { Workflows } from './features/workflows/Workflows'
 import { LiveMonitor } from './features/monitor/LiveMonitor'
+import { ComparePage } from './features/compare/ComparePage'
 import { Screens, type HistoryPreset } from './features/Screens'
 import { useAppearance } from './features/Settings'
 import { EXECUTIONS_UPDATED_EVENT, type DesktopNotification } from './features/executions/runFormat'
@@ -201,7 +202,9 @@ export function Vela({ info }: { info: PromiseLike<Info> }) {
     <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
       {/* Stays mounted, so that an unsaved workflow survives a visit to another screen. */}
       <Workflows active={screen === 'Workflows'} onOpenRun={openRun} unsaved={unsaved} />
-      {runId ? (
+      {route.compare ? (
+        <ComparePage key={route.compare.join('..')} earlier={route.compare[0]} later={route.compare[1]} />
+      ) : runId ? (
         <LiveMonitor key={runId} runId={runId} onBack={() => go('Executions')} onOpenRun={openRun} />
       ) : screen !== 'Workflows' && <>
         <PageHeader>

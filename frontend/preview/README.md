@@ -20,6 +20,7 @@ A link is `app.html?case=NAME&theme=light|dark`. `frame.html?case=NAME&theme=lig
 | `loop-limit` | Loop that used all its rounds |
 | `long-log` | Running step with 100,000 log lines, read in pages, still growing |
 | `completed` | Completed run with a skipped step |
+| `compare` | Comparison of two runs with every kind of step and result. For slow and failing reads, add `#/compare/e5607d18aa..04ab9f3c65` to the link of `slow` or `errors` |
 | `overview`, `library`, `history`, `projects`, `agents`, `settings` | That screen, with a filled app |
 | `empty` | No projects, profiles, workflows or runs |
 | `errors` | Every backend call fails |
@@ -42,6 +43,7 @@ These answer, but not as the desktop app would:
 
 - **Validate** always passes and there are no workflow warnings.
 - The run preview shows prompts with their `{{ }}` references unfilled.
+- A comparison shows the same invented inputs, steps and contents for any two runs.
 - Runs are scripted: each step takes a few seconds and succeeds. Conditions are not evaluated, and a loop never passes, so it stops at its limit.
 - **Choose folder…** returns a made-up path. Trust, cleanup, CLI checks and Git branches are invented.
 - There are no operating system notifications, only the ones inside the window.

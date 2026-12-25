@@ -47,6 +47,7 @@ The working directory and context files belong to the project.
 - Offer pause at a step boundary, resume, cancel, retry, rerun from a selected step, skip when permitted, and run again. Explain which steps will run again before applying the action.
 - Distinguish workflow decisions from an agent asking to use a tool or asking a question. Only offer interactive responses when the adapter supports them.
 - Notify the developer on completion, failure, or a pending decision. Opening a notification should navigate to the matching run.
+- Compare a run with another run of the same workflow, side by side: overview, inputs, and each step with its settings, attempts, prompt or command and outputs. The [workflow guide](workflow.md#compare-two-runs) says how steps match and what the results mean.
 
 ## Acceptance scenario
 

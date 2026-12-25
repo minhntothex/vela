@@ -240,6 +240,21 @@ The run preview marks each step that has a choice with **Chosen for this run**, 
 
 **Run again** and rerun keep the choices of the earlier run and list them before you confirm. Steps without a choice use their profile as it is then. You cannot change a choice there: to choose again, start the workflow from the run dialog.
 
+## Compare two runs
+
+Open a run, choose **Compare**, and pick another run of the same workflow. A rerun's parent is at the top of the list, which holds the 200 newest runs. The run that started first is on the left.
+
+The page shows each run's status, start, elapsed time and workflow version, the run inputs, and one row for each step. Elapsed time runs from the start to the run's last event, so it includes waiting. Steps match by ID and kind, and a loop step by its round too. A step that only one run has says so. Open a row to see its status, attempts and duration, the profile, model and effort that the run recorded, and its prompt or command and outputs. The last attempt is shown, and each side can choose another. A reused step names the run that produced its result.
+
+A compared value reads one of four ways:
+
+- **Same**: the two values are equal.
+- **Different**: the changed lines are shown.
+- **Different, but only in removed secrets or beyond the shown part**: what Vela can show looks equal, but the stored values are not.
+- **Cannot be compared**: at least one value is not available, and the page says why. A step may never have started, or been skipped, or made no such output. A context file that was edited after the run makes its prompt impossible to rebuild, because Vela stores only the file's hash.
+
+A value that only one run has reads **Added** or **Removed**. The page is a snapshot: while a run is not finished, **Refresh** reads it again.
+
 ## Running the example
 
 Use a disposable Go module with a test suite, Git, and both agents available. Review commands and project instructions before starting. Keep plan and review on the default read-only level. In Agents, create a **Workspace write** profile and select it on the implementation step. Check each agent step's level and switches in Run preview. Remove environment references from the project and profiles before running.

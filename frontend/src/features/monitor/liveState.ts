@@ -134,7 +134,7 @@ export function skipReason(step: StepDetail): { label: string; explanation: stri
   }
 }
 
-function duration(seconds: number) {
+export function duration(seconds: number) {
   return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + String(seconds % 60).padStart(2, '0') + 's'
 }
 
