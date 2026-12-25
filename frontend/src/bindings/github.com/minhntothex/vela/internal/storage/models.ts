@@ -39,6 +39,7 @@ export interface AttemptDetail {
     "finishedAt"?: string;
     "sessionId"?: string;
     "continuedFrom"?: ReusedAttemptRef | null;
+    "questions"?: QuestionSummary[] | null;
     "artifacts": ArtifactSummary[] | null;
 }
 
@@ -145,6 +146,20 @@ export interface Project {
     "commitIdentityId"?: string;
 }
 
+export interface QuestionSummary {
+    "id": string;
+    "stepId": string;
+    "attemptId": string;
+    "provider": string;
+    "requestId": string;
+    "questions": executor$0.Question[] | null;
+    "answers"?: string[] | null;
+    "state": string;
+    "createdMs": number;
+    "expiresMs": number;
+    "decidedMs"?: number;
+}
+
 export interface ReusedAttemptRef {
     "runId": string;
     "stepId": string;
@@ -179,6 +194,7 @@ export interface RunDetail {
     "pendingApproval"?: ApprovalSummary | null;
     "approvals": ApprovalSummary[] | null;
     "pendingPermissions": PermissionSummary[] | null;
+    "pendingQuestions"?: QuestionSummary[] | null;
 }
 
 /**
@@ -207,6 +223,7 @@ export interface RunSummary {
     "failureReason"?: string;
     "pendingApprovalId"?: string;
     "pendingPermissionCount"?: number;
+    "pendingQuestionCount"?: number;
     "uncertain"?: boolean;
 
     /**

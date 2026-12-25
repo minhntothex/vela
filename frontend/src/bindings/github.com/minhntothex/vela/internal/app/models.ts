@@ -5,10 +5,19 @@
 import * as events$0 from "../events/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as executor$0 from "../executor/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as storage$0 from "../storage/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as workflow$0 from "../workflow/models.js";
+
+export interface AnswerQuestionRequest {
+    "runId": string;
+    "questionId": string;
+    "answers": string[] | null;
+}
 
 /**
  * ApprovalBypass is a gate its own condition exempts. Certain means that
@@ -477,6 +486,17 @@ export interface PermissionResponseRequest {
     "runId": string;
     "permissionId": string;
     "allow": boolean;
+}
+
+export interface QuestionInteraction {
+    "id": string;
+    "stepId": string;
+    "attemptId": string;
+    "provider": string;
+    "requestId": string;
+    "questions": executor$0.Question[] | null;
+    "expiresMs": number;
+    "interactive": boolean;
 }
 
 /**

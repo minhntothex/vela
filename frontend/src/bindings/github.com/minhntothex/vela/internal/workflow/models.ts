@@ -75,6 +75,7 @@ export interface Step {
     "Agent": string;
     "Profile": string;
     "Continue"?: string;
+    "Questions"?: boolean;
     "Prompt": string;
     "PromptFile": string;
     "Executable": string;

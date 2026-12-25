@@ -18,6 +18,13 @@ import * as storage$0 from "../storage/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AnswerQuestion validates, persists, and delivers answers for a pending agent question.
+ */
+export function AnswerQuestion(req: $models.AnswerQuestionRequest): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.AnswerQuestion", req);
+}
+
+/**
  * AutoResumeStatus reports the current automatic-resume state of a run.
  */
 export function AutoResumeStatus(runID: string): $CancellablePromise<$models.AutoResumeStatus> {
@@ -82,6 +89,14 @@ export function PreviewControl(req: $models.ControlPreviewRequest): $Cancellable
 
 export function PreviewRun(req: $models.RunRequest): $CancellablePromise<$models.RunPreview> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PreviewRun", req);
+}
+
+/**
+ * QuestionInteractions reports pending agent questions for a run and whether
+ * this process can still deliver an answer.
+ */
+export function QuestionInteractions(runID: string): $CancellablePromise<$models.QuestionInteraction[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.QuestionInteractions", runID);
 }
 
 /**

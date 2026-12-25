@@ -9,3 +9,21 @@ export enum LimitKind {
     LimitUsage = "usage",
     LimitCredits = "credits",
 };
+
+/**
+ * Question is one prompt shown to the user during an agent attempt.
+ */
+export interface Question {
+    "question": string;
+    "header"?: string;
+    "options"?: QuestionOption[] | null;
+    "multiSelect"?: boolean;
+}
+
+/**
+ * QuestionOption is one choice offered with an agent question.
+ */
+export interface QuestionOption {
+    "label": string;
+    "description"?: string;
+}
