@@ -37,7 +37,7 @@ Reasons are: never started, skipped, no such output, stored file unavailable, pr
 
 **Overview.** Status, start, elapsed time, workflow version and run inputs. Elapsed time runs from start to the last event and includes waiting, and its label says so.
 
-**Step.** Status, final attempt duration, number of attempts, profile, model and effort. Those come from the run's agent record. No record reads **Not recorded**, and an empty model or effort reads **CLI default**. The last attempt is shown first, and each side can choose another. A reused step names the run that its result came from.
+**Step.** Status, final attempt duration, number of attempts, profile, model and effort. Those come from the run's agent record. No record reads **Not recorded**, and an empty model or effort reads **CLI default**. The last attempt is shown first, and each side can choose another. A reused step names the run that its result came from, without attempts or a duration of its own. Its prompt and agent record come from that run too: feedback given there would otherwise be missing, and two different prompts would read as the same.
 
 **Differences** carry a word as well as a color: Same, Different, Added, Removed.
 

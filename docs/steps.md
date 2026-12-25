@@ -272,8 +272,8 @@ For v3.0.0. [Design](design/run-comparison.md).
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| R1 | C2 | Design | The backend matches steps, decides equality and compares lines as designed. Missing, redacted, shortened and binary content is never reported as the same. The monitor's resolved inputs are unchanged. | Active |
-| R2 | C2 | R1 | The page opens from a run, works by keyboard, in both themes and at 640×520, and the guides match. | Planned |
+| R1 | C2 | Design | The backend matches steps, decides equality and compares lines as designed. Missing, redacted, shortened and binary content is never reported as the same. The monitor's resolved inputs are unchanged. | Accepted in `e6333fa` |
+| R2 | C2 | R1 | The page opens from a run, works by keyboard, in both themes and at 640×520, and the guides match. | Active |
 
 ## Worktrees and approved commits
 
