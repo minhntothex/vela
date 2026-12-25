@@ -285,7 +285,7 @@ For v3.0.0. [Design](design/worktrees.md).
 | G2 | C1 or C2 | G1, Q4 | A run can start in its own worktree. Every way to continue a run uses it, a failed start leaves nothing behind, and runs without one are unchanged. | Accepted in `48491f9` |
 | G3 | C1 or C2 | G2, G6 | The backend prepares, approves, commits and pushes as designed, with the chosen identity, and refuses every changed state. | Accepted in `5a41748` |
 | G4 | C1 or C2 | G2, G7, R2 | Run dialog, a project switch for a worktree by default and worktree details on the run page. | Accepted in `1e7c25b` |
-| G5 | C1 or C2 | G3, G4 | The change review with its difference, commit and push works by keyboard, in both themes and at 640×520, and the guides match. | Active |
+| G5 | C1 or C2 | G3, G4 | The change review with its difference, commit and push works by keyboard, in both themes and at 640×520, and the guides match. | Accepted in `923b3c6` |
 | G6 | C1 or C2 | G1 | Settings keeps name and email pairs, a project chooses one or uses what Git gives, and the project shows which that is. Independent of G2. | Accepted in `1ed23d7` |
 | G7 | C1 or C2 | G2 | The backend says what removing a worktree would lose, asks natively and removes exactly that. Settings can read how many worktrees there are and their size. | Accepted in `efc1b2d` |
 
@@ -306,7 +306,7 @@ For v3.0.0. [Design](design/session-continuity.md), [trials](evidence/v3.0.0-ses
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
 | S1 | A1 or A2 | Design | The workflow names the continued step, both adapters keep and fork a session, and the engine picks the right one, in loops and linked reruns too. A missing session fails before a turn. Steps without the setting are unchanged. | Accepted in `aa48e65` |
-| S2 | A1 or A2 | S1, G2 | The preview, the confirmation, the editor and the run page show it, and the guides match. | Planned |
+| S2 | A1 or A2 | S1, G2 | The preview, the confirmation, the editor and the run page show it, and the guides match. | Active |
 
 ## Agent questions
 
