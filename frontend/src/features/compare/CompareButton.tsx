@@ -23,7 +23,7 @@ export function CompareButton({ runId, workflowId, parentRunId, className }: { r
     const at = runs.findIndex(run => run.runId === runId)
     const others = runs.map((run, i): OtherRun => ({
       id: run.runId,
-      name: new Date(run.startedAt).toLocaleString() + ' · ' + statusLabel(run.status),
+      name: new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) + ' · ' + statusLabel(run.status),
       detail: run.runId === parentRunId ? run.runId + ' · Parent run' : run.runId,
       before: at >= 0 && (run.startedAt < runs[at].startedAt || (run.startedAt === runs[at].startedAt && i > at)),
     })).filter(run => run.id !== runId)
