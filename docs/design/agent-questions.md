@@ -19,8 +19,8 @@ With `questions` off, Claude Code does not get the tool. Codex has no switch for
 - The run page shows the question where permission requests are shown, with its options, a free text answer and the time left. A notification says that the run waits, without the text of the question.
 - Lists show the run as waiting for a person, as for a permission request.
 - An answer is text, at most 4 KiB, and passes the credential check of run inputs.
-- Several questions in one request are answered together.
-- A question has the same expiry as a permission request, and the step timeout goes on meanwhile. Without an answer the attempt fails with **No one answered**. Vela does not let the agent guess, because the author asked to be involved. Retry works as usual.
+- Several questions in one request are answered together. Vela shows at most 10 of them with 10 options each. An attempt that asks more fails and says so.
+- A question waits 30 minutes, and the step timeout goes on meanwhile. A permission request waits only five, because an old permission is a risk and an old question is not. Without an answer the attempt fails with **No one answered**. Vela does not let the agent guess, because the author asked to be involved. Retry works as usual.
 - Pause, cancel and closing Vela end a waiting question as they end a waiting permission request.
 - An answer never approves anything. Permission requests and approvals stay separate, and an answer cannot be given from a notification.
 

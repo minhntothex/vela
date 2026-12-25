@@ -305,7 +305,7 @@ For v3.0.0. [Design](design/session-continuity.md), [trials](evidence/v3.0.0-ses
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| S1 | A1 or A2 | Design | The workflow names the continued step, both adapters keep and fork a session, and the engine picks the right one, in loops and linked reruns too. A missing session fails before a turn. Steps without the setting are unchanged. | Active |
+| S1 | A1 or A2 | Design | The workflow names the continued step, both adapters keep and fork a session, and the engine picks the right one, in loops and linked reruns too. A missing session fails before a turn. Steps without the setting are unchanged. | Accepted in `aa48e65` |
 | S2 | A1 or A2 | S1, G2 | The preview, the confirmation, the editor and the run page show it, and the guides match. | Planned |
 
 ## Agent questions
@@ -314,5 +314,5 @@ For v3.0.0. [Design](design/agent-questions.md), [trials](evidence/v3.0.0-sessio
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| N1 | A1 or A2 | S1 | Both adapters deliver a marked question and its answer, and the engine records both, with expiry, cancel and restart as designed. Steps without the setting get no question. | Planned |
+| N1 | A1 or A2 | S1 | Both adapters deliver a marked question and its answer, and the engine records both, with expiry, cancel and restart as designed. Steps without the setting get no question. | Active |
 | N2 | A1 or A2 | N1, G2 | The run page asks and answers, lists and notifications say that the run waits, the editor has the setting, and the guides match. | Planned |
