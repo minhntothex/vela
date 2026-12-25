@@ -54,20 +54,18 @@ Fixes only. See the [steps](../docs/steps.md#long-codex-messages-and-steady-inte
 
 ## v3.0.0
 
-- [AGY adapter](agy-adapter.md). Trials come first, when the account has quota again. They decide whether it is built.
-
-## v4.0.0
-
-One release, not split into minor versions, in this order.
+One release, not split into minor versions, in this order. Each feature gets its own analysis and plan before it is built.
 
 - [Usage limit handling](usage-limit-handling.md)
-- [Single step test](single-step-test.md)
 - [Run comparison](run-comparison.md)
 - [Worktrees and approved commits](git-and-pr-integrations.md#worktrees-and-approved-commits): a worktree per run, and commit and push only after an approval bound to the exact diff. The rest of Git and PR integrations stays in Next.
 - [Commit identity](commit-identity.md)
-- [Session continuity](session-continuity.md)
-- [Agent questions](agent-questions.md)
+- [Single step test](single-step-test.md), after worktrees, so that a step that writes can be tried outside the real workspace.
+- [Session continuity](session-continuity.md) and [agent questions](agent-questions.md). Trials with the real CLIs come first and decide whether each is built.
 
+## v4.0.0
+
+- [AGY adapter](agy-adapter.md). Trials come first, when the account has quota again. They decide whether it is built.
 
 ## Next
 
@@ -77,7 +75,7 @@ Not assigned to a version.
 - [Team workflow parity](team-workflow-parity.md)
 - [Cloud sync](cloud-sync.md)
 - [Dependency graphs](dependency-graphs.md), except its Conditions section, which is in v1.2.0
-- [Git and PR integrations](git-and-pr-integrations.md), except its Worktrees and approved commits section, which is in v4.0.0
+- [Git and PR integrations](git-and-pr-integrations.md), except its Worktrees and approved commits section, which is in v3.0.0
 - [Interactive terminal](interactive-terminal.md)
 - [Multi-agent review](multi-agent-review.md)
 - [Plugins](plugins.md)
