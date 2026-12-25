@@ -674,7 +674,6 @@ func TestLoopAgentUsesSourceAndRowIDs(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 	project, err := db.PutProject(t.Context(), storage.Project{Name: "p", Root: t.TempDir()})
 	check(t, err)
-	check(t, db.SelectProject(t.Context(), project.ID))
 	version, err := db.PutWorkflow(t.Context(), "", "", d)
 	check(t, err)
 	generation, err := db.Generation(t.Context())

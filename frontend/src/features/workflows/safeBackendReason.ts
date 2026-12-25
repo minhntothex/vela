@@ -28,15 +28,14 @@ const safeReasons = new Set([
   'Use a mapping for the loop verdict.',
   'Use a sequence for final-line values.',
   'Use a string for this field.',
-  'Select a project before previewing a run.',
-  'The active project changed. Reopen the run dialog.',
+  'This project was removed from Vela, so nothing can start in it.',
+  'Shorten the description to 500 characters or fewer.',
   'Enter a model ID or alias without spaces or leading flags.',
   'Unsupported effort for this agent. Edit the profile or use the CLI default.',
   'Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run.',
   'Workspace is busy with another active run.',
   'Workspace state could not be verified. Check the folder and Git repository.',
   'Previous attempt outcome is uncertain. Inspect workspace state before continuing.',
-  'This run belongs to another project. Select the run\'s project before continuing.',
   'Workflow review is required before continuing.',
   'Approval review is required before continuing.',
   'Confirmation was cancelled.',
@@ -134,16 +133,36 @@ const safeReasons = new Set([
   'Supply a YAML value and close any open lists or mappings.',
   'Enter a YAML workflow before importing.',
   'Check YAML syntax and indentation.',
+  // MCP servers of a profile, and the native question that precedes a check.
+  'Choose at least one MCP server, or turn MCP servers off.',
+  'Choose at most 64 MCP servers.',
+  'An MCP server name must be a single line of up to 200 bytes.',
+  'Vela could not read the MCP servers of Codex. Verify the executable path.',
+  'check cancelled',
 ])
 
-export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | 'yaml' | null): string | null {
+function messageOf(err: unknown): string | null {
   let message = typeof err === 'object' && err && 'message' in err ? err.message : err
   if (typeof message !== 'string') return null
   if (message.trimStart().startsWith('{')) {
     try { message = JSON.parse(message).message } catch { return null }
   }
-  if (typeof message !== 'string') return null
-  const text = message.trim()
+  return typeof message === 'string' ? message.trim() : null
+}
+
+const saveReasons = new Map([
+  ['could not write exported file', 'The file could not be written. Choose another folder or file name.'],
+  ['could not choose save location', 'The save dialog did not give a location.'],
+])
+
+// Follows the general message of an export. Only a location that could not be used is told apart.
+export function saveReason(err: unknown) {
+  return saveReasons.get(messageOf(err) ?? '')
+}
+
+export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[] | 'yaml' | null): string | null {
+  const text = messageOf(err)
+  if (text === null) return null
   switch (text) {
     case 'invalid or sensitive configuration': return 'Remove sensitive values and check the configuration.'
     case 'record unavailable, changed or in use': return 'The saved record is unavailable. Refresh and try again.'

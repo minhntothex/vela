@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -52,7 +53,9 @@ type Adapter struct {
 	// Instructions adds the workspace's CLAUDE.md, or else its AGENTS.md.
 	Instructions bool
 	// MCP starts the servers of the workspace's .mcp.json.
-	MCP       bool
+	MCP bool
+	// Servers limits MCP to these servers. Nil starts every one.
+	Servers   []string
 	Transport Transport
 	Model     string
 	Effort    string
@@ -155,13 +158,19 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		}
 	}
 	if a.MCP {
-		data, found, err := projectFile(attempt.Workspace, ".mcp.json")
-		if err == nil && found {
-			servers, err = mcpServers(data)
+		data, defined, err := projectServers(attempt.Workspace)
+		servers = slices.Sorted(maps.Keys(defined))
+		var missing []string
+		if err == nil && a.Servers != nil {
+			data, servers, missing, err = onlyServers(defined, a.Servers)
 		}
 		if err != nil {
 			return refuse(".mcp.json must be a readable server list of at most 64 KiB in the workspace")
 		}
+		if len(missing) > 0 {
+			note("MCP servers left out, not in .mcp.json: " + adapters.QuoteList(missing))
+		}
+		// Everything below goes by the servers that are really passed.
 		if len(servers) > 0 {
 			path, remove, err := privateCopy(data)
 			if err != nil {

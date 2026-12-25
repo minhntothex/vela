@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Validate checks the definition without resolving values, opening workspace
@@ -17,6 +18,9 @@ func (d Definition) Validate() error {
 	}
 	if strings.TrimSpace(d.Name) == "" || len(d.Steps) == 0 {
 		return errors.New("workflow requires a name and at least one step")
+	}
+	if utf8.RuneCountInString(d.Description) > MaxDescriptionRunes {
+		return errors.New("workflow description is too long")
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Inputs)) {
 		if !identifier.MatchString(name) {

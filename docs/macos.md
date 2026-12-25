@@ -1,6 +1,6 @@
 # Vela for macOS
 
-Vela 1.0.0 targets macOS 14.0 or later. Each build contains one architecture.
+Vela targets macOS 14.0 or later. Each build contains one architecture.
 Build on an Intel Mac for x86_64 or on Apple silicon with native arm64 Go tools
 for arm64. Only the Intel package has been built and inspected here. Apple
 silicon and OS releases other than macOS 14.8.1 remain unverified.
@@ -17,10 +17,10 @@ silicon and OS releases other than macOS 14.8.1 remain unverified.
    Settings → Privacy & Security**, choose **Open Anyway** for Vela and confirm
    the prompt. Stop if macOS reports malware or a damaged app. See
    [Apple’s opening guidance](https://support.apple.com/en-us/102445).
-4. Check for Workflows, the Mochi sidebar icon, the desktop connection status
-   and the version in the bottom bar. In Agents, select trusted local CLI
-   executables if Vela does not find them. Install and authenticate the CLIs
-   separately.
+4. Check for Workflows, the Mochi icon with the version after the Vela name in
+   the sidebar, and the desktop connection status at the foot of the sidebar. In
+   Agents, select trusted local CLI executables if Vela does not find them.
+   Install and authenticate the CLIs separately.
 
 ## What Vela runs at start
 
@@ -52,9 +52,13 @@ files, agent installations, credentials and Vela history in place.
 the literal directory `Vela`. On macOS the database is
 `~/Library/Application Support/Vela/vela.db`. Logs and artifacts share that
 Vela directory. Neither the bundle identifier `dev.vela.app` nor the name or
-location of the copied bundle selects this path. Existing user data needs no
-migration. System preferences, permission grants and WebKit caches may be
+location of the copied bundle selects this path, so existing user data does not
+need to be moved. System preferences, permission grants and WebKit caches may be
 associated with the bundle identifier separately.
+
+Version 2.0.0 updates the database to number 12 when it first opens it, and
+v1.4.3 and earlier refuse to open it afterwards. If you may want to return, quit
+Vela and copy that Vela directory before you install 2.0.0.
 
 For a full history reset, quit every copy and back up that Vela directory
 before moving it to the Trash. This removes local settings, profiles, workflow

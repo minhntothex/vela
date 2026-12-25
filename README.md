@@ -12,7 +12,7 @@ Want Claude Code to write a plan, Codex to implement it, your test suite to chec
 ## Features
 
 - **Agent steps.** Profiles default to read-only. In Agents, choose how much more a step may do. Claude Code can read files, edit them, or run commands, and asks before each edit and command unless you turn on **Edit without asking** for edits. Codex can edit inside its workspace sandbox with network access disabled.
-- **Off by default.** Project instructions, MCP servers and Codex skills load only when you turn them on in the profile. You can also change the model and effort of a step for one run.
+- **What a profile loads.** A new profile loads the project's instructions, and a new Codex profile also loads skills, so the agent reads both from a folder in the first run. Turn the switches off for a folder you do not trust. MCP servers are off until you turn them on and choose them. Profiles you already have keep their settings. You can also change the model and effort of a step for one run.
 - **Command steps.** Run any executable, such as your tests. A nonzero exit stops the workflow.
 - **Conditions.** Run or skip a step based on an input or an earlier result. The preview shows what may be skipped and which approvals may not be asked.
 - **Loops.** Repeat implementation, tests and review until the review passes, up to a limit you set. At the limit the run pauses for your decision.
@@ -39,7 +39,7 @@ The build embeds `frontend/dist`, so run the frontend build first. Finder and Ex
 
 ## A typical run
 
-1. Choose a project and describe the task.
+1. Open a workflow, choose **Run**, pick a project and describe the task.
 2. Claude Code writes a plan. Codex receives it and edits the workspace.
 3. A command runs your tests.
 4. Claude Code reviews the changes.
@@ -56,7 +56,7 @@ go vet ./... && go test ./...
 cd frontend && pnpm typecheck && pnpm test
 ```
 
-To work on the interface, run `pnpm dev` in `frontend/`.
+To work on the interface, run `pnpm dev` in `frontend/`. The [browser preview](docs/design/ui-redesign/plan.md#browser-preview) shows the screens with invented data and no backend.
 
 Work follows one [step](docs/steps.md) at a time. Read the [team workflow](AGENTS.md) before you start.
 

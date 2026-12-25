@@ -29,10 +29,12 @@ type Profile struct {
 	// field is off.
 	EditWithoutAsking bool `json:"editWithoutAsking,omitempty"`
 	// The switches. Each is off when its field is absent.
-	ProjectInstructions bool     `json:"projectInstructions,omitempty"`
-	MCPServers          bool     `json:"mcpServers,omitempty"`
-	Skills              bool     `json:"skills,omitempty"`
-	EnvironmentRefs     []string `json:"environmentRefs"`
+	ProjectInstructions bool `json:"projectInstructions,omitempty"`
+	MCPServers          bool `json:"mcpServers,omitempty"`
+	// MCPServerNames limits MCPServers to these servers. Absent means every one.
+	MCPServerNames  []string `json:"mcpServerNames,omitempty"`
+	Skills          bool     `json:"skills,omitempty"`
+	EnvironmentRefs []string `json:"environmentRefs"`
 }
 
 type Preferences struct {
@@ -98,6 +100,21 @@ func (s *Store) Project(ctx context.Context, id string) (Project, error) {
 	return p, err
 }
 
+// LastRunProject returns the project of the newest run of a workflow. It is
+// sql.ErrNoRows without a run, or when that project was removed.
+func (s *Store) LastRunProject(ctx context.Context, workflowID string) (Project, error) {
+	var data string
+	if err := s.db.QueryRowContext(ctx, `SELECT config FROM projects WHERE id=(
+ SELECT s.project_id FROM workflow_runs r JOIN run_snapshots s USING(run_id)
+ JOIN workflow_versions v ON v.id=s.workflow_version_id
+ WHERE v.workflow_id=? ORDER BY r.rowid DESC LIMIT 1)`, workflowID).Scan(&data); err != nil {
+		return Project{}, err
+	}
+	var p Project
+	err := json.Unmarshal([]byte(data), &p)
+	return p, err
+}
+
 func (s *Store) PutProject(ctx context.Context, p Project) (Project, error) {
 	query := "UPDATE projects SET root=?,profile_id=nullif(?,''),config=? WHERE id=?"
 	if p.ID == "" {
@@ -130,14 +147,4 @@ func (s *Store) RemoveProfile(ctx context.Context, id string) error {
 
 func (s *Store) RemoveProject(ctx context.Context, id string) error {
 	return oneRequest(s.db.ExecContext(ctx, "DELETE FROM projects WHERE id=?", id))
-}
-
-func (s *Store) SelectProject(ctx context.Context, id string) error {
-	return oneRequest(s.db.ExecContext(ctx, "UPDATE settings SET active_project=nullif(?,'') WHERE id=1", id))
-}
-
-func (s *Store) ActiveProject(ctx context.Context) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, "SELECT coalesce(active_project,'') FROM settings WHERE id=1").Scan(&id)
-	return id, err
 }

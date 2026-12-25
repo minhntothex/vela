@@ -80,31 +80,37 @@ type state struct {
 	finalID, finalText string
 	serverRequests     map[string]struct{}
 	failure            string
-	// serverStarted records a start-up notice of any MCP server.
-	serverStarted bool
+	// started names the server of each start-up notice, empty when unreadable.
+	started []string
 }
 
-// initialize opens a thread that holds no more than the switches of a allow.
-func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, a Adapter) error {
+// handshake opens the protocol and returns the home folder Codex reports.
+func (s *state) handshake(ctx context.Context) (string, error) {
 	if err := s.send(ctx, request(0, "initialize", map[string]any{
 		"clientInfo": map[string]string{"name": "vela", "title": "Vela", "version": "0.1"},
 	})); err != nil {
-		return err
+		return "", err
 	}
 	var initialized struct {
 		UserAgent string `json:"userAgent"`
 		CodexHome string `json:"codexHome"`
 	}
 	if err := s.reply(ctx, "n:0", &initialized); err != nil {
-		return err
+		return "", err
 	}
 	if strings.TrimSpace(initialized.UserAgent) == "" {
-		return errProtocol
+		return "", errProtocol
 	}
-	if err := s.send(ctx, map[string]any{"method": "initialized", "params": struct{}{}}); err != nil {
+	return initialized.CodexHome, s.send(ctx, map[string]any{"method": "initialized", "params": struct{}{}})
+}
+
+// initialize opens a thread that holds no more than the switches of a allow.
+func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInfo, a Adapter) error {
+	codexHome, err := s.handshake(ctx)
+	if err != nil {
 		return err
 	}
-	config, off, err := s.settings(ctx, cwd, a)
+	config, off, chosen, err := s.settings(ctx, cwd, a)
 	if err != nil {
 		return err
 	}
@@ -151,12 +157,12 @@ func (s *state) initialize(ctx context.Context, cwd string, workspace os.FileInf
 	}
 	s.thread = started.Thread.ID
 	if !a.ProjectInstructions {
-		if err := checkInstructions(started.InstructionSources, cwd, initialized.CodexHome); err != nil {
+		if err := checkInstructions(started.InstructionSources, cwd, codexHome); err != nil {
 			return err
 		}
 	}
-	if !a.MCPServers {
-		return s.checkServers(ctx, off)
+	if !a.everyServer() {
+		return s.checkServers(ctx, off, chosen)
 	}
 	return nil
 }
@@ -190,7 +196,11 @@ func (s *state) wait(ctx context.Context, id string) (frame, error) {
 		}
 		if f.Method != nil {
 			if *f.Method == "mcpServer/startupStatus/updated" {
-				s.serverStarted = true
+				var params struct{ Name string }
+				if json.Unmarshal(f.Params, &params) != nil {
+					params.Name = ""
+				}
+				s.started = append(s.started, params.Name)
 			}
 			if _, err := s.answer(ctx, f); err != nil {
 				return f, err

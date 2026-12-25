@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CancelActiveRun,
   ContinuePastLimit,
@@ -12,6 +12,9 @@ import {
 } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { ControlPreview } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
+import { Button } from '../../components/ui/button'
 import { BypassWarning } from '../workflows/ConditionNotes'
 import { safeBackendReason } from '../workflows/safeBackendReason'
 import { atLoopLimit, stepNameById } from './loopSteps'
@@ -65,11 +68,26 @@ export function ExecutionControls({
   onRunChanged,
   onOpenRun,
 }: ExecutionControlsProps) {
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<ControlAction | 'confirm' | ''>('')
+  // Every control waits for the one at work, which says so itself.
+  const at = (action: ControlAction) => ({ disabled: busy !== '', 'aria-busy': busy === action || undefined })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [pendingAction, setPendingAction] = useState<{ action: ControlAction; stepId: string; preview: ControlPreview } | null>(null)
   const [feedback, setFeedback] = useState('')
+  const toolbar = useRef<HTMLDivElement>(null)
+  // The control that opened the confirmation.
+  const opener = useRef<HTMLElement | null>(null)
+  const focusNext = useFocusNext()
+
+  // A closed confirmation gives focus back. The opener may be gone with the old status.
+  function dismiss() {
+    // A mouse click in WebKit focuses nothing: the opener is then the page itself.
+    const from = opener.current
+    const target = from?.isConnected && from !== document.body ? from : toolbar.current
+    if (document.activeElement !== document.body) target?.focus()
+    setPendingAction(null)
+  }
 
   const status = detail.status
   const steps = detail.steps ?? []
@@ -86,6 +104,9 @@ export function ExecutionControls({
   const leftByLoop = (id: string) => steps.some(step =>
     step.stepId === id && (step.round ?? 0) > 1 && step.skipReason !== 'condition')
 
+  // One amber button: while a confirmation is open, it is the one that confirms.
+  const next = pendingAction ? 'outline' : 'default'
+
   // Reset confirmation panel when switching runs.
   useEffect(() => {
     setPendingAction(null)
@@ -95,7 +116,8 @@ export function ExecutionControls({
   }, [detail.runId])
 
   async function requestPreview(action: ControlAction, stepId: string, initialFeedback = '') {
-    setBusy(true)
+    opener.current = document.activeElement as HTMLElement | null
+    setBusy(action)
     setError('')
     setNotice('')
     try {
@@ -105,7 +127,7 @@ export function ExecutionControls({
     } catch (err) {
       setError(safeBackendReason(err) ?? 'Unable to check step impact for this action.')
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -117,7 +139,9 @@ export function ExecutionControls({
   }, [rerunTrigger?.version])
 
   async function handlePause() {
-    setBusy(true)
+    // Pause goes away once the run has paused.
+    focusNext('.em-controls')
+    setBusy('pause')
     setError('')
     setNotice('')
     try {
@@ -127,14 +151,22 @@ export function ExecutionControls({
     } catch {
       setError('Unable to pause execution. It may have already changed state.')
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
   async function handleConfirm() {
     if (!pendingAction || !pendingAction.preview.allowed) return
     const { action, stepId, preview } = pendingAction
-    setBusy(true)
+    // Every action that succeeds closes the confirmation. The toolbar outlives the status change.
+    focusNext('.em-controls')
+    const used = document.activeElement
+    // Held on the toolbar, so that the shell sees focus to move when it swaps the run.
+    const openRun = (id: string) => {
+      if (used !== document.body) toolbar.current?.focus()
+      onOpenRun(id)
+    }
+    setBusy('confirm')
     setError('')
     setNotice('')
     try {
@@ -180,7 +212,7 @@ export function ExecutionControls({
           setPendingAction(null)
           setFeedback('')
           if (result.id && result.id !== detail.runId) {
-            onOpenRun(result.id)
+            openRun(result.id)
           } else {
             onRunChanged()
           }
@@ -190,7 +222,7 @@ export function ExecutionControls({
           const result = await RunAgain(detail.runId)
           setPendingAction(null)
           if (result.id && result.id !== detail.runId) {
-            onOpenRun(result.id)
+            openRun(result.id)
           } else {
             onRunChanged()
           }
@@ -205,7 +237,7 @@ export function ExecutionControls({
       // The decision is stored before the run resumes, so the state may have changed.
       if (action === 'continue_limit') onRunChanged()
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -240,74 +272,77 @@ export function ExecutionControls({
   const stepsToRun = (pendingAction?.preview.stepsToRun ?? []).filter(id => !mayBeSkipped.includes(id))
   const skippedByCondition = pendingAction?.preview.skippedByCondition ?? []
 
-  return <div className="em-controls-wrap">
-    <div className="em-controls" role="toolbar" aria-label="Execution controls">
+  // `contents`: the buttons sit in the bar, and what they open takes a row of its own under it.
+  return <div className="contents">
+    {/* Focusable from code only: focus lands here when what held it is gone. */}
+    {/* Narrow, one row: a long step name is cut short, and its title has it whole. */}
+    <div ref={toolbar} tabIndex={-1} className="em-controls ml-auto flex flex-wrap items-center justify-end gap-2 max-[701px]:ml-0 max-[701px]:min-w-0 max-[701px]:flex-nowrap max-[701px]:[&>button]:block max-[701px]:[&>button]:min-w-0 max-[701px]:[&>button]:truncate max-[701px]:[&>button:not([title])]:shrink-0" role="toolbar" aria-label="Execution controls">
       {status === Status.Running && <>
         {approvedBoundaryWaiting && (
-          <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
+          <Button type="button" variant={next} {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
             Continue
-          </button>
+          </Button>
         )}
-        <button type="button" disabled={busy} onClick={handlePause}>Pause</button>
-        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        <Button type="button" variant="outline" {...at('pause')} onClick={handlePause}>Pause</Button>
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel
-        </button>
+        </Button>
       </>}
       {atLimit && <>
-        <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('continue_limit', activeStepId)}>
+        <Button type="button" variant={next} {...at('continue_limit')} onClick={() => void requestPreview('continue_limit', activeStepId)}>
           Continue with last result
-        </button>
-        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        </Button>
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel run
-        </button>
+        </Button>
       </>}
       {status === Status.Paused && !atLimit && <>
-        <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('resume', activeStepId)}>
+        <Button type="button" variant={next} {...at('resume')} onClick={() => void requestPreview('resume', activeStepId)}>
           Resume
-        </button>
-        {activeStepId && !isLimit(activeStepId) && <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
+        </Button>
+        {activeStepId && !isLimit(activeStepId) && <Button type="button" variant="outline" title={'Skip ' + name(activeStepId)} {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
           Skip {name(activeStepId)}
-        </button>}
-        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        </Button>}
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel
-        </button>
+        </Button>
       </>}
       {status === Status.AwaitingApproval && (
-        <button type="button" className="em-danger-btn" disabled={busy} onClick={() => void requestPreview('cancel', activeStepId)}>
+        <Button type="button" variant="destructive" {...at('cancel')} onClick={() => void requestPreview('cancel', activeStepId)}>
           Cancel run
-        </button>
+        </Button>
       )}
       {status === Status.Failed && activeStepId && !isLimit(activeStepId) && <>
         {canRetry && (
-          <button type="button" className="action" disabled={busy} onClick={() => void requestPreview('retry', activeStepId)}>
+          <Button type="button" variant={next} title={'Retry ' + name(activeStepId)} {...at('retry')} onClick={() => void requestPreview('retry', activeStepId)}>
             Retry {name(activeStepId)}
-          </button>
+          </Button>
         )}
-        <button type="button" disabled={busy} onClick={() => void requestPreview('skip', activeStepId)}>
+        <Button type="button" variant="outline" title={'Skip ' + name(activeStepId)} {...at('skip')} onClick={() => void requestPreview('skip', activeStepId)}>
           Skip {name(activeStepId)}
-        </button>
+        </Button>
       </>}
       {canRerun && requestedRerunStepId && !isLimit(requestedRerunStepId) && (
-        <button type="button" disabled={busy} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
+        <Button type="button" variant="outline" title={'Rerun from ' + name(rerunStartStepId)} {...at('rerun')} onClick={() => void requestPreview('rerun', requestedRerunStepId, latestRejectedFeedback)}>
           Rerun from {name(rerunStartStepId)}
-        </button>
+        </Button>
       )}
       {canRunAgain && (
-        <button type="button" disabled={busy} onClick={() => void requestPreview('run_again', '')}>
+        <Button type="button" variant="outline" {...at('run_again')} onClick={() => void requestPreview('run_again', '')}>
           Run again
-        </button>
+        </Button>
       )}
     </div>
 
-    {notice && <div className="em-inline-note" role="status">{notice}</div>}
-    {error && <div className="em-inline-error" role="alert">{error}</div>}
+    {notice && <div className="em-inline-note basis-full rounded-md" role="status">{notice}</div>}
+    {error && <Notice className="basis-full">{error}</Notice>}
 
-    {pendingAction && <div className="em-confirm" role="region" aria-label="Confirm execution action">
-      <div className="em-confirm-head">
+    {pendingAction && <div className="em-confirm flex max-h-[45vh] basis-full flex-col gap-2.5 overflow-auto rounded-xl border border-border bg-card p-3 text-[13px]" role="region" aria-label="Confirm execution action">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <strong>{actionHeading(pendingAction.action, name(pendingDisplayStepId))}</strong>
-        <button type="button" onClick={() => setPendingAction(null)}>Dismiss</button>
+        <Button type="button" variant="ghost" onClick={dismiss}>Dismiss</Button>
       </div>
-      <p>{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>
+      <p className="m-0 text-muted-foreground">{pendingAction.preview.allowed ? pendingAction.preview.summary : pendingAction.preview.reason}</p>
 
       {pendingAction.preview.allowed && <dl className="em-confirm-plan">
         {names(pendingAction.preview.reusedSteps).length > 0 && (
@@ -350,16 +385,17 @@ export function ExecutionControls({
         </label>
       )}
 
-      <div className="em-confirm-actions">
-        <button
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
           type="button"
-          className={pendingAction.action === 'cancel' ? 'em-danger-btn' : 'action'}
-          disabled={busy || !pendingAction.preview.allowed}
+          variant={pendingAction.action === 'cancel' ? 'destructive' : 'default'}
+          disabled={busy !== '' || !pendingAction.preview.allowed}
+          aria-busy={busy === 'confirm' || undefined}
           onClick={handleConfirm}
         >
-          {busy ? 'Applying…' : 'Confirm'}
-        </button>
-        <button type="button" disabled={busy} onClick={() => setPendingAction(null)}>Cancel</button>
+          Confirm
+        </Button>
+        <Button type="button" variant="outline" disabled={busy !== ''} onClick={dismiss}>Cancel</Button>
       </div>
     </div>}
   </div>

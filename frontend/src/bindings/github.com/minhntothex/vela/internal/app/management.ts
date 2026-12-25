@@ -21,15 +21,12 @@ import * as workflow$0 from "../workflow/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-export function ActiveProject(): $CancellablePromise<string> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ActiveProject");
-}
-
 /**
  * ConditionReferences returns bare choices for a zero-based step index.
+ * Context choices come from the project that workflowID last ran in.
  */
-export function ConditionReferences(d: workflow$0.Definition, index: number): $CancellablePromise<string[] | null> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ConditionReferences", d, index);
+export function ConditionReferences(d: workflow$0.Definition, index: number, workflowID: string): $CancellablePromise<string[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ConditionReferences", d, index, workflowID);
 }
 
 export function ConfirmWorkflow(projectID: string, id: string, versionID: string, digest: string): $CancellablePromise<void> {
@@ -65,10 +62,19 @@ export function ListWorkflows(): $CancellablePromise<$models.WorkflowSummary[] |
 }
 
 /**
- * PromptReferences returns insertable templates for a zero-based step index.
+ * ProjectLogo returns the logo found in the project folder as a data address,
+ * or an empty string. Show it only as an image source: an SVG may hold scripts.
  */
-export function PromptReferences(d: workflow$0.Definition, index: number): $CancellablePromise<string[] | null> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.PromptReferences", d, index);
+export function ProjectLogo(id: string): $CancellablePromise<string> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ProjectLogo", id);
+}
+
+/**
+ * PromptReferences returns insertable templates for a zero-based step index.
+ * Context references come from the project that workflowID last ran in.
+ */
+export function PromptReferences(d: workflow$0.Definition, index: number, workflowID: string): $CancellablePromise<string[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.PromptReferences", d, index, workflowID);
 }
 
 export function RemoveProfile(id: string): $CancellablePromise<void> {
@@ -109,10 +115,6 @@ export function SaveWorkflow(w: $models.Workflow): $CancellablePromise<$models.W
 
 export function SaveWorkflowYAML(id: string, versionID: string, source: string): $CancellablePromise<$models.Workflow> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SaveWorkflowYAML", id, versionID, source);
-}
-
-export function SelectProject(id: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SelectProject", id);
 }
 
 export function Settings(): $CancellablePromise<storage$0.Preferences> {

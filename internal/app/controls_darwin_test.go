@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -203,7 +204,6 @@ steps:
 
 	proj, err := m.SaveProject(ctx, storage.Project{Name: "ControlProj", Root: workspace})
 	check(t, err)
-	check(t, m.SelectProject(ctx, proj.ID))
 	wf, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -563,7 +563,6 @@ steps:
 	check(t, err)
 	proj, err := m.SaveProject(ctx, storage.Project{Name: "GuardProj", Root: ws})
 	check(t, err)
-	check(t, m.SelectProject(ctx, proj.ID))
 	wf, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -1253,7 +1252,6 @@ steps:
 	m1, r1, execs1, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	proj, err := m1.SaveProject(ctx, storage.Project{Name: "ReopenProj", Root: ws})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, proj.ID))
 	wf, err := m1.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m1.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -1430,7 +1428,6 @@ steps:
 	m1, r1, execs1, close1 := openPersistentControlsApp(t, ctx, stateDir, dbPath)
 	proj, err := m1.SaveProject(ctx, storage.Project{Name: "RefuseProj", Root: ws})
 	check(t, err)
-	check(t, m1.SelectProject(ctx, proj.ID))
 	wf, err := m1.ImportWorkflow(ctx, source)
 	check(t, err)
 	rev, err := m1.ReviewWorkflow(ctx, proj.ID, wf.ID)
@@ -1596,8 +1593,8 @@ steps:
 	close4()
 }
 
-func TestM69ProjectMismatchRefusedConsistentlyAcrossPreviewAndControls(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+func TestRunsBelongToTheirOwnProject(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 
 	failMarker := filepath.Join(t.TempDir(), "fail.flag")
@@ -1606,7 +1603,7 @@ func TestM69ProjectMismatchRefusedConsistentlyAcrossPreviewAndControls(t *testin
 	t.Setenv("VELA_M69_SLOW", slowMarker)
 
 	source := `version: 1
-name: ProjectMismatchGuard
+name: TwoProjects
 inputs:
   task: {type: string, required: true}
 steps:
@@ -1627,167 +1624,217 @@ steps:
     executable: /bin/echo
     args: ["applied"]
 `
-	r, execs, req := executionFixture(t, source, events.HubConfig{FlushInterval: 5 * time.Millisecond})
-	projA := req.ProjectID
-	otherRoot := t.TempDir()
-	projB, err := r.m.SaveProject(ctx, storage.Project{Name: "Project B", Root: otherRoot})
+	r, execs, reqA := executionFixture(t, source, events.HubConfig{FlushInterval: 5 * time.Millisecond})
+	projA := reqA.ProjectID
+	projB, err := r.m.SaveProject(ctx, storage.Project{Name: "Project B", Root: t.TempDir()})
 	check(t, err)
 
-	// 1. Create a failed run under Project A.
-	check(t, os.WriteFile(failMarker, []byte("fail"), 0600))
-	prevFail, err := r.PreviewRun(ctx, req)
-	check(t, err)
-	failedStart, err := r.StartRun(ctx, prevFail.Token)
-	check(t, err)
-	failedSnap := waitRunSettled(t, ctx, r, execs, failedStart.ID)
-	if failedSnap.Status != storage.Failed {
-		t.Fatalf("expected failed run, got %+v", failedSnap)
+	// Trust given for project A does not count for project B.
+	reqB := reqA
+	reqB.ProjectID = projB.ID
+	if _, err := r.PreviewRun(ctx, reqB); !errors.Is(err, ErrReviewRequired) {
+		t.Fatalf("A's digest accepted for B: %v", err)
 	}
-	check(t, os.Remove(failMarker))
-
-	// 2. Create a paused run under Project A.
-	check(t, os.WriteFile(slowMarker, []byte("slow"), 0600))
-	prevPause, err := r.PreviewRun(ctx, req)
+	review, err := r.m.ReviewWorkflow(ctx, projB.ID, reqB.WorkflowID)
 	check(t, err)
-	pausedStart, err := r.StartRun(ctx, prevPause.Token)
-	check(t, err)
-	deadline := time.Now().Add(5 * time.Second)
-	pausedReq := false
-	for time.Now().Before(deadline) {
-		if r.PauseRun(ctx, pausedStart.ID) == nil {
-			pausedReq = true
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
+	if review.Trusted {
+		t.Fatal("B trusted by A's review")
 	}
-	if !pausedReq {
-		t.Fatal("failed to pause run at boundary")
+	reqB.Digest = review.Digest
+	if _, err := r.PreviewRun(ctx, reqB); !errors.Is(err, ErrReviewRequired) {
+		t.Fatalf("unreviewed B: %v", err)
 	}
-	pausedSnap := waitRunSettled(t, ctx, r, execs, pausedStart.ID)
-	if pausedSnap.Status != storage.Paused {
-		t.Fatalf("expected paused run, got %+v", pausedSnap)
-	}
-	check(t, os.Remove(slowMarker))
-
-	// 3. Create an awaiting_approval run under Project A.
-	prevGate, err := r.PreviewRun(ctx, req)
+	check(t, r.m.ConfirmWorkflow(ctx, projB.ID, reqB.WorkflowID, reqB.VersionID, reqB.Digest))
+	planA, err := r.plan(ctx, reqA)
 	check(t, err)
-	gateStart, err := r.StartRun(ctx, prevGate.Token)
-	check(t, err)
-	gateSnap := waitRunSettled(t, ctx, r, execs, gateStart.ID)
-	if gateSnap.Status != storage.AwaitingApproval || gateSnap.PendingApproval == nil {
-		t.Fatalf("expected awaiting_approval run with gate, got %+v", gateSnap)
+	planA.key.ProjectID = projB.ID
+	if err := r.m.db.SaveReviewedSnapshot(ctx, planA.key, "crossed", planA.frozen); err == nil {
+		t.Fatal("A's review saved for B")
 	}
 
-	// 4. Create a preview ticket under Project A for StartRun mismatch test.
-	ticketBeforeSwitch, err := r.PreviewRun(ctx, req)
-	check(t, err)
-
-	// Switch active project to Project B and verify confirm is never called on mismatch.
-	check(t, r.m.SelectProject(ctx, projB.ID))
-	confirmCalls := 0
-	r.confirm = func(context.Context, Review, RunPreview, bool) bool {
-		confirmCalls++
+	var mu sync.Mutex
+	var confirmed []string
+	r.confirm = func(_ context.Context, review Review, _ RunPreview, _ bool) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		confirmed = append(confirmed, review.Project.ID)
 		return true
 	}
-
-	wantMsg := ErrProjectMismatch.Error()
-	assertProjectMismatch := func(label string, err error) {
-		t.Helper()
-		if !errors.Is(err, ErrProjectMismatch) {
-			t.Fatalf("%s: expected ErrProjectMismatch, got %v", label, err)
-		}
-		if errors.Is(err, ErrReviewRequired) {
-			t.Fatalf("%s: must not report ErrReviewRequired, got %v", label, err)
-		}
-		if err.Error() != wantMsg {
-			t.Fatalf("%s: expected message %q, got %q", label, wantMsg, err.Error())
-		}
+	confirmations := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(confirmed)
 	}
-
-	for _, activeChoice := range []string{projB.ID, ""} {
-		check(t, r.m.SelectProject(ctx, activeChoice))
-
-		// PreviewControl must refuse resume, retry, rerun, and run_again with the exact same message.
-		for _, tc := range []struct {
-			name   string
-			runID  string
-			action string
-			stepID string
-		}{
-			{"resume", pausedStart.ID, "resume", ""},
-			{"retry", failedStart.ID, "retry", "first"},
-			{"rerun", failedStart.ID, "rerun", "first"},
-			{"run_again", failedStart.ID, "run_again", ""},
-		} {
-			prev, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: tc.runID, Action: tc.action, StepID: tc.stepID})
-			check(t, err)
-			if prev.Allowed || prev.Reason != wantMsg {
-				t.Fatalf("active=%q PreviewControl(%s): expected refusal %q, got %+v", activeChoice, tc.name, wantMsg, prev)
+	// ran checks that a settled run stayed in project, in what was confirmed
+	// and in what was recorded.
+	ran := func(label, runID, project string) storage.RunDetail {
+		t.Helper()
+		detail := waitRunSettled(t, ctx, r, execs, runID)
+		if calls := confirmations(); detail.ProjectID != project || len(calls) == 0 || calls[len(calls)-1] != project {
+			t.Fatalf("%s: run in %q, confirmed %q, want %q", label, detail.ProjectID, calls, project)
+		}
+		return detail
+	}
+	preview := func(req RunRequest) string {
+		t.Helper()
+		p, err := r.PreviewRun(ctx, req)
+		check(t, err)
+		return p.Token
+	}
+	start := func(label, token, project string) storage.RunDetail {
+		t.Helper()
+		result, err := r.StartRun(ctx, token)
+		check(t, err)
+		return ran(label, result.ID, project)
+	}
+	failed := func(req RunRequest) storage.RunDetail {
+		t.Helper()
+		check(t, os.WriteFile(failMarker, []byte("fail"), 0600))
+		detail := start("failed", preview(req), req.ProjectID)
+		check(t, os.Remove(failMarker))
+		if detail.Status != storage.Failed {
+			t.Fatalf("expected failed run, got %+v", detail)
+		}
+		return detail
+	}
+	paused := func() storage.RunDetail {
+		t.Helper()
+		check(t, os.WriteFile(slowMarker, []byte("slow"), 0600))
+		result, err := r.StartRun(ctx, preview(reqA))
+		check(t, err)
+		for deadline := time.Now().Add(5 * time.Second); r.PauseRun(ctx, result.ID) != nil; time.Sleep(15 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("failed to pause run at boundary")
 			}
 		}
+		detail := ran("paused", result.ID, projA)
+		check(t, os.Remove(slowMarker))
+		if detail.Status != storage.Paused {
+			t.Fatalf("expected paused run, got %+v", detail)
+		}
+		return detail
+	}
 
-		// Every execution control going through planExisting must return ErrProjectMismatch.
-		_, err = r.ResumeRun(ctx, pausedStart.ID)
-		assertProjectMismatch("ResumeRun", err)
+	// Both projects run side by side.
+	failedA := failed(reqA)
+	failedB := failed(reqB)
+	pausedA, keptPaused := paused(), paused()
 
-		_, err = r.RetryStep(ctx, StepControlRequest{RunID: failedStart.ID, StepID: "first", Sequence: failedSnap.LastSequence})
-		assertProjectMismatch("RetryStep", err)
+	// A later preview replaces a ticket, and a ticket starts in the project it
+	// was previewed for.
+	replaced := preview(reqA)
+	tokenB := preview(reqB)
+	if _, err := r.StartRun(ctx, replaced); !errors.Is(err, errStart) {
+		t.Fatalf("replaced ticket started: %v", err)
+	}
+	if b := start("ticket B", tokenB, projB.ID); b.Status != storage.AwaitingApproval {
+		t.Fatalf("expected gate in B, got %+v", b)
+	}
+	tokenA := preview(reqA)
+	gateA := start("ticket A", tokenA, projA)
+	if gateA.Status != storage.AwaitingApproval || gateA.PendingApproval == nil {
+		t.Fatalf("expected awaiting_approval run with gate, got %+v", gateA)
+	}
+	snap, err := r.m.db.LoadRunSnapshot(ctx, gateA.RunID)
+	check(t, err)
+	if snap.Frozen.Workspace != planA.frozen.Workspace {
+		t.Fatalf("A's ticket ran in %q", snap.Frozen.Workspace)
+	}
 
-		_, err = r.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: failedStart.ID, StepID: "first", Sequence: failedSnap.LastSequence})
-		assertProjectMismatch("RerunFromStep", err)
-
-		_, err = r.RunAgain(ctx, failedStart.ID)
-		assertProjectMismatch("RunAgain", err)
-
-		_, err = r.DecideApproval(ctx, ApprovalDecisionRequest{
-			RunID:           gateStart.ID,
-			StepID:          "approve",
-			ApprovalID:      gateSnap.PendingApproval.ID,
-			EvidenceVersion: gateSnap.PendingApproval.EvidenceVersion,
-			Decision:        storage.Approved,
-		})
-		assertProjectMismatch("DecideApproval(approved)", err)
-
-		_, err = r.PreviewRun(ctx, req)
-		assertProjectMismatch("PreviewRun", err)
-
-		// Active project must never be switched automatically.
-		activeNow, err := r.m.ActiveProject(ctx)
+	for _, tc := range []struct{ runID, action, stepID string }{
+		{pausedA.RunID, "resume", ""},
+		{failedA.RunID, "retry", "first"},
+		{failedA.RunID, "rerun", "first"},
+		{failedA.RunID, "run_again", ""},
+	} {
+		p, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: tc.runID, Action: tc.action, StepID: tc.stepID})
 		check(t, err)
-		if activeNow != activeChoice {
-			t.Fatalf("active project changed automatically from %q to %q", activeChoice, activeNow)
+		if !p.Allowed {
+			t.Fatalf("PreviewControl(%s): %+v", tc.action, p)
 		}
 	}
+	preview(reqA)
+	preview(reqB)
 
-	if confirmCalls != 0 {
-		t.Fatalf("expected 0 confirmation prompts on project mismatch controls, got %d", confirmCalls)
-	}
-
-	// StartRun with a ticket created under Project A after switching to Project B also returns ErrProjectMismatch.
-	check(t, r.m.SelectProject(ctx, projB.ID))
-	_, err = r.StartRun(ctx, ticketBeforeSwitch.Token)
-	assertProjectMismatch("StartRun", err)
-
-	// Gate must remain pending after refused approval.
-	gateAfter, err := execs.GetRunSnapshot(ctx, gateStart.ID)
+	// Every control works on a run of either project.
+	resumed, err := r.ResumeRun(ctx, pausedA.RunID)
 	check(t, err)
-	if gateAfter.Status != storage.AwaitingApproval || gateAfter.PendingApproval == nil {
-		t.Fatalf("refused approval altered gate state: %+v", gateAfter)
+	ran("resume", resumed.ID, projA)
+	child, err := r.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: failedA.RunID, StepID: "first", Sequence: failedA.LastSequence})
+	check(t, err)
+	childGate := ran("rerun", child.ID, projA)
+	if childGate.Status != storage.AwaitingApproval || childGate.PendingApproval == nil {
+		t.Fatalf("expected rerun to reach approval, got %+v", childGate)
 	}
+	again, err := r.RunAgain(ctx, failedA.RunID)
+	check(t, err)
+	ran("run again", again.ID, projA)
+	decision := func(run storage.RunDetail) ApprovalDecisionRequest {
+		return ApprovalDecisionRequest{
+			RunID: run.RunID, StepID: "approve", ApprovalID: run.PendingApproval.ID,
+			EvidenceVersion: run.PendingApproval.EvidenceVersion, Decision: storage.Approved,
+		}
+	}
+	_, err = r.DecideApproval(ctx, decision(gateA))
+	check(t, err)
+	if done := ran("approve", gateA.RunID, projA); done.Status != storage.Completed {
+		t.Fatalf("expected completed run, got %+v", done)
+	}
+	retried, err := r.RetryStep(ctx, StepControlRequest{RunID: failedB.RunID, StepID: "first", Sequence: failedB.LastSequence})
+	check(t, err)
+	ran("retry", retried.ID, projB.ID)
 
-	// Switching back to Project A restores preview and execution.
-	check(t, r.m.SelectProject(ctx, projA))
-	okPrev, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: failedStart.ID, Action: "rerun", StepID: "first"})
-	check(t, err)
-	if !okPrev.Allowed {
-		t.Fatalf("expected rerun allowed after switching back to project A, got %+v", okPrev)
+	// A removed project is refused everywhere, before anything is confirmed
+	// apart from a ticket that was previewed while the project existed.
+	ticket := preview(reqA)
+	check(t, r.m.RemoveProject(ctx, projA))
+	if _, err := r.StartRun(ctx, ticket); !errors.Is(err, ErrProjectRemoved) {
+		t.Fatalf("StartRun: %v", err)
 	}
-	child, err := r.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: failedStart.ID, StepID: "first", Sequence: failedSnap.LastSequence})
+	before := len(confirmations())
+	refused := func(label string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrProjectRemoved) || errors.Is(err, ErrReviewRequired) || err.Error() != ErrProjectRemoved.Error() {
+			t.Fatalf("%s: %v", label, err)
+		}
+	}
+	for _, tc := range []struct{ runID, action, stepID string }{
+		{keptPaused.RunID, "resume", ""},
+		{failedA.RunID, "retry", "first"},
+		{failedA.RunID, "rerun", "first"},
+		{failedA.RunID, "run_again", ""},
+	} {
+		p, err := r.PreviewControl(ctx, ControlPreviewRequest{RunID: tc.runID, Action: tc.action, StepID: tc.stepID})
+		check(t, err)
+		if p.Allowed || p.Reason != ErrProjectRemoved.Error() {
+			t.Fatalf("PreviewControl(%s): %+v", tc.action, p)
+		}
+	}
+	_, err = r.ResumeRun(ctx, keptPaused.RunID)
+	refused("ResumeRun", err)
+	_, err = r.RetryStep(ctx, StepControlRequest{RunID: failedA.RunID, StepID: "first", Sequence: failedA.LastSequence})
+	refused("RetryStep", err)
+	_, err = r.RerunFromStep(ctx, LinkedRerunRequest{ParentRunID: failedA.RunID, StepID: "first", Sequence: failedA.LastSequence})
+	refused("RerunFromStep", err)
+	_, err = r.RunAgain(ctx, failedA.RunID)
+	refused("RunAgain", err)
+	_, err = r.DecideApproval(ctx, decision(childGate))
+	refused("DecideApproval", err)
+	_, err = r.PreviewRun(ctx, reqA)
+	refused("PreviewRun", err)
+	_, err = r.m.ReviewWorkflow(ctx, projA, reqA.WorkflowID)
+	refused("ReviewWorkflow", err)
+	if calls := confirmations(); len(calls) != before {
+		t.Fatalf("removed project was confirmed: %q", calls[before:])
+	}
+	gate, err := execs.GetRunSnapshot(ctx, childGate.RunID)
 	check(t, err)
-	childSnap := waitRunSettled(t, ctx, r, execs, child.ID)
-	if childSnap.Status != storage.AwaitingApproval {
-		t.Fatalf("expected rerun under project A to reach approval, got %+v", childSnap)
+	if gate.Status != storage.AwaitingApproval || gate.PendingApproval == nil {
+		t.Fatalf("refused approval altered gate state: %+v", gate)
+	}
+	// The other project is unaffected.
+	if after := start("B after removal", preview(reqB), projB.ID); after.Status != storage.AwaitingApproval {
+		t.Fatalf("B stopped working: %+v", after)
 	}
 }
 

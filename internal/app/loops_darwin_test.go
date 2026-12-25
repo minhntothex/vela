@@ -238,6 +238,47 @@ const (
 	workspaceReason = "Workspace files or Git state changed since the checkpoint. Review the changes or start a fresh run."
 )
 
+func TestLimitControlAfterProjectRemoval(t *testing.T) {
+	source := `version: 1
+name: test
+inputs:
+  task: {type: string}
+steps:
+  - id: a
+    type: command
+    executable: /bin/echo
+    args: [NO]
+    timeout: 5s
+    outputs:
+      verdict: {source: final_line, filename: verdict.txt, required: true, values: [YES, NO]}
+loops:
+  - id: l
+    first: a
+    last: a
+    until: {output: verdict, equals: YES}
+    max_rounds: 2
+`
+	r, req := runFixture(t, source, storage.Project{})
+	result, c := startPreviewed(t, t.Context(), r, req)
+	if c.Status != storage.Paused || !c.LimitReached {
+		t.Fatalf("checkpoint: %+v", c)
+	}
+	check(t, r.m.RemoveProject(t.Context(), req.ProjectID))
+	r.confirm = func(context.Context, Review, RunPreview, bool) bool {
+		t.Error("removed project was confirmed")
+		return false
+	}
+	step := StepControlRequest{RunID: result.ID, StepID: "l-limit", Sequence: c.LastSequence}
+	p, err := r.PreviewControl(t.Context(), ControlPreviewRequest{RunID: step.RunID, StepID: step.StepID, Action: "continue_limit"})
+	check(t, err)
+	if p.Allowed || p.Reason != ErrProjectRemoved.Error() {
+		t.Fatalf("preview: %+v", p)
+	}
+	if _, err := r.ContinuePastLimit(t.Context(), step); !errors.Is(err, ErrProjectRemoved) {
+		t.Fatal(err)
+	}
+}
+
 func TestLimitControl(t *testing.T) {
 	source := `version: 1
 name: test
@@ -303,14 +344,12 @@ loops:
 	_, err = r.ContinuePastLimit(t.Context(), old)
 	refused("old sequence", err, staleReason)
 
-	// Another selected project is refused before anything is confirmed.
-	other, err := r.m.SaveProject(t.Context(), storage.Project{Name: "Other", Root: t.TempDir()})
+	// The run's own project counts, with another one in the catalog.
+	_, err = r.m.SaveProject(t.Context(), storage.Project{Name: "Other", Root: t.TempDir()})
 	check(t, err)
-	check(t, r.m.SelectProject(t.Context(), other.ID))
-	refusedPreview("continue_limit", projectMismatchMessage)
-	_, err = r.ContinuePastLimit(t.Context(), step)
-	refused("other project", err, projectMismatchMessage)
-	check(t, r.m.SelectProject(t.Context(), req.ProjectID))
+	if p := preview("continue_limit"); !p.Allowed {
+		t.Errorf("with a second project: %+v", p)
+	}
 
 	// A hand edit leaves the record unfinished.
 	edit := filepath.Join(root, "edit")

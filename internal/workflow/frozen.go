@@ -21,7 +21,9 @@ type AgentRecord struct {
 	Level               string
 	ProjectInstructions bool `json:",omitempty"`
 	MCPServers          bool `json:",omitempty"`
-	Skills              bool `json:",omitempty"`
+	// MCPServerNames is sorted and without repeats. Absent means every server.
+	MCPServerNames []string `json:",omitempty"`
+	Skills         bool     `json:",omitempty"`
 	// EditWithoutAsking is absent from records of v1.4.0, so such a run is
 	// refused for a profile that has the option on.
 	EditWithoutAsking bool   `json:",omitempty"`
@@ -39,7 +41,8 @@ type Frozen struct {
 	Workspace string
 	Inputs    NonsecretInputs
 	Prompts   map[string][]byte
-	// UIStart requires the selected project at initial claim only.
+	// UIStart marks a start from the interface: the claim requires the project to
+	// exist, and each attempt rechecks the workspace and the executable.
 	UIStart bool `json:",omitempty"`
 	// Managed distinguishes a reviewed empty context from an unmanaged fixture.
 	Managed        bool                        `json:",omitempty"`

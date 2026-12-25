@@ -4,7 +4,7 @@ import { RunDialog } from './RunDialog'
 import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
-  ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
+  ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
   PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(), ListProfiles: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
@@ -43,7 +43,6 @@ const conditional = {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  api.ActiveProject.mockResolvedValue('p')
   api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)
   // The service returns a new object for every preview.
@@ -54,7 +53,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 async function preview() {
-  render(<RunDialog workflow={workflow} close={() => {}} />)
+  render(<RunDialog workflow={workflow} project={review.project} close={() => {}} />)
   fireEvent.click(await screen.findByText('Preview run'))
   await screen.findByText('Run preview')
 }

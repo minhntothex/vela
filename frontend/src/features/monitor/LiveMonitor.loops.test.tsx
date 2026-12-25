@@ -108,7 +108,8 @@ test('groups loop steps by round and collapses the rounds that were not needed',
   expect(buttonNames(list)).toEqual(['fix · round 1', 'lint · round 1', 'review · round 1',
     'fix · round 2', 'lint · round 2', 'review · round 2', 'after'])
   // The limit record is neither counted nor selectable.
-  screen.getByText('10 of 10 steps completed')
+  screen.getByText('6 of 10 steps completed · 4 skipped')
+  expect(screen.getByRole('progressbar', { name: 'Step progress' }).children).toHaveLength(10)
 
   fireEvent.click(within(list).getByRole('button', { name: /lint · round 2/ }))
   screen.getByText('Its condition was not met. Failed check: inputs.lint (test: present).')
@@ -156,7 +157,7 @@ test('a run at its limit shows the last verdict and report and offers only conti
   screen.getByText('Loop fix_rounds used all 2 rounds')
   await screen.findByText('CHANGES')
   screen.getByText(/Do not edit workspace files by hand now: that prevents continuing\./)
-  expect((await screen.findByRole('region', { name: 'Artifact preview' })).textContent).toContain('Two findings remain.')
+  await within(await screen.findByRole('region', { name: 'Artifact preview' })).findByText('Two findings remain.')
   expect(within(list).getByRole('button', { name: /review · round 2/ }).getAttribute('aria-current')).toBe('step')
   within(list).getByText('Rounds used up · Waiting for your decision')
   screen.getByText('Current step: fix_rounds result')
@@ -251,4 +252,28 @@ test('a run that was continued says so', async () => {
   const list = await open(detail)
   within(list).getByText('Rounds used up · Continued with the last result')
   expect(screen.queryByRole('button', { name: /Rerun from fix_rounds/ })).toBeNull()
+})
+
+test('focus returns to the control after a dismissed confirmation, and to the toolbar after a confirmed one', async () => {
+  runs.PreviewControl.mockResolvedValue({ allowed: true, summary: 'Plan', sequence: 9 })
+  runs.ContinuePastLimit.mockResolvedValue({ id: 'run' })
+  await open(limitRun())
+  // A keyboard press: the control has focus when it is used.
+  const press = (button: HTMLElement) => { button.focus(); fireEvent.click(button) }
+  const controls = screen.getByRole('toolbar', { name: 'Execution controls' })
+  const opener = within(controls).getByRole('button', { name: 'Continue with last result' })
+  const confirmation = () => screen.findByRole('region', { name: 'Confirm execution action' })
+  for (const close of ['Dismiss', 'Cancel']) {
+    press(opener)
+    press(within(await confirmation()).getByRole('button', { name: close }))
+    expect(document.activeElement).toBe(opener)
+  }
+  // Opened by a click that focused nothing, closed from the keyboard.
+  opener.blur()
+  fireEvent.click(opener)
+  press(within(await confirmation()).getByRole('button', { name: 'Cancel' }))
+  expect(document.activeElement).toBe(controls)
+  press(opener)
+  press(within(await confirmation()).getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(document.activeElement).toBe(controls))
 })

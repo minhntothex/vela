@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Implementation plan](plan.md)
 
-These are test specifications and proposed budgets. No runtime benchmarks or acceptance tests have been completed.
+These are test specifications and budgets. They are targets, not results: the [step list](steps.md) records the acceptance runs, and [the performance profile](perf.md) records the measurements.
 
 ## Acceptance matrix
 
@@ -27,8 +27,8 @@ These are test specifications and proposed budgets. No runtime benchmarks or acc
 
 1. Use Go unit tests for schema validation, template expansion, transitions, and adapter parsers. Test invariant properties such as no dispatch after cancellation.
 2. Use temporary SQLite databases, disposable workspaces, and fake executables for repeatable integration tests. Do not require credentials in routine CI.
-3. Use component tests for forms, controls, event reduction, and virtualized logs. Run browser flows with a test bridge.
-4. Run the [sample workflow](examples/feature.yaml) with real Codex and Claude Code on both target systems before release. Record versions, OS, observed results, and any skipped capabilities. Browser tests cannot validate native process cleanup.
+3. Use component tests for forms, controls, event reduction, virtualized logs and the text contrast of the theme. Run flows in the real window with the [native smokes](../cmd/desktop/README.md#native-smoke-test).
+4. Run the [sample workflow](examples/feature.yaml) with real Codex and Claude Code on macOS before release. Record versions, OS, observed results, and any skipped capabilities. Browser tests cannot validate native process cleanup.
 
 ## Live agent turns
 
@@ -58,6 +58,6 @@ Set by the user on 2026-12-21. Every step that spends real agent turns uses thes
 | Soak test | 2 hours without sustained memory or goroutine growth |
 | Cancellation and restart | Zero orphaned owned processes and zero lost committed records |
 
-Use release builds on both platforms. Record hardware, OS, WebView version, build revision, fixture sizes, and sample counts. Separate app and WebView resource use from agent processes. Measure startup across repeated launches, distinguish cold and warm starts, and report median and p95. Sample idle CPU and memory over a quiet minute. Track frame times and event latency while streaming the large log fixture. Compare memory and goroutine counts after repeated cycles and cooldown.
+Use release builds on macOS. Record hardware, OS, WebView version, build revision, fixture sizes, and sample counts. Separate app and WebView resource use from agent processes. Measure startup across repeated launches, distinguish cold and warm starts, and report median and p95. Sample idle CPU and memory over a quiet minute. Track frame times and event latency while streaming the large log fixture. Compare memory and goroutine counts after repeated cycles and cooldown.
 
-If a target is missed, record the trace, likely bottleneck, and follow-up. Confirm the budgets after M0 measurements before using them as release gates.
+If a target is missed, record the trace, likely bottleneck, and follow-up.

@@ -18,7 +18,7 @@ func TestPromptReferenceSurvivesInvalidation(t *testing.T) {
 		}},
 		{ID: "review", Type: workflow.Agent, Agent: "codex"},
 	}}
-	refs, err := m.PromptReferences(t.Context(), d, 1)
+	refs, err := m.PromptReferences(t.Context(), d, 1, "")
 	check(t, err)
 	if len(refs) != 1 {
 		t.Fatal(refs)
@@ -31,7 +31,7 @@ func TestPromptReferenceSurvivesInvalidation(t *testing.T) {
 			d.Steps[0].Disabled = false
 			d.Steps[0], d.Steps[1] = d.Steps[1], d.Steps[0]
 		}
-		items, err := m.PromptReferences(t.Context(), d, index)
+		items, err := m.PromptReferences(t.Context(), d, index, "")
 		check(t, err)
 		if len(items) != 0 || m.ValidateWorkflow(d) == nil || d.Steps[index].Prompt != refs[0] {
 			t.Fatal("invalid producer should lose its menu entry but leave the draft for validation")
@@ -53,9 +53,10 @@ func TestPromptReferences(t *testing.T) {
 			{ID: "later", Type: workflow.Agent, Outputs: outputs},
 		},
 	}
+	workflowID := ""
 	expect := func(index int, want ...string) {
 		t.Helper()
-		got, err := m.PromptReferences(ctx, d, index)
+		got, err := m.PromptReferences(ctx, d, index, workflowID)
 		check(t, err)
 		if !slices.Equal(got, want) {
 			t.Fatalf("step %d: got %q, want %q", index, got, want)
@@ -76,10 +77,14 @@ func TestPromptReferences(t *testing.T) {
 		"rules": "private.md", "about": "private.md", "bad.name": "private.md",
 	}})
 	check(t, err)
-	check(t, m.SelectProject(ctx, project.ID))
+	ran := importEcho(t, m)
+	runIn(t, m, ran, project.ID, "prompt-run")
 	check(t, os.Remove(path))
+	// A project alone offers nothing: the workflow has to be named.
+	expect(3, want...)
+	workflowID = ran
 	expect(3, append(want, "{{ project.context.about }}", "{{ project.context.rules }}")...)
-	check(t, m.SelectProject(ctx, ""))
+	workflowID = ""
 	d.Steps[0].Disabled = true
 	expect(3, append(inputs, "{{ steps.build.outputs.log.content }}")...)
 	d.Steps[2], d.Steps[3] = d.Steps[3], d.Steps[2]
@@ -98,7 +103,8 @@ func TestConditionReferences(t *testing.T) {
 	check(t, os.WriteFile(path, []byte("private text"), 0600))
 	project, err := m.SaveProject(ctx, storage.Project{Name: "Demo", Root: root, ContextFiles: map[string]string{"notes": "notes.txt"}})
 	check(t, err)
-	check(t, m.SelectProject(ctx, project.ID))
+	ran := importEcho(t, m)
+	runIn(t, m, ran, project.ID, "condition-run")
 	check(t, os.Remove(path))
 	d := workflow.Definition{Inputs: map[string]workflow.Input{"ticket": {}}, Steps: []workflow.Step{
 		{ID: "agent", Type: workflow.Agent, Outputs: map[string]workflow.Output{"file": {Source: workflow.File}}},
@@ -117,16 +123,69 @@ func TestConditionReferences(t *testing.T) {
 		{5, []string{"inputs.ticket", "steps.agent.outputs.file.content", "steps.command.outputs.out.content", "project.context.notes"}},
 		{-1, []string{}},
 	} {
-		got, err := m.ConditionReferences(ctx, d, tc.index)
+		got, err := m.ConditionReferences(ctx, d, tc.index, ran)
 		check(t, err)
 		if !slices.Equal(got, tc.want) {
 			t.Fatalf("index %d: %q", tc.index, got)
 		}
 	}
 	d.Steps[1].ID = "agent"
-	got, err := m.ConditionReferences(ctx, d, 3)
+	got, err := m.ConditionReferences(ctx, d, 3, ran)
 	check(t, err)
 	if len(got) != 0 {
 		t.Fatal(got)
 	}
+}
+
+func TestContextReferencesFollowTheLastRun(t *testing.T) {
+	ctx := t.Context()
+	m := open(t, filepath.Join(t.TempDir(), "refs.db"))
+	ran, never := importEcho(t, m), importEcho(t, m)
+	save := func(name string) storage.Project {
+		t.Helper()
+		root := t.TempDir()
+		check(t, os.WriteFile(filepath.Join(root, "notes"), []byte(name), 0600))
+		p, err := m.SaveProject(ctx, storage.Project{Name: name, Root: root, ContextFiles: map[string]string{name: "notes"}})
+		check(t, err)
+		return p
+	}
+	first, second := save("first"), save("second")
+	d := workflow.Definition{Steps: []workflow.Step{{ID: "a", Type: workflow.Command}}}
+	expect := func(workflowID string, want ...string) {
+		t.Helper()
+		got, err := m.ConditionReferences(ctx, d, 0, workflowID)
+		check(t, err)
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	expect(ran)
+	runIn(t, m, ran, first.ID, "one")
+	expect(ran, "project.context.first")
+	runIn(t, m, ran, second.ID, "two")
+	expect(ran, "project.context.second")
+	expect(never)
+	// A removed project offers nothing, not an older project's context.
+	check(t, m.RemoveProject(ctx, second.ID))
+	expect(ran)
+}
+
+func importEcho(t *testing.T, m *Management) string {
+	t.Helper()
+	w, err := m.ImportWorkflow(t.Context(), "version: 1\nname: Echo\nsteps:\n  - id: a\n    type: command\n    executable: /bin/echo\n")
+	check(t, err)
+	return w.ID
+}
+
+// runIn records a run of a saved workflow in a project, without executing it.
+func runIn(t *testing.T, m *Management, workflowID, projectID, runID string) {
+	t.Helper()
+	ctx := t.Context()
+	v, err := m.ReviewWorkflow(ctx, projectID, workflowID)
+	check(t, err)
+	check(t, m.ConfirmWorkflow(ctx, projectID, workflowID, v.Workflow.VersionID, v.Digest))
+	_, err = PrepareSnapshot(ctx, m, runID, projectID, workflowID, nil)
+	check(t, err)
+	_, err = m.db.StartRun(ctx, runID)
+	check(t, err)
 }

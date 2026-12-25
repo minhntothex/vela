@@ -107,7 +107,6 @@ func measureRun(t *testing.T, name, source string, rounds, all int) {
 	runs := app.NewRuns(m, store, func(context.Context, app.Review, app.RunPreview, bool) bool { return true })
 	project, err := m.SaveProject(ctx, storage.Project{Name: "Perf", Root: root})
 	check(t, err)
-	check(t, m.SelectProject(ctx, project.ID))
 	w, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	review, err := m.ReviewWorkflow(ctx, project.ID, w.ID)

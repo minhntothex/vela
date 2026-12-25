@@ -1,0 +1,184 @@
+/* Imported first, so this line fixes the layer order. */
+@layer theme, base, components, utilities;
+@import "tailwindcss" source(".");
+
+@custom-variant dark (&:where(.dark, .dark *));
+/* Below 1000 px the sidebar is a rail by itself; `rail` is that or a collapsed sidebar. */
+@custom-variant narrow (@media (max-width: 1000px));
+@custom-variant rail {
+  &:where(.compact, .compact *) { @slot; }
+  @media (max-width: 1000px) { @slot; }
+}
+/* The name beside a rail item that is hovered or focused. */
+@custom-variant tip {
+  &:where(.compact *):is(:hover, :focus-visible)::after { @slot; }
+  @media (max-width: 1000px) {
+    &:is(:hover, :focus-visible)::after { @slot; }
+  }
+}
+
+/* The faces ship with the app: upright Latin, Latin extended and Vietnamese. The package's own
+   stylesheet would add every other alphabet, so the rules and their ranges are copied from it. */
+@font-face {
+  font-family: "Hanken Grotesk Variable"; font-weight: 100 900; font-display: swap;
+  src: url("@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Hanken Grotesk Variable"; font-weight: 100 900; font-display: swap;
+  src: url("@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Hanken Grotesk Variable"; font-weight: 100 900; font-display: swap;
+  src: url("@fontsource-variable/hanken-grotesk/files/hanken-grotesk-vietnamese-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: "Geist Mono Variable"; font-weight: 100 900; font-display: swap;
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Geist Mono Variable"; font-weight: 100 900; font-display: swap;
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Geist Mono Variable"; font-weight: 100 900; font-display: swap;
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-vietnamese-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+/* Primary is the person, running is a machine at work. */
+:root {
+  color-scheme: light;
+  --background: #faf8f4;
+  --card: #fefefc;
+  --foreground: #17130f;
+  --sidebar: #f2f0ea;
+  --muted: #ece9e3;
+  --muted-foreground: #5a5450;
+  --border: #d7d4ce;
+  --input: #7e7974;
+  --success: #1d6835;
+  --warning: #8f5000;
+  --destructive: #b32228;
+  --primary: #8f5000;
+  --primary-foreground: #fefcf7;
+  --running: #0062ac;
+  --accent: #ece9e3;
+  --accent-foreground: #17130f;
+  --ring: #8f5000;
+  --radius: 6px;
+}
+
+/* Every color again: the log takes this class in the light theme too. */
+.dark {
+  color-scheme: dark;
+  --background: #0d1013;
+  --card: #15191c;
+  --foreground: #eceff2;
+  --sidebar: #06080b;
+  --muted: #06080b;
+  --muted-foreground: #9da2a8;
+  --border: #2d3135;
+  --input: #676c73;
+  --success: #61cb7c;
+  --warning: #f7b83d;
+  --destructive: #f97770;
+  --primary: #f7b83d;
+  --primary-foreground: #1c0e00;
+  --running: #6ebcfc;
+  --accent: #06080b;
+  --accent-foreground: #eceff2;
+  --ring: #f7b83d;
+}
+
+/* Not inline: monitor.css and arbitrary values read these variables. */
+@theme {
+  --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-running: var(--running);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  /* Panels and dialogs. */
+  --radius-xl: 10px;
+}
+
+/* Defaults for elements. After the import, so that at equal specificity they beat Tailwind's reset. */
+@layer base {
+  /* The reset clears these browser defaults and the screens rely on them.
+     `:where` keeps them weaker than every other rule here. */
+  :where(p) { margin: revert }
+  /* WebKit gives form controls a margin of its own; Chrome only checkboxes and radios. */
+  :where(button, input, select, textarea) { margin: revert }
+  svg { display: revert; vertical-align: revert; flex: none }
+  ::file-selector-button {
+    margin: revert;
+    padding: revert;
+    border: revert;
+    border-radius: revert;
+    background-color: revert;
+    color: revert;
+    font: revert;
+    appearance: revert;
+  }
+  ::placeholder { color: var(--muted-foreground) }
+
+  /* On body, not :root, so that Tailwind's rem stays 16px. */
+  body { font: 14px/1.45 var(--font-sans); font-variant-numeric: tabular-nums; tab-size: 8; overscroll-behavior: none }
+  html, body, #root { height: 100%; overflow: hidden }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+  /* A ring drawn inside a box this small disappears into its checked fill. */
+  input:is([type=checkbox], [type=radio]):focus-visible { outline-offset: 2px }
+  input:is([type=checkbox], [type=radio]) { accent-color: var(--primary) }
+
+  button, summary, select { cursor: pointer }
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+  button:hover:enabled, summary:hover { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 8%, transparent) }
+  button:disabled { cursor: not-allowed }
+  input, select { border-radius: var(--radius) }
+
+  small { font-size: 12px; font-weight: 400; color: var(--muted-foreground) }
+  /* The reset makes `b` 700 and headings 400. */
+  b, strong, h1, h2, h3, h4, h5, h6, th, summary { font-weight: 500 }
+  dt { color: var(--muted-foreground) }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--font-mono) }
+
+  /* A status shows a dot. A status that does not want one hides `::before`. */
+  [role=status] { display: inline-flex; align-items: center; gap: 6px }
+  [role=status]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+
+  .scroll { overflow: auto; min-height: 0; scrollbar-width: thin; overscroll-behavior: contain }
+  /* The body of every page: full width, from the left. A screen with a column caps it at 760px. */
+  .page { padding: 4px 24px 40px }
+  @media (max-width: 1000px) { .page { padding: 4px 16px 24px } }
+}

@@ -19,7 +19,7 @@ import (
 // MaxPromptBytes bounds capture of each prompt before template resolution.
 const MaxPromptBytes = 1 << 20
 
-var ErrLoopsUnavailable = errors.New("Loop workflows cannot run yet.")
+var ErrLoopsUnavailable = errors.New("loops must be expanded before a run is frozen")
 
 // Freeze reads prompts relative to the approved workspace directory. The
 // caller owns the workspace and provides only nonsecret inputs and prompts.

@@ -4,13 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/minhntothex/vela/internal/adapters/claude"
@@ -23,14 +21,18 @@ import (
 // Local owns one short-lived cleanup preview per desktop session.
 type Local struct {
 	m        *Management
-	confirm  func(context.Context, string, string) bool
+	confirm  Confirm
 	mu       sync.Mutex
 	token    string
 	deadline time.Time
 	plan     storage.CleanupPlan
 }
 
-func NewLocal(m *Management, confirm func(context.Context, string, string) bool) *Local {
+// Confirm asks the user, outside the page, before an executable runs: to check
+// the agent, or with names to read the MCP server names of its configuration.
+type Confirm func(ctx context.Context, agent, path string, names bool) bool
+
+func NewLocal(m *Management, confirm Confirm) *Local {
 	return &Local{m: m, confirm: confirm}
 }
 
@@ -84,38 +86,6 @@ func (l *Local) ConfirmCleanup(ctx context.Context, token string, confirmed bool
 	return stored(err)
 }
 
-// Read a conventional Git HEAD only. No Git command or project hooks run.
-func (l *Local) ProjectBranch(ctx context.Context, id string) string {
-	p, err := l.m.db.Project(ctx, id)
-	if err != nil {
-		return ""
-	}
-	dir, err := directory(p.Root)
-	if err != nil || dir != p.Root {
-		return ""
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return ""
-	}
-	defer root.Close()
-	info, err := root.Lstat(".git/HEAD")
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024 {
-		return ""
-	}
-	f, err := root.OpenFile(".git/HEAD", os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 1025))
-	name, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "ref: refs/heads/")
-	if err != nil || !ok || !validName(name) || !l.m.public(name) {
-		return ""
-	}
-	return name
-}
-
 type Detection struct {
 	ProfileIDs     []string `json:"profileIds"`
 	Path           string   `json:"path"`
@@ -155,6 +125,107 @@ func (l *Local) profilePath(p storage.Profile) (string, error) {
 	return path, nil
 }
 
+// confirmed resolves the executable of p, asks before anything runs it, and
+// requires the same file after the answer. names says what the run is for.
+func (l *Local) confirmed(ctx context.Context, p storage.Profile, names bool) (string, error) {
+	path, err := l.profilePath(p)
+	if err != nil {
+		return "", err
+	}
+	before, err := os.Stat(path)
+	if err != nil || !before.Mode().IsRegular() {
+		return "", errPath
+	}
+	if l.confirm == nil || !l.confirm(ctx, p.Agent, path, names) {
+		return "", errors.New("check cancelled")
+	}
+	after, err := os.Lstat(path)
+	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || before.ModTime() != after.ModTime() {
+		return "", errPath
+	}
+	return path, nil
+}
+
+// ServerList holds server names only: no command, address, argument or variable
+// of a server leaves the backend.
+type ServerList struct {
+	Names []string `json:"names"`
+	// Unreadable names the projects whose .mcp.json Vela cannot use.
+	Unreadable []string `json:"unreadable"`
+}
+
+// MCPServerNames lists the servers a profile can choose from. Claude Code's come
+// from the .mcp.json of every added project and nothing runs. Codex's come from
+// its configuration, which takes running the executable, so Vela asks first.
+func (l *Local) MCPServerNames(ctx context.Context, agent, executable string) (ServerList, error) {
+	list := ServerList{Names: []string{}, Unreadable: []string{}}
+	var found []string
+	switch agent {
+	case "claude":
+		projects, err := l.m.ListProjects(ctx)
+		if err != nil {
+			return ServerList{}, err
+		}
+		for _, p := range projects {
+			dir, err := workingPath(p)
+			var names []string
+			if err == nil {
+				names, err = claude.ProjectServers(dir)
+			}
+			if err != nil {
+				list.Unreadable = append(list.Unreadable, p.Name)
+				continue
+			}
+			found = append(found, names...)
+		}
+	case "codex":
+		names, err := l.codexServerNames(ctx, executable)
+		if err != nil {
+			return ServerList{}, err
+		}
+		found = names
+	default:
+		return ServerList{}, errInvalid
+	}
+	// A name that a profile could not save is not offered.
+	for _, name := range serverNames(found) {
+		if validServerName(name) && l.m.public(name) {
+			list.Names = append(list.Names, name)
+		}
+	}
+	return result(l.m, list, nil)
+}
+
+func (l *Local) codexServerNames(ctx context.Context, executable string) ([]string, error) {
+	if !validExecutable(executable) {
+		return nil, errExecutable
+	}
+	path, err := l.confirmed(ctx, storage.Profile{Agent: "codex", Executable: executable}, true)
+	if err != nil {
+		return nil, err
+	}
+	t, err := codex.NewProcessTransport(path)
+	if err != nil {
+		return nil, errPath
+	}
+	// An empty folder, so that no project's settings are read.
+	dir, err := os.MkdirTemp("", "vela-codex-*")
+	if err != nil {
+		return nil, errServerNames
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	names, err := codex.Adapter{Transport: t}.ServerNames(ctx, dir)
+	if errors.Is(err, executor.ErrCleanup) {
+		return nil, executor.ErrCleanup
+	}
+	if err != nil {
+		return nil, errServerNames
+	}
+	return names, nil
+}
+
 // DetectProfile accepts only a saved identity. Pin the resolved executable
 // shown in the native confirmation and use only adapter discovery arguments.
 func (l *Local) DetectProfile(ctx context.Context, id string) (Detection, error) {
@@ -172,20 +243,9 @@ func (l *Local) DetectProfile(ctx context.Context, id string) (Detection, error)
 	if p.Agent != "claude" && p.Agent != "codex" {
 		return Detection{}, errInvalid
 	}
-	path, err := l.profilePath(p)
+	path, err := l.confirmed(ctx, p, false)
 	if err != nil {
 		return Detection{}, err
-	}
-	before, err := os.Stat(path)
-	if err != nil || !before.Mode().IsRegular() {
-		return Detection{}, errPath
-	}
-	if l.confirm == nil || !l.confirm(ctx, p.Agent, path) {
-		return Detection{}, errors.New("check cancelled")
-	}
-	after, err := os.Lstat(path)
-	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || before.ModTime() != after.ModTime() {
-		return Detection{}, errPath
 	}
 	var adapter executor.Adapter
 	if p.Agent == "claude" {

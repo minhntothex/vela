@@ -112,6 +112,11 @@ export interface Profile {
      */
     "projectInstructions"?: boolean;
     "mcpServers"?: boolean;
+
+    /**
+     * MCPServerNames limits MCPServers to these servers. Absent means every one.
+     */
+    "mcpServerNames"?: string[] | null;
     "skills"?: boolean;
     "environmentRefs": string[] | null;
 }

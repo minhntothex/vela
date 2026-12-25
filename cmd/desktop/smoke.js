@@ -34,6 +34,12 @@ async function click(name, scope) {
     return found && !found.matches(':disabled') && found
   }), name)
 }
+// Run… opens a menu of the projects, which stands outside the screen in the page.
+async function openRun() {
+  await click('Run…')
+  await press(await wait('project', () => all('[data-slot="search-menu"] li button')
+    .find(el => el.textContent.startsWith('Synthetic'))), 'project')
+}
 async function set(el, value) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value)
   el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
@@ -45,6 +51,33 @@ async function fill(name, value) {
   el.scrollIntoView({ block: 'nearest' })
   await wait('hidden field ' + name, () => !el.matches(':disabled') && visible(el))
   await set(el, value)
+}
+
+function key(el, name, options) {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options }))
+}
+// A typed ID reaches the draft on Enter, as on leaving the field.
+async function rename(id) {
+  await fill('Step ID', id)
+  key(one('.wf input[aria-label="Step ID"]'), 'Enter')
+  await wait('step ' + id, () => one('.wf [data-step][aria-current="step"] strong')?.textContent === id)
+}
+// Its menu opens on a key, not on click(), and stands outside the screen in the page.
+async function addStep(type) {
+  const opener = await wait('Add step', () => button('Add step'))
+  opener.scrollIntoView({ block: 'nearest' })
+  await wait('hidden Add step', () => visible(opener))
+  key(opener, 'Enter')
+  await press(await wait(type, () => all('[role="menuitem"]').find(el => el.textContent.trim().toLowerCase() === type)), type)
+  await wait(type + ' added', () => !one('[role="menu"]') && one('.wf input[aria-label="Step ID"]') === document.activeElement)
+}
+// Alt and an arrow move the current row.
+async function move(arrow) {
+  const row = await wait('current step', () => one('.wf [data-step][aria-current="step"]'))
+  row.scrollIntoView({ block: 'nearest' })
+  await wait('hidden step row', () => visible(row))
+  key(row, arrow, { altKey: true })
+  await pause()
 }
 
 // A heading squeezed to one letter a line is taller than it is wide.
@@ -62,10 +95,10 @@ async function exercise(sample) {
   await fill('Workflow name', sample.Name)
   await click('+ Add input')
   await fill('Input name', 'task')
-  await click('Workflow settings')
+  await click('Done')
   for (const [i, step] of sample.Steps.entries()) {
-    if (i) await fill('Add step', step.Type)
-    await fill('Step ID', step.ID)
+    if (i) await addStep(step.Type)
+    await rename(step.ID)
     if (step.Agent) {
       await fill('Agent', step.Agent)
       await fill('Prompt', step.Prompt)
@@ -100,11 +133,11 @@ async function exercise(sample) {
       await fill('Maximum attempts', step.Retry.MaxAttempts)
     }
   }
-  one('.wf ol button').click()
+  one('.wf ol [data-step]').click()
   await pause()
-  await click('Move down')
+  await move('ArrowDown')
   await wait('dependency error', () => one('.wf [role=alert]')?.innerText.includes('before') && button('Save').disabled)
-  await click('Move up')
+  await move('ArrowUp')
   await click('Validate')
   await wait('validation', () => one('.wf header small')?.innerText === 'Valid · Unsaved')
   await click('Save')
@@ -117,7 +150,7 @@ async function exercise(sample) {
   await fill('Workflow YAML', yaml)
   await click('Import copy')
   await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
-  await click('Run…')
+  await openRun()
   await wait('review', () => button('Trust this version and preview')?.disabled)
   await fill('task', 'synthetic')
   await click('Trust this version and preview')
@@ -126,7 +159,8 @@ async function exercise(sample) {
   await wait('approval', () => one('.em-header .state')?.innerText === 'Awaiting approval')
   await wait('decision', () => one('.em-decisions')?.innerText.includes('Approve and continue'))
   const id = one('.em .run-id').innerText.trim()
-  all('main nav button').find(el => el.textContent.trim() === 'Workflows').click()
+  // Back returns to the editor the run was started from; the Workflows button goes to the list.
+  history.back()
   await wait('editor', () => visible(one('main [aria-label="Step configuration"] .step-heading h3')))
   const title = one('main h1')
   const status = one('main [role=status]')
@@ -160,10 +194,10 @@ async function exerciseLoops(yaml) {
   const values = [...editor.querySelectorAll('input, select')].map(field => field.value).join()
   if (values !== 'rounds,fix,review,verdict,stop,PASS,3') throw new Error('loop editor shows ' + values)
   if (editor.scrollWidth > editor.clientWidth) throw new Error('loop editor overflows')
-  await click('Workflow settings')
+  await click('Done')
 
   const start = async (mode, preview) => {
-    await click('Run…')
+    await openRun()
     await fill('mode', mode)
     await click(preview)
     const summary = await shown('loop preview', '.wf-run [aria-label="Loops"]', 'Loop rounds · fix to review · up to 3 rounds')
@@ -188,7 +222,7 @@ async function exerciseLoops(yaml) {
   await click('Artifacts (2)', '.em')
   await shown('round 2 report', '.em-artifact-preview', 'No findings')
 
-  all('main nav button').find(el => el.textContent.trim() === 'Workflows').click()
+  history.back()
   await start('stuck', 'Preview run')
   await shown('limit panel', '.em-limit', 'Loop rounds used all 3 rounds')
   await shown('last verdict', '.em-limit', 'Last verdict: CHANGES')
@@ -216,7 +250,7 @@ async function exerciseConditions(yaml, literal) {
   await click('Import copy')
   await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
   await headings('.wf legend')
-  await click('Run…')
+  await openRun()
   await click('Trust this version and preview')
   await expect('skipped step', '.wf-run', 'Will be skipped · Depends on inputs.ticket (test: present)')
   await expect('unchecked row', '.wf-run', 'Command not checked.')
@@ -264,7 +298,7 @@ async function exerciseQuestion(yaml) {
     await fetch('/__picture?name=' + name)
   }
   await click('Agents', 'main nav')
-  await click('Edit', '.management')
+  await click('Runner', '.management')
   await headings('.management .choices legend')
   await picture('profile')
   one('.management fieldset.choices').scrollIntoView({ block: 'start' })
@@ -275,7 +309,7 @@ async function exerciseQuestion(yaml) {
   await fill('Workflow YAML', yaml)
   await click('Import copy')
   await wait('import', () => one('.wf header small')?.innerText.includes('Imported locally'))
-  await click('Run…')
+  await openRun()
   const summary = await wait('model control', () => one('.wf-run details summary'))
   if (summary.parentElement.open || !summary.textContent.includes('Model: sonnet · Effort: low'))
     throw new Error('closed model control shows ' + summary.textContent)
@@ -375,8 +409,12 @@ async function exerciseQuestion(yaml) {
     .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
   for (const theme of ['Light', 'Dark']) {
-    await press(one('main [aria-label="' + theme + ' theme"]'), theme + ' theme')
+    // The theme switch is on Settings only; Back returns to the run and its question.
+    await click('Settings', 'main nav')
+    await click(theme + ' theme', 'main')
     await wait(theme + ' theme', () => one('main').dataset.theme === theme)
+    history.back()
+    await wait('question', () => one('.em-question'))
     await pause()
     const style = getComputedStyle(one('.em-question'))
     const text = channels(style.color), back = channels(style.backgroundColor)

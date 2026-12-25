@@ -5,7 +5,7 @@ import { RunDialog } from './RunDialog'
 import { newStep, StepType } from './definition'
 
 const api = vi.hoisted(() => ({
-  ActiveProject: vi.fn(), ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
+  ReviewWorkflow: vi.fn(), ConfirmWorkflow: vi.fn(),
   PreviewRun: vi.fn(), StartRun: vi.fn(), CancelRun: vi.fn(), ListProfiles: vi.fn(),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => api)
@@ -34,7 +34,6 @@ const preview = { workspace: '/demo', token: 'token', loops: [{ id: 'rounds', fi
 
 beforeEach(() => {
   vi.resetAllMocks()
-  api.ActiveProject.mockResolvedValue('p')
   api.ListProfiles.mockResolvedValue([])
   api.ReviewWorkflow.mockResolvedValue(review)
   api.PreviewRun.mockResolvedValue(preview)
@@ -42,7 +41,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 async function open() {
-  render(<RunDialog workflow={workflow} close={() => {}} />)
+  render(<RunDialog workflow={workflow} project={review.project} close={() => {}} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Preview run' }))
   await screen.findByRole('heading', { name: 'Run preview' })
   return screen.getByRole('dialog')

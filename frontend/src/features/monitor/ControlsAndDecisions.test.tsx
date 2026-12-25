@@ -45,10 +45,16 @@ const runsApi = vi.hoisted(() => ({
 
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', () => execApi)
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => runsApi)
+const workflowApi = vi.hoisted(() => ({
+  ListWorkflows: vi.fn(async (): Promise<unknown[]> => []),
+  ListProjects: vi.fn(async (): Promise<unknown[]> => []),
+  GetWorkflow: vi.fn(),
+  ReviewWorkflow: vi.fn(),
+}))
+
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
-  ListWorkflows: async () => [],
-  ListProjects: async () => [],
-  ActiveProject: async () => '',
+  ...workflowApi,
+  ProjectLogo: async () => '',
   ListProfiles: async () => [],
   Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0, notifications: false }),
 }))
@@ -372,7 +378,7 @@ test('exercises failure, retry, rejection feedback, linked rerun, and approval t
 
   // 4. Vela navigates to the linked child run with its fresh approval gate and parent link.
   await screen.findByLabelText('Run run-child', { selector: 'section' })
-  expect(window.location.hash).toBe('#/runs/run-child')
+  expect(window.location.hash).toBe('#/executions/run-child')
   const parentLink = await screen.findByText(/Parent run #run-pare/, { selector: 'button' })
   buttonRole(parentLink, /Parent run #run-pare/)
 
@@ -387,6 +393,19 @@ test('exercises failure, retry, rejection feedback, linked rerun, and approval t
     }))
   })
   await screen.findByText('5 of 5 steps completed')
+})
+
+test('says when tool requests cannot be checked, as one may be waiting', async () => {
+  execApi.GetRunSnapshot.mockResolvedValue({
+    runId: 'run-perm', workflowId: 'wf-1', workflowVersionId: 'ver-1', workflowName: 'Agent Flow', status: Status.Running,
+    nextStep: 0, lastSequence: 3, startedAt: '2026-01-01T10:00:00Z', updatedAt: '2026-01-01T10:00:10Z', inputs: {},
+    steps: [{ stepId: 'plan', position: 0, kind: 'agent', disabled: false, status: Status.Running, agent: 'claude', attempts: [] }],
+    approvals: [], pendingPermissions: [],
+  } satisfies RunDetail)
+  runsApi.PermissionInteractions.mockRejectedValue(new Error('boom'))
+
+  render(<LiveMonitor runId="run-perm" onBack={vi.fn()} />)
+  await screen.findByText('Could not check for tool requests.')
 })
 
 test('distinguishes workflow approvals from agent tool permissions and gates interactive controls on adapter support', async () => {
@@ -733,15 +752,15 @@ test('enables Pause immediately while a retried run is still executing and opens
   fireEvent.click(within(confirmRerun).getByRole('button', { name: 'Confirm' }))
 
   await loadedRun('run-live-child', 'Live Control Flow')
-  expect(window.location.hash).toBe('#/runs/run-live-child')
+  expect(window.location.hash).toBe('#/executions/run-live-child')
   const childPause = buttonRole(await screen.findByText('Pause', { selector: 'button' }), 'Pause') as HTMLButtonElement
   expect(childPause.disabled).toBe(false)
   fireEvent.click(childPause)
   await waitFor(() => expect(runsApi.PauseRun).toHaveBeenCalledWith('run-live-child'))
 })
 
-test('shows safe project-mismatch error on approval decision instead of generic stale message', async () => {
-  const mismatchReason = 'This run belongs to another project. Select the run\'s project before continuing.'
+test('shows safe removed-project error on approval decision instead of generic stale message', async () => {
+  const mismatchReason = 'This project was removed from Vela, so nothing can start in it.'
   const detail: RunDetail = {
     runId: 'run-proj-mismatch',
     projectId: 'proj-a',
@@ -866,4 +885,44 @@ test.each(['accepted', 'refused'])('a decision %s late leaves the next approval 
   expect(screen.queryByRole('alert')).toBeNull()
   expect((screen.getByRole('button', { name: 'Reject' }) as HTMLButtonElement).disabled).toBe(false)
   expect(onRunChanged).toHaveBeenCalledTimes(outcome === 'accepted' ? 1 : 0)
+})
+
+test('an answered approval leaves focus on the run controls, not on another answer', async () => {
+  runsApi.DecideApproval.mockResolvedValue(undefined)
+  const toolbar = <div className="em-controls" tabIndex={-1} />
+  const view = render(<>{toolbar}{panel(gated('run-a', 'gate-1'))}</>)
+  const approve = screen.getByRole('button', { name: 'Approve and continue' })
+  approve.focus()
+  await act(async () => { fireEvent.click(approve) })
+  view.rerender(<>{toolbar}{panel(gated('run-a', 'gate-2'))}</>)
+  expect(document.activeElement).toBe(document.querySelector('.em-controls'))
+})
+
+test('a run started from its dialog puts focus on the way back', async () => {
+  const workflow = { id: 'flow', versionId: 'one', definition: { Version: 1, Name: 'Deliver', Inputs: null, Steps: [] } }
+  workflowApi.ListWorkflows.mockResolvedValue([{ id: 'flow', versionId: 'one', name: 'Deliver' }])
+  workflowApi.ListProjects.mockResolvedValue([{ id: 'p', name: 'Demo', root: '/demo' }])
+  // jsdom has no layout, and the project menu measures its button.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  workflowApi.GetWorkflow.mockResolvedValue(workflow)
+  workflowApi.ReviewWorkflow.mockResolvedValue({ workflow, project: { id: 'p', name: 'Demo', contextFiles: {} },
+    workspace: '/demo', digest: 'digest', trusted: true })
+  runsApi.PreviewRun.mockResolvedValue({ workspace: '/demo', token: 'ticket', steps: [] })
+  runsApi.StartRun.mockResolvedValue({ id: 'run-new', status: 'running', step: '', cleanupUncertain: false })
+  execApi.GetRunSnapshot.mockReturnValue(new Promise(() => {}))
+  render(<Vela info={Promise.resolve({ platform: 'darwin', architecture: 'arm64' })} />)
+  // A keyboard press: the control has focus when it is used.
+  const press = async (name: string) => {
+    const button = (await screen.findByText(name, { selector: 'button' })) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    button.focus()
+    fireEvent.click(button)
+  }
+  fireEvent.click(screen.getByText('Workflows', { selector: 'nav button *, nav button' }))
+  fireEvent.click(await screen.findByText('Deliver'))
+  await press('Run…')
+  fireEvent.click(await screen.findByRole('button', { name: /^Demo/ }))
+  await press('Preview run')
+  await press('Start run')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByText('← Executions')))
 })

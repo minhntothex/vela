@@ -29,8 +29,10 @@ test('adds, edits and removes multiple conditions without losing other rows', ()
   ]))
   fireEvent.click(screen.getByRole('button', { name: 'Remove condition 1' }))
   expect((screen.getByLabelText('Reference') as HTMLSelectElement).value).toBe('steps.scan.outputs.result.content')
+  screen.getByRole('button', { name: 'Remove condition 1' }).focus()
   fireEvent.click(screen.getByRole('button', { name: 'Remove condition 1' }))
   expect(screen.getByTestId('conditions').textContent).toBe('null')
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /Add condition/ }))
 })
 
 test('switches between null and empty values and preserves comparison text', () => {

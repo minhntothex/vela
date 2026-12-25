@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,22 @@ import (
 )
 
 var ErrReviewRequired = errors.New("review this workflow and project before starting")
+
+// ErrProjectRemoved refuses a request or a stored run whose project is gone.
+var ErrProjectRemoved = errors.New("This project was removed from Vela, so nothing can start in it.")
+
+// project loads the project that a request or a stored run names. It is the only
+// project that counts; which one is selected does not matter.
+func (m *Management) project(ctx context.Context, id string) (storage.Project, error) {
+	p, err := m.db.Project(ctx, id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return storage.Project{}, ErrProjectRemoved
+	case err != nil:
+		return storage.Project{}, errStore
+	}
+	return p, nil
+}
 
 // Show the commands, arguments, inline prompts and project-relative paths
 // in Workflow and Project before confirming the digest. Never return the
@@ -81,8 +98,11 @@ func (m *Management) prepareFrom(ctx context.Context, projectID, id string, inpu
 	if err != nil {
 		return prepared{}, errStore
 	}
-	project, err := m.db.Project(ctx, projectID)
-	if err != nil || !m.public(project) {
+	project, err := m.project(ctx, projectID)
+	if err != nil {
+		return prepared{}, err
+	}
+	if !m.public(project) {
 		return prepared{}, errStore
 	}
 	dir, err := projectPath(project)

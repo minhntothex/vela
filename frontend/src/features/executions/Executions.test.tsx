@@ -2,8 +2,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Vela } from '../../Vela'
 import { Status, type HistoryFilter, type HistoryPage, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import { Overview } from '../overview/Overview'
+import { PROJECTS_CHANGED } from '../shared'
+import { History } from './History'
 import { RunList } from './RunRow'
-import { formatDuration } from './runFormat'
+import { EXECUTIONS_UPDATED_EVENT, formatDuration } from './runFormat'
 
 const listRunsMock = vi.fn<(filter: HistoryFilter) => Promise<HistoryPage>>()
 const listProjectsMock = vi.fn()
@@ -15,13 +18,11 @@ vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', ()
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/management', () => ({
   ListWorkflows: () => listWorkflowsMock(),
   ListProjects: () => listProjectsMock(),
-  ActiveProject: async () => 'proj-1',
   ListProfiles: async () => [],
   Settings: async () => ({ theme: 'system', defaultWorkspace: '', retentionDays: 0, notifications: true }),
 }))
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/local', () => ({
   SetTheme: async () => {},
-  ProjectBranch: async () => 'main',
   StorageUsage: async () => ({ databaseBytes: 0, artifactBytes: 0, artifactCount: 0 }),
 }))
 
@@ -132,7 +133,9 @@ test('paginated search filters history and resets cursor on filter changes', asy
   fireEvent.click(screen.getByRole('button', { name: 'Executions' }))
 
   // Page 1 returns first run with Next enabled and Previous disabled.
-  await screen.findByText('#run-gate-9')
+  await screen.findByRole('button', { name: /Feature delivery/ })
+  // No run ID in a row, though the search still matches one.
+  expect(screen.queryByText(/run-gate/)).toBeNull()
   const pagination = within(screen.getByRole('navigation', { name: 'History pagination' }))
   expect(pagination.getByText(/Page 1/)).toBeTruthy()
   const prevBtn = pagination.getByRole('button', { name: 'Previous' }) as HTMLButtonElement
@@ -142,23 +145,24 @@ test('paginated search filters history and resets cursor on filter changes', asy
 
   // Advance to page 2 using the keyset cursor.
   fireEvent.click(nextBtn)
-  await screen.findByText('#run-fail-0')
+  await screen.findByRole('button', { name: /Release check/ })
   expect(pagination.getByText(/Page 2/)).toBeTruthy()
   expect(listRunsMock).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'v1:page2' }))
 
   // Return to page 1.
   fireEvent.click(prevBtn)
-  await screen.findByText('#run-gate-9')
+  await screen.findByRole('button', { name: /Feature delivery/ })
   expect(pagination.getByText(/Page 1/)).toBeTruthy()
 
   // Search + filter by project, workflow, status, and time resets cursor to ''.
   fireEvent.change(screen.getByLabelText('Search executions'), { target: { value: 'timeout' } })
-  fireEvent.change(screen.getByLabelText('Filter by project'), { target: { value: 'proj-2' } })
+  fireEvent.click(screen.getByRole('button', { name: /Filter by project/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^atlas-web/ }))
   fireEvent.change(screen.getByLabelText('Filter by workflow'), { target: { value: 'wf-2' } })
   fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: Status.Failed } })
   fireEvent.change(screen.getByLabelText('Filter by time'), { target: { value: '24h' } })
 
-  await screen.findByText('#run-fail-0')
+  await screen.findByRole('button', { name: /Release check/ })
   const lastFilter = listRunsMock.mock.calls.at(-1)?.[0]
   expect(lastFilter).toMatchObject({
     query: 'timeout',
@@ -255,7 +259,7 @@ test('in-app notifications, OS notification clicks, and hash links open LiveMoni
 test('ignores log-only batches, coalesces event bursts, and avoids loading flicker or catalog reloads', async () => {
   await renderApp()
   fireEvent.click(screen.getByRole('button', { name: 'Executions' }))
-  await screen.findByText('#run-gate-9')
+  await screen.findByRole('button', { name: /Feature delivery/ })
 
   const pagination = within(screen.getByRole('navigation', { name: 'History pagination' }))
   const nextBtn = pagination.getByRole('button', { name: 'Next' }) as HTMLButtonElement
@@ -354,9 +358,25 @@ test('a history row names a loop step and keeps any other step ID', () => {
   render(<RunList items={[{ ...at, currentStepName: 'fix · round 2' }, { ...at, runId: 'run-plain' }]}
     empty="None" onOpenRun={vi.fn()} />)
   const [loop, plain] = screen.getAllByRole('listitem')
-  expect(loop.textContent).toContain('2/4 steps · fix · round 2 · timeout')
+  expect(loop.textContent).toContain('2/4 steps fix · round 2')
   expect(loop.textContent).not.toContain('fix-r2')
-  expect(plain.textContent).toContain('2/4 steps · Step fix-r2 · timeout')
+  expect(within(loop).getByTitle('fix · round 2').textContent).toBe('fix · round 2')
+  expect(within(loop).getByTitle('timeout').textContent).toBe('timeout')
+  expect(plain.textContent).toContain('2/4 steps Step fix-r2')
+  expect(within(plain).getByTitle('Step fix-r2').textContent).toBe('Step fix-r2')
+  expect(within(plain).getByTitle('timeout').textContent).toBe('timeout')
+})
+
+
+test('a history row shows the state as a sign and a word and titles the text it may cut', () => {
+  const run = { ...fixtureRuns[1], status: Status.Failed, workflowName: 'Feature delivery', failureReason: 'exit status 1' }
+  render(<RunList items={[run]} empty="None" onOpenRun={vi.fn()} />)
+
+  const state = screen.getByText('Failed')
+  expect(state.textContent).toBe('Failed')
+  expect(state.querySelector('svg[aria-hidden]')).toBeTruthy()
+  screen.getByTitle('Feature delivery')
+  expect(screen.getByTitle('exit status 1').textContent).toBe('exit status 1')
 })
 
 test('shows live elapsed duration instead of 0s for running runs in history rows', () => {
@@ -395,4 +415,134 @@ test('shows live elapsed duration instead of 0s for running runs in history rows
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('a toast that goes away leaves focus on the next toast, the page or the opened run', async () => {
+  await renderApp()
+  act(() => {
+    for (const id of ['run-gate-99', 'run-fail-02']) {
+      dispatchWails('vela:notification', { id, runId: id, kind: 'completed', title: id, body: '', sequence: 1 })
+    }
+  })
+  // A keyboard press: the control has focus when it is used.
+  const press = (name: string) => {
+    const button = screen.getAllByRole('button', { name })[0]
+    button.focus()
+    fireEvent.click(button)
+  }
+  press('Dismiss run-fail-02')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dismiss run-gate-99' })))
+  press('Dismiss run-gate-99')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { current: 'page' })))
+  act(() => {
+    dispatchWails('vela:notification', { id: 'again', runId: 'run-gate-99', kind: 'completed', title: 'Again', body: '', sequence: 2 })
+  })
+  press('Open run')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '← Executions' })))
+})
+
+const historyRows = () => within(screen.getByRole('region', { name: 'Run history' }))
+const noRuns = { items: [], nextCursor: '', hasMore: false }
+
+test('history shows a skeleton, then one failure with a retry and no empty message', async () => {
+  listRunsMock.mockRejectedValueOnce(new Error('boom'))
+  render(<History openRun={vi.fn()} />)
+  expect(historyRows().getByText('Loading')).toBeTruthy()
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not load execution history.')
+  expect(screen.queryByText('No matching executions.')).toBeNull()
+  expect(screen.queryByText('Loading')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await historyRows().findByRole('button', { name: /Feature delivery/ })
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('a failed refresh keeps the rows, and a failed filter change drops them', async () => {
+  render(<History openRun={vi.fn()} />)
+  await historyRows().findByRole('button', { name: /Feature delivery/ })
+
+  listRunsMock.mockRejectedValue(new Error('boom'))
+  act(() => { window.dispatchEvent(new Event(EXECUTIONS_UPDATED_EVENT)) })
+  await screen.findByRole('alert')
+  historyRows().getByRole('button', { name: /Feature delivery/ })
+
+  fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: Status.Failed } })
+  await screen.findByRole('alert')
+  expect(historyRows().queryByRole('button', { name: /Feature delivery/ })).toBeNull()
+  expect(screen.queryByText('No matching executions.')).toBeNull()
+})
+
+test('history says when nothing matches', async () => {
+  listRunsMock.mockResolvedValue(noRuns)
+  render(<History openRun={vi.fn()} />)
+  await screen.findByText('No matching executions.')
+})
+
+test('a workflow filter that fails to load says so and can be tried again, with the runs usable', async () => {
+  listWorkflowsMock.mockRejectedValueOnce(new Error('boom'))
+  render(<History openRun={vi.fn()} />)
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not load workflows.')
+  await historyRows().findByRole('button', { name: /Feature delivery/ })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByRole('option', { name: 'Release check' })
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('the project filter works from the keyboard and stays clearable after its project is removed', async () => {
+  render(<History openRun={vi.fn()} />)
+  const trigger = screen.getByRole('button', { name: /Filter by project/ })
+  trigger.focus()
+  // Enter or Space on a button is a click.
+  fireEvent.click(trigger)
+  await screen.findByRole('button', { name: /^atlas-web/ })
+  const search = screen.getByRole('searchbox', { name: 'Search projects' })
+  await waitFor(() => expect(document.activeElement).toBe(search))
+  fireEvent.change(search, { target: { value: 'web' } })
+  fireEvent.keyDown(search, { key: 'Enter' })
+  await waitFor(() => expect(listRunsMock).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'proj-2' })))
+  expect(document.activeElement).toBe(trigger)
+  expect(trigger.textContent).toContain('atlas-web')
+
+  listProjectsMock.mockResolvedValue([])
+  await act(async () => { window.dispatchEvent(new Event(PROJECTS_CHANGED)) })
+  expect(trigger.textContent).toContain('atlas-web')
+  const clear = screen.getByRole('button', { name: 'Clear filters' })
+  clear.focus()
+  fireEvent.click(clear)
+  expect(document.activeElement).toBe(screen.getByLabelText('Search executions'))
+  expect(trigger.textContent).toContain('All projects')
+  await waitFor(() => expect(listRunsMock).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: '' })))
+})
+
+const overview = () => render(<Overview openRun={vi.fn()} openExecutions={vi.fn()} openProjects={vi.fn()} />)
+
+test('overview has one failure for the page, and each section its own empty message', async () => {
+  listRunsMock.mockRejectedValueOnce(new Error('boom'))
+  overview()
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not load the overview.')
+  expect(screen.queryByText(/^No /)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'View pending' })).toBeNull()
+
+  listRunsMock.mockResolvedValue(noRuns)
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByText('No pending decisions.')
+  screen.getByText('No active runs.')
+  screen.getByText('No recent failures.')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('overview keeps its buttons when the data arrives, and its content when a refresh fails', async () => {
+  overview()
+  const view = screen.getByRole('button', { name: 'View pending' })
+  view.focus()
+  expect(screen.getAllByText('Loading')).toHaveLength(4)
+  await screen.findByRole('list', { name: 'Pending decisions' })
+  expect(document.activeElement).toBe(view)
+  expect(screen.queryByText(/run-gate/)).toBeNull()
+
+  listRunsMock.mockRejectedValue(new Error('boom'))
+  act(() => { window.dispatchEvent(new Event(EXECUTIONS_UPDATED_EVENT)) })
+  await screen.findByRole('alert')
+  screen.getByRole('list', { name: 'Pending decisions' })
 })

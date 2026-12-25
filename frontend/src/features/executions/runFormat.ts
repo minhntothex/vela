@@ -50,10 +50,6 @@ export function statusClass(status: Status | string): string {
   }
 }
 
-export function shortRunId(runId: string): string {
-  return runId.length > 10 ? runId.slice(0, 10) : runId
-}
-
 export function formatWhen(iso: string): string {
   if (!iso) return ''
   const parsed = Date.parse(iso)

@@ -194,7 +194,6 @@ func runFixtureAt(t *testing.T, ctx context.Context, source string, project stor
 	}
 	p, err := m.SaveProject(ctx, project)
 	check(t, err)
-	check(t, m.SelectProject(ctx, p.ID))
 	w, err := m.ImportWorkflow(ctx, source)
 	check(t, err)
 	v, err := m.ReviewWorkflow(ctx, p.ID, w.ID)
@@ -216,7 +215,7 @@ func TestRunAdmission(t *testing.T) {
 			check(t, err)
 			switch tc {
 			case "project":
-				check(t, r.m.SelectProject(ctx, ""))
+				check(t, r.m.RemoveProject(ctx, q.ProjectID))
 			case "version":
 				w, err := r.m.GetWorkflow(ctx, q.WorkflowID)
 				check(t, err)
@@ -251,6 +250,65 @@ func TestRunAdmission(t *testing.T) {
 				t.Fatal("unexpected dispatch")
 			}
 		})
+	}
+}
+
+func TestTwoProjectsRunSideBySide(t *testing.T) {
+	ctx := t.Context()
+	gate := filepath.Join(t.TempDir(), "go")
+	source := `version: 1
+name: Wait
+inputs:
+  task: {type: string}
+steps:
+  - id: wait
+    type: command
+    executable: /bin/sh
+    args: [-c, 'while [ ! -f "` + gate + `" ]; do sleep 0.02; done']
+    timeout: 30s
+`
+	r, reqA := runFixture(t, source, storage.Project{})
+	prefs, err := r.m.Settings(ctx)
+	check(t, err)
+	prefs.MaxConcurrentRuns = 2
+	check(t, r.m.SaveSettings(ctx, prefs))
+	projB, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
+	check(t, err)
+	review, err := r.m.ReviewWorkflow(ctx, projB.ID, reqA.WorkflowID)
+	check(t, err)
+	reqB := reqA
+	reqB.ProjectID, reqB.Digest = projB.ID, review.Digest
+	check(t, r.m.ConfirmWorkflow(ctx, projB.ID, reqB.WorkflowID, reqB.VersionID, reqB.Digest))
+	start := func(req RunRequest) string {
+		t.Helper()
+		p, err := r.PreviewRun(ctx, req)
+		check(t, err)
+		result, err := r.StartRun(ctx, p.Token)
+		check(t, err)
+		return result.ID
+	}
+	a, b := start(reqA), start(reqB)
+	if r.activeByRunID(a) == nil || r.activeByRunID(b) == nil {
+		t.Fatal("both projects should be running")
+	}
+	// Controlling one leaves the other running.
+	check(t, r.CancelActiveRun(ctx, a))
+	if c := waitCheckpointSettled(t, ctx, r, a); c.Status != storage.Cancelled {
+		t.Fatalf("A: %+v", c)
+	}
+	if r.activeByRunID(b) == nil {
+		t.Fatal("cancelling A stopped B")
+	}
+	check(t, os.WriteFile(gate, nil, 0600))
+	if c := waitCheckpointSettled(t, ctx, r, b); c.Status != storage.Completed {
+		t.Fatalf("B: %+v", c)
+	}
+	for id, project := range map[string]string{a: reqA.ProjectID, b: projB.ID} {
+		detail, err := r.m.db.LoadRunDetail(ctx, id)
+		check(t, err)
+		if detail.ProjectID != project {
+			t.Fatalf("run in %q, want %q", detail.ProjectID, project)
+		}
 	}
 }
 
@@ -495,17 +553,19 @@ func TestFrozenContextReopen(t *testing.T) {
 }
 
 func TestSnapshotAdmissionAtInsert(t *testing.T) {
-	for _, reason := range []string{"selection", "head", "workflow", "digest", "generation"} {
+	for _, reason := range []string{"other project", "removed project", "head", "workflow", "digest", "generation"} {
 		t.Run(reason, func(t *testing.T) {
 			ctx := t.Context()
 			r, q := runFixture(t, markWorkflow, storage.Project{})
 			v, err := r.plan(ctx, q)
 			check(t, err)
 			switch reason {
-			case "selection":
+			case "other project":
 				other, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
 				check(t, err)
-				check(t, r.m.SelectProject(ctx, other.ID))
+				v.key.ProjectID = other.ID
+			case "removed project":
+				check(t, r.m.RemoveProject(ctx, q.ProjectID))
 			case "head":
 				w := v.review.Workflow
 				w.Definition.Name = "New version"
@@ -535,38 +595,45 @@ func TestSnapshotAdmissionAtInsert(t *testing.T) {
 	}
 }
 
-func TestSelectionAfterPrepareStart(t *testing.T) {
+func TestProjectChangeAfterPrepareStart(t *testing.T) {
 	ctx := t.Context()
 	r, q := runFixture(t, markWorkflow, storage.Project{})
-	other, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
+	_, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
 	check(t, err)
 	v, err := r.plan(ctx, q)
 	check(t, err)
-	const id = "selection"
-	check(t, r.m.db.SaveReviewedSnapshot(ctx, v.key, id, v.frozen))
-	claim, err := r.m.db.PrepareStart(ctx, id)
-	check(t, err)
-	check(t, r.m.SelectProject(ctx, other.ID))
-	if _, err := claim(); !errors.Is(err, storage.ErrStale) {
-		t.Fatal("selection changed after scan", err)
+	prepare := func(id string) func() (storage.RunSnapshot, error) {
+		t.Helper()
+		check(t, r.m.db.SaveReviewedSnapshot(ctx, v.key, id, v.frozen))
+		claim, err := r.m.db.PrepareStart(ctx, id)
+		check(t, err)
+		return claim
 	}
-	if _, err := r.m.db.LoadCheckpoint(ctx, id); !errors.Is(err, sql.ErrNoRows) {
+	// The claim is for the project of the run, with another one in the catalog.
+	claim := prepare("two-projects")
+	_, err = claim()
+	check(t, err)
+
+	claim = prepare("removed")
+	check(t, r.m.RemoveProject(ctx, q.ProjectID))
+	if _, err := claim(); !errors.Is(err, storage.ErrStale) {
+		t.Fatal("project removed after scan", err)
+	}
+	if _, err := r.m.db.LoadCheckpoint(ctx, "removed"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("stale claim created run", err)
 	}
-	check(t, r.m.SelectProject(ctx, q.ProjectID))
-	_, err = r.m.db.StartRun(ctx, id)
-	check(t, err)
 }
 
-func TestDispatchLeaseAndSelection(t *testing.T) {
-	for _, mode := range []string{"switch project", "replace directory", "missing check"} {
+func TestDispatchLease(t *testing.T) {
+	for _, mode := range []string{"lease held", "replace directory", "missing check"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			root := filepath.Join(t.TempDir(), "root")
 			check(t, os.Mkdir(root, 0700))
 			source := markWorkflow + "  - id: second\n    type: command\n    executable: /usr/bin/touch\n    args: [second]\n"
 			r, q := runFixture(t, source, storage.Project{Root: root})
-			other, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
+			// The run keeps its own folder with a second project in the catalog.
+			_, err := r.m.SaveProject(ctx, storage.Project{Name: "Other", Root: t.TempDir()})
 			check(t, err)
 			v, err := r.plan(ctx, q)
 			check(t, err)
@@ -583,9 +650,6 @@ func TestDispatchLeaseAndSelection(t *testing.T) {
 					if runID != id || path != lease.Path() {
 						t.Fatal("wrong lease scope")
 					}
-					if checks == 1 && mode == "switch project" {
-						check(t, r.m.SelectProject(ctx, other.ID))
-					}
 					if checks == 2 && mode == "replace directory" {
 						check(t, os.Rename(root, root+".old"))
 						check(t, os.Mkdir(root, 0700))
@@ -596,10 +660,10 @@ func TestDispatchLeaseAndSelection(t *testing.T) {
 			_, runErr := s.Run(ctx, id)
 			cp, err := r.m.db.LoadCheckpoint(ctx, id)
 			check(t, err)
-			if mode == "switch project" {
+			if mode == "lease held" {
 				check(t, runErr)
 				if checks != 2 || cp.Status != storage.Completed {
-					t.Fatal("selection affected ongoing run")
+					t.Fatal("held lease did not complete the run")
 				}
 				_, err = os.Stat(filepath.Join(root, "second"))
 				check(t, err)

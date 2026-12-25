@@ -2,9 +2,11 @@
 
 [Design studies](README.md) · [Steps and status](../../steps.md#ui-redesign) · [Roadmap](../../../backlogs/roadmap.md)
 
-v2.0.0 gives the existing React app the Harbor look with Tailwind CSS and shadcn/ui. The backend, the bindings and what each screen can do stay the same.
+v2.0.0 gives the existing React app a new look with Tailwind CSS and shadcn/ui. It was built as Harbor first (U1 to U17). On 2026-12-24 the user chose the [Console look](console.md) instead (U18 to U24), and that page wins over this one and over the first round of changes. The backend and what each screen can do changed only where the user asked for it: see the [first round of changes](change-round-1.md), which wins over this page.
 
 ## Source of the design
+
+The app now follows [console.md](console.md) and its [mockup](console.html). This section records what the Harbor steps were built from.
 
 - Shell and live monitor: [harbor-v3.html](harbor-v3.html), approved.
 - Other screens: [harbor-v4.html](harbor-v4.html), approved provisionally on 2026-12-23. It is a static drawing with little interaction, so the user will ask for changes while previewing the real screens.
@@ -18,10 +20,10 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 
 ## Rules for every step
 
-1. Behavior, wording of errors, keyboard access, focus order and accessible names stay the same.
-2. Tests and window smokes find elements by class, role and name. Keep `.wf*`, `.em*`, `.wf-run`, `.management`, `.choices`, `.state`, `.run-id`, `.step-heading h3`, `.condition-line`, `.toast`, `.brand`, `main h1`, `main [role=status]` and `main[data-theme]` in the markup, even where they no longer carry styles. Do not edit a test or `cmd/desktop/smoke.js` to make a step pass. If one checks only the old look, report it.
+1. Except where a change request says otherwise, behavior, wording of errors, keyboard access, focus order and accessible names stay the same.
+2. Tests and window smokes find elements by class, role and name. Keep `.wf*`, `.em*`, `.wf-run`, `.management`, `.choices`, `.state`, `.run-id`, `.step-heading h3`, `.condition-line`, `.toast`, `.brand`, `main h1`, `main [role=status]` and `main[data-theme]` in the markup, even where they no longer carry styles. Edit a test or `cmd/desktop/smoke.js` only where a change request changes what it checks, and say so. If one checks only the old look, report it.
 3. Page titles stay `h2`. The `h1` still reads "Vela" as text, next to the drawn wordmark. The connection status stays visible. Settings keeps Appearance and Keyboard shortcuts.
-4. Native `<select>`, `<dialog>` and `<details>` stay. Add a shadcn/ui component only when a screen uses it. No animation or icon package.
+4. Native `<select>`, `<dialog>` and `<details>` stay, except where a list shows project logos. Add a shadcn/ui component only when a screen uses it. No animation or icon package.
 5. The window can shrink to 640×520. Nothing overflows sideways, the sidebar becomes a rail, the step list becomes a select, and **Allow tool** and **Deny tool** stay in view.
 6. Text contrast is at least 4.5:1 in both themes. Focus is always visible. State is never shown by color alone.
 7. The app works after every step. Screens not yet moved keep their old layout with the new colors.
@@ -29,17 +31,19 @@ The drawings leave out much of the app: YAML view, conditions, loops, the limit 
 
 ## Foundation decisions
 
-- **Layers.** One new stylesheet is imported first in `main.tsx`. It declares `@layer theme, base, legacy, components, utilities` and imports Tailwind with its reset. Every old stylesheet goes inside `@layer legacy`; otherwise its element rules, such as `button { padding: 0 }`, beat every utility. The relative order of the old files stays the same.
-- **Old tokens.** `--muted` and `--accent` mean a text color and the action color in the old CSS, and surface fills in shadcn/ui. All old tokens get the prefix `--v1-` and then point at the new ones: ink to foreground, paper to background, rail to sidebar, accent to primary, selection to accent, positive to success.
-- **Theme.** New tokens sit on `:root`, with the dark column under `.dark`. `main[data-theme]` stays, and the resolved theme is mirrored to the document element. System follows macOS while the app is open. Tailwind's `dark:` uses the same switch.
+- **Layers.** `theme.css` is imported first in `main.tsx`. It declares `@layer theme, base, components, utilities` and imports Tailwind with its reset. Element defaults sit in `base`. The only other stylesheet, `monitor.css`, sits in `components`, so utilities beat both.
+- **Tokens.** As in shadcn/ui, `--muted` and `--accent` are surface fills and `--primary` is the action color. `theme.test.ts` holds text at 4.5:1 and control borders at 3:1, so `--input` is stronger than the other hairlines. Its values are in the [Console tokens](console.md#tokens).
+- **Theme.** The tokens sit on `:root`, with the dark column under `.dark`. `main[data-theme]` stays, and the resolved theme is mirrored to the document element. System follows macOS while the app is open. Tailwind's `dark:` uses the same switch.
 - **Components** live in `frontend/src/components/ui`, with `components.json` for later additions.
 
 ## Layout decisions
 
-- **Shell.** Sidebar 172 px, rail 56 px. The panel button sits at the left of the page header. The sidebar foot holds the theme switch, the connection status and the version, so the full-width footer goes away. The active project and its Git branch move to the right of the page header and still open Projects.
-- **Monitor.** Steps on the left, the inspector in the middle, a decision column on the right. The column appears only when an approval, a question, a permission request or a loop limit is waiting. Below 1000 px it stacks above the inspector, as it does now. Logs, Resolved inputs and Artifacts stay tabs. The drawing shows the log below the report; that would change behavior, so it waits for a change request.
+The shell and the other screens are described as built. The Harbor values that came before are in [harbor-v3.html](harbor-v3.html).
+
+- **Shell.** Sidebar 196 px, rail 52 px. The panel button sits at the sidebar foot above the connection status; below 1000 px the sidebar is always the rail and the button is hidden. The version follows the wordmark.
+- **Monitor.** (Harbor. In the Console look the decision sits above the steps at every width.) Steps on the left, the inspector in the middle, a decision column on the right. The column appears only when an approval, a question, a permission request or a loop limit is waiting. Below 1000 px it stacks above the inspector, as it does now. Logs, Resolved inputs and Artifacts stay tabs. The drawing shows the log below the report; that would change behavior, so it waits for a change request.
 - **Workflows.** Steps on the left, the form in the middle, outputs in the existing resizable panel.
-- **Other screens.** One scrolling column with hairline rows, without cards.
+- **Other screens.** One scrolling column. Lists, forms and settings sit in panels, divided by hairlines.
 - **Log rows.** `LiveLog.tsx` draws only the visible rows from a fixed row height. The row height in CSS and the constant change together or not at all.
 
 ## Browser preview
@@ -64,6 +68,13 @@ It listens on `127.0.0.1` only, replaces the generated function modules with fix
 | U6 Executions and overview | `features/executions/**`, `features/overview/**` |
 | U7 Management | `Management.tsx`, `management.css`, Settings part of `Screens.tsx` |
 | U8 Cleanup | what is left of `style.css`, old tokens, unused classes without a test or smoke |
+| U18 Console foundation | `theme.css`, `theme.test.ts`, `package.json`, lockfile, `components/ui/**`, `StepProgress.tsx`, fonts and their licenses, and in every other file only color, weight and font classes |
+| U19 Shell | `Vela.tsx`, `Screens.tsx`, `components/*.tsx`, notifications |
+| U20 Run page | `features/monitor/**` |
+| U21 Executions and Overview | `features/executions/**`, `features/overview/**` |
+| U22 Workflows | `features/workflows/**`, `Editor.tsx`, `ModelFields.tsx` |
+| U23 Projects, Agents, Settings | `Projects.tsx`, `Agents.tsx`, `Settings.tsx`, `shared.tsx` |
+| U24 Final checks | documentation, what the checks turn up |
 
 A step that needs a file owned by another running step asks first. Each screen step deletes its own old stylesheet.
 
@@ -80,7 +91,7 @@ git diff --check
 
 The integrator then looks at the preview at 1200×800 and 640×520 in both themes, and runs the four [window smokes](../../../cmd/desktop/README.md#native-smoke-test) from U3 on. All four passed on v1.4.3 before the work started.
 
-U9 repeats all Go and interface tests, the smokes, keyboard use of every screen, and the [performance profile](../../perf.md) against the budgets. VoiceOver needs a person at the Mac.
+U9 repeats all Go and interface tests, the smokes, keyboard use of every screen, and the [performance profile](../../perf.md) against the budgets. VoiceOver is in the backlog.
 
 ## Change requests
 
@@ -88,7 +99,8 @@ The user's requests while previewing are listed here, with a decision and the st
 
 | Date | Request | Decision |
 |---|---|---|
-| | None yet | |
+| 2026-12-24 | Fifteen changes to the app and its screens, with loading, failures, routes, project logos and MCP servers | Agreed. [First round of changes](change-round-1.md), U10 to U17 |
+| 2026-12-24 | The look still feels generated | Agreed. [Console look](console.md), U18 to U24 |
 
 ## Release
 

@@ -1,227 +1,141 @@
+/* What utilities cannot say well: the run's head and strip, where its panels go,
+   blocks that several components repeat, log rows, and text generated from Markdown. */
+@layer components {
 .em {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--paper);
-  color: var(--ink);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.em-header {
-  flex: none;
-  padding: 12px 24px 10px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.em-header-top,
-.em-header-title,
-.em-progress,
-.em-banner,
-.em-step-meta,
-.em-toolbar,
-.em-attempts {
-  display: flex;
+/* The title, with the status and the controls on its right, and the facts under them
+   across the page, so that they keep to one line. What the controls open takes a row
+   of its own. */
+.em-bar {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) auto auto;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 4px;
 }
 
-.em-header-top {
-  justify-content: space-between;
+.em-bar > h2 { grid-area: 1 / 1 }
+.em-facts { grid-area: 2 / 1 / 3 / -1 }
+.em-bar > .state { grid-area: 1 / 2 }
+.em-bar .em-controls { grid-area: 1 / 3 }
+.em-bar .basis-full { grid-column: 1 / -1 }
+
+/* In a narrow window the title has one line, beside the controls, and the status
+   stands with the facts, so that the log keeps its lines. */
+@media (max-width: 700px) {
+  .em-bar { grid-template-columns: auto minmax(4rem, 1fr) minmax(0, auto) }
+  .em-bar > h2 { grid-area: 1 / 1 / 2 / 3 }
+  .em-bar > .state { grid-area: 2 / 1 }
+  .em-facts { grid-area: 2 / 2 / 3 / -1 }
+  .em-bar:not(:has(> .state)) > .em-facts { grid-column: 1 / -1 }
 }
 
-.em-header-title {
+/* The run strip. It never scrolls, so a cell has no padding, border or gap that
+   would keep it from shrinking: its seam and its foot line are drawn inside. */
+.em-strip {
+  display: flex;
+  height: 32px;
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.em-strip > span {
+  flex: 1 1 0;
   min-width: 0;
-}
-
-.em-header-title h2 {
-  margin-right: 2px;
-}
-
-.em-progress {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.em-progress progress {
-  width: 140px;
-  height: 6px;
-  accent-color: var(--accent);
-}
-
-.em-elapsed {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.em-banner {
-  flex: none;
-  justify-content: space-between;
-  padding: 8px 24px;
+  overflow: hidden;
+  container-type: inline-size;
+  color: var(--muted-foreground);
   font-size: 13px;
-  color: light-dark(#b72f48, #ff8a9e);
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 9%, var(--paper));
-  border-bottom: 1px solid var(--border);
+  line-height: 30px;
+  background: color-mix(in srgb, var(--state, var(--card)) 13%, var(--card));
+  box-shadow: inset 0 -2px 0 var(--line, var(--state, transparent)), inset var(--seam, 0) 0 0 var(--border);
 }
 
+.em-strip > span + span { --seam: 1px }
+.em-strip > [data-state=Completed] { --state: var(--success) }
+.em-strip > [data-state=Running] { --state: var(--running) }
+.em-strip > :is([data-state=Awaiting], [data-state=Paused]) { --state: var(--warning) }
+.em-strip > :is([data-state=Failed], [data-state=Interrupted]) { --state: var(--destructive) }
+/* A gray line for skipped, stripes as well for cancelled, so the two are not confused. */
+.em-strip > :is([data-state=Skipped], [data-state=Cancelled]) { --line: var(--input) }
+
+/* Fixed to the window, so that the stripes run across neighbours: a cell narrower
+   than a stripe would otherwise be solid. */
+.em-strip > [data-state=Cancelled] {
+  background: repeating-linear-gradient(135deg, var(--border) 0 2px, transparent 2px 4px) fixed;
+}
+
+/* The current step keeps room for its name. */
+.em-strip > [data-current] {
+  min-width: min(9rem, 40%);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.em-strip > span > span {
+  display: block;
+  padding: 0 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.em-strip > span > span::before { content: attr(data-name) }
+
+/* Too narrow for a name: the color says it, and the name is in the title. */
+@container (max-width: 4rem) {
+  .em-strip > span > span { display: none }
+}
+
+@media (max-width: 1000px) {
+  .em-strip { height: 26px }
+  .em-strip > span { font-size: 12px; line-height: 22px }
+  .em-strip > span > span { padding: 0 8px }
+}
+
+/* The decision comes first, in the DOM and on the page. Its row is as high as its
+   content, up to this share of the height. */
 .em-body {
   flex: 1;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: fit-content(60%) minmax(0, 1fr);
   overflow: hidden;
 }
 
-.em-steps {
-  min-width: 228px;
-  overflow: hidden;
-}
+/* A question needs more room than the other decisions. */
+.em-body:has(.em-question) { grid-template-rows: fit-content(75%) minmax(0, 1fr) }
 
-.em-steps ol {
-  flex: 1;
-}
+.em-side { grid-row: 1 }
+.em-side > * + * { border-top: 1px solid var(--border) }
 
-.em-steps ol button {
-  min-height: 76px;
-}
-
-.em-round {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  padding: 10px 14px 6px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* These rows have no step icon, so the connector would cross their text. */
-.em-round:not(:last-child)::after {
-  display: none;
-}
-
-.em-round .state {
-  min-width: 0;
-}
-
-.em-limit p {
-  margin: 0;
-}
-
-.em-step-copy {
-  min-width: 0;
-  flex: 1;
-}
-
-.em-step-meta {
-  margin-top: 4px;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.em-step-meta .state {
-  min-width: 0;
-}
-
-.em-detail {
-  flex: 1;
-  min-width: 0;
+/* The steps and the chosen one, with a seam to drag between them. */
+.em-work {
+  grid-row: 2;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  padding: 16px 24px;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(190px, var(--em-steps)) 1px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
-.em-detail-head {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* The step list is a select here, and the seam is not drawn. */
+@media (max-width: 700px) {
+  .em-work {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
 }
 
-.em-detail-head .step-heading {
-  margin-bottom: 0;
-}
-
-.em-detail-head .step-heading > div {
-  margin-right: auto;
-  min-width: 0;
-}
-
-.em-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  padding: 10px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12.5px;
-}
-
-.em-meta > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 84px;
-}
-
-.em-meta dt {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.em-meta dd {
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.em-attempts {
-  flex: none;
-  gap: 8px;
-}
-
-.em-attempts button {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 12.5px;
-  gap: 8px;
-}
-
-.em-attempts button .state {
-  min-width: 0;
-}
-
-.em-attempts button[aria-pressed=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
-}
-
-.em-error {
-  flex: none;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 8%, var(--paper));
-  color: light-dark(#9a2238, #ff99aa);
-  font-size: 13px;
-}
-
-.em-error p,
 .em-empty p {
   margin: 4px 0 0;
 }
@@ -230,65 +144,82 @@
   flex: 1;
   min-height: 160px;
   padding: 24px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: 6px;
+  background: var(--muted);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .em-empty strong {
-  color: var(--ink);
-}
-
-.em-log {
-  flex: 1 0 180px;
-  min-height: 180px;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--code);
-  overflow: hidden;
+  color: var(--foreground);
 }
 
 .em-toolbar {
   flex: none;
-  padding: 8px 12px;
-  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .em-toolbar small {
   margin-right: auto;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
 }
 
-.em-toolbar button {
-  padding: 4px 9px;
+/* One row of controls in the narrowest window, so that the log keeps its lines. */
+@media (max-width: 700px) {
+  .em-log-controls {
+    gap: 6px;
+    padding: 4px 6px;
+  }
+}
+
+/* Statuses: inline beside their dot, with its gap. */
+.em-inline-note,
+.em-export-bar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
   font-size: 12px;
-  border: 1px solid var(--border);
-  background: var(--paper);
+  border-bottom: 1px solid var(--border);
 }
 
-.em-toolbar button[aria-pressed=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
+.em-inline-note {
+  border: 0;
+  border-radius: 6px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--card));
 }
 
+/* In the log a note is a strip from edge to edge. */
+.em-log > .em-inline-note {
+  border-radius: 0;
+}
+
+.em-export-bar span {
+  margin-right: auto;
+}
+
+/* The row height is also in LiveLog.tsx: change both or neither. Rows are made
+   while scrolling, so they are styled here and carry one class. */
 .em-viewport {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  font: 12px/24px var(--mono);
+  font: 12px/24px var(--font-mono);
   scrollbar-width: thin;
 }
 
@@ -309,256 +240,110 @@
   flex: none;
   min-width: 54px;
   text-align: right;
-  color: var(--muted);
+  color: var(--muted-foreground);
   user-select: none;
 }
 
 .em-line time {
   flex: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .em-line b {
   flex: none;
   min-width: 48px;
-  font-weight: 600;
-  color: var(--positive);
+  font-weight: 500;
+  color: var(--muted-foreground);
 }
 
 .em-line[data-stream=stderr] {
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 10%, transparent);
-  color: light-dark(#9a2238, #ff99aa);
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+  color: var(--destructive);
 }
 
 .em-line[data-stream=stderr] b {
-  color: light-dark(#b72f48, #ff8a9e);
+  color: var(--destructive);
 }
 
 .em-line[data-stream=system] b {
-  color: var(--warning);
+  color: var(--foreground);
 }
 
-.em-log-empty {
-  margin: 0;
-  padding: 16px 12px;
-  color: var(--muted);
-}
-
-.em-tabs {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 8px;
-}
-
-.em-tabs button {
-  padding: 6px 12px;
-  font-size: 13px;
-  border: 1px solid transparent;
-}
-
-.em-tabs button[aria-selected=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.em-log-controls {
-  gap: 8px;
-}
-
-.em-search {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--muted);
-  flex: 1 1 180px;
-  min-width: 140px;
-}
-
-.em-search input {
-  border: 0;
-  padding: 4px 0;
-  flex: 1;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--ink);
-  background: transparent;
-}
-
-.em-search input:focus-visible {
-  outline: none;
-}
-
-.em-search:focus-within {
-  outline: 2px solid var(--accent);
-}
-
-.em-log-controls select {
-  padding: 4px 8px;
-  font-size: 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--paper);
-}
-
-.em-inline-note,
-.em-inline-error,
-.em-export-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  font-size: 12.5px;
-  border-bottom: 1px solid var(--border);
-}
-
-.em-inline-note {
-  color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 9%, var(--paper));
-}
-
-.em-inline-error {
-  color: light-dark(#9a2238, #ff99aa);
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 9%, var(--paper));
-}
-
-.em-export-bar {
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.em-export-bar span {
-  margin-right: auto;
-}
-
-.em-export-bar button {
-  padding: 3px 8px;
-  font-size: 12px;
-  border: 1px solid var(--border);
-  background: var(--paper);
-}
-
-.em-inputs {
-  flex: 1 0 160px;
-  min-height: 160px;
+.em-feedback-field {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  overflow: auto;
-  overscroll-behavior: contain;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
 }
 
-.em-inputs > * {
+.em-feedback-field textarea {
   flex: none;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  resize: vertical;
 }
 
+/* A part of the resolved inputs: a heading over a well, inside the run's panel. */
 .em-inputs-section {
   flex: none;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--paper);
-  overflow: hidden;
+}
+
+.em-inputs-section .em-toolbar {
+  padding-inline: 0;
+  border-bottom: 0;
+}
+
+.em-inputs-list,
+.em-confirm-plan {
+  display: grid;
+  grid-template-columns: minmax(110px, 28%) 1fr;
+  gap: 6px 12px;
+  font-size: 12px;
 }
 
 .em-inputs-list {
-  display: grid;
-  grid-template-columns: minmax(110px, 28%) 1fr;
-  gap: 8px 14px;
   padding: 12px;
-  font-size: 12.5px;
+  border-radius: 6px;
+  background: var(--muted);
 }
 
-.em-inputs-list > div {
+.em-inputs-list > div,
+.em-confirm-plan > div {
   display: contents;
 }
 
 .em-inputs-list dt {
-  font-family: var(--mono);
-  color: var(--muted);
+  font-family: var(--font-mono);
 }
 
 .em-inputs-list dd {
-  color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.em-confirm-plan dd {
+  font-family: var(--font-mono);
 }
 
 .em-inputs-code {
   margin: 0;
   padding: 12px;
-  background: var(--code);
-  font: 12.5px/1.6 var(--mono);
-}
-
-.em-artifacts {
-  flex: 1 0 180px;
-  min-height: 180px;
-  display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-  gap: 12px;
-  overflow: hidden;
-}
-
-.em-artifact-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  overflow: auto;
-}
-
-.em-artifact-list button {
-  width: 100%;
-  justify-content: flex-start;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 2px;
-  padding: 9px 10px;
-  text-align: left;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 12.5px;
-}
-
-.em-artifact-list button[aria-pressed=true] {
-  background: var(--selection);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--selection));
-  color: var(--accent);
-}
-
-.em-artifact-preview {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--code);
-  overflow: hidden;
-}
-
-.em-artifact-body {
-  flex: 1;
-  min-height: 0;
-  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--muted);
+  font: 12px/1.75 var(--font-mono);
 }
 
 .em-artifact-body pre {
-  font: 12.5px/1.6 var(--mono);
+  font: 12px/1.75 var(--font-mono);
 }
 
 .em-markdown {
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
   display: flex;
   flex-direction: column;
@@ -572,23 +357,28 @@
   margin: 0;
 }
 
-.em-md-h1 { font-size: 16px }
-.em-md-h2 { font-size: 14.5px }
-.em-md-h3 { font-size: 13.5px }
+.em-markdown h4,
+.em-markdown h5,
+.em-markdown h6 {
+  font-weight: 500;
+}
+
+.em-md-h1 { font-size: 20px }
+.em-md-h2 { font-size: 16px }
+.em-md-h3 { font-size: 14px }
 
 .em-markdown code {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
   padding: 1px 4px;
   border-radius: 4px;
-  background: var(--surface);
+  background: var(--muted);
 }
 
 .em-markdown pre {
   padding: 10px;
   border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--muted);
 }
 
 .em-markdown pre code {
@@ -600,222 +390,4 @@
   padding-left: 20px;
   list-style: disc;
 }
-
-.em-controls-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.em-controls,
-.em-confirm-head,
-.em-confirm-actions,
-.em-decision-head,
-.em-evidence-row,
-.em-tool-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.em-controls button:not(.action),
-.em-confirm button:not(.action),
-.em-decisions button:not(.action):not(.link) {
-  padding: 6px 11px;
-  font-size: 12.5px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.em-danger-btn,
-.em-controls button.em-danger-btn,
-.em-confirm button.em-danger-btn,
-.em-decisions button.em-danger-btn {
-  color: light-dark(#b72f48, #ff8a9e);
-  border-color: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 8%, var(--paper));
-}
-
-.em-confirm {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.em-confirm-head {
-  justify-content: space-between;
-}
-
-.em-confirm p {
-  margin: 0;
-  color: var(--muted);
-}
-
-.em-confirm-plan {
-  display: grid;
-  grid-template-columns: minmax(130px, 24%) 1fr;
-  gap: 6px 12px;
-  padding: 0;
-  font-size: 12.5px;
-}
-
-.em-confirm-plan > div {
-  display: contents;
-}
-
-.em-confirm-plan dt {
-  color: var(--muted);
-}
-
-.em-confirm-plan dd {
-  font-family: var(--mono);
-  color: var(--ink);
-}
-
-.em-feedback-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.em-feedback-field textarea {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 10px;
-  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: var(--paper);
-  color: var(--ink);
-  resize: vertical;
-}
-
-.em-decisions {
-  flex: none;
-  max-height: 32%;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.em-decision-card,
-.em-tool-card {
-  flex: none;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--warning) 44%, var(--border));
-  background: color-mix(in srgb, var(--warning) 7%, var(--paper));
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.em-decision-rejected {
-  border-color: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#b72f48, #ff8a9e) 7%, var(--paper));
-}
-
-.em-tool-card {
-  border-color: color-mix(in srgb, light-dark(#2460b4, #7ab5ff) 42%, var(--border));
-  background: color-mix(in srgb, light-dark(#2460b4, #7ab5ff) 7%, var(--paper));
-}
-
-.em-kind-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--warning) 18%, var(--paper));
-  color: var(--warning);
-}
-
-.em-tool-badge {
-  background: color-mix(in srgb, light-dark(#2460b4, #7ab5ff) 18%, var(--paper));
-  color: light-dark(#2460b4, #7ab5ff);
-}
-
-.em-rejected-feedback {
-  margin: 0;
-  color: var(--ink);
-}
-
-.em-tool-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.em-tool-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--paper);
-}
-
-.em-tool-unsupported {
-  color: var(--muted);
-}
-
-/* A question needs more room than the other decisions, and scrolls on its own so
-   that Allow and Deny below it stay in reach. */
-.em-decisions:has(.em-question) {
-  max-height: 70%;
-}
-
-.em-tool-list li.em-question-item {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.em-question {
-  max-height: clamp(64px, 100vh - 420px, 240px);
-  overflow: auto;
-  margin: 0;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--code);
-  font-family: var(--mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 700px) {
-  .em-header,
-  .em-detail,
-  .em-decisions {
-    padding: 14px;
-  }
-
-  .em-body {
-    flex-direction: column;
-  }
-
-  .em-steps {
-    min-width: 0;
-  }
-
-  .em-artifacts {
-    grid-template-columns: 1fr;
-  }
 }

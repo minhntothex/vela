@@ -4,6 +4,15 @@
 
 Schema version 1 identifies the file format.
 
+## The workflow page
+
+The header holds the name, the description, the **Form** and **YAML** switch, **Workflow settings**, **Validate**, **Save** and **Run**.
+
+- **Workflow settings** opens the name, the description, the inputs and the [loops](#repeating-steps).
+- The step list has **Edit steps** and **Add step**, which offers **Agent**, **Command** and **Approval**. Drag steps while **Edit steps** is on; ⌥ ↑ and ⌥ ↓ move the selected step at any time. The menu of each step duplicates, disables or enables, and deletes it.
+- The step ID is the title of the step's form and is changed there. Press Enter or leave the field to apply it, or Escape to keep the old ID. References in the workflow follow the new ID. Prompt files are never changed, so the page warns you to update references in them by hand.
+- **Run** opens a menu of your projects with a search field. Choosing one opens the review and preview; nothing starts from the menu. Save your changes first.
+
 ## Editing saved YAML
 
 Open a saved workflow and choose **YAML** to edit the same text that **Export** produces. Save form changes first. **Validate** checks the draft without saving it. **Save** repeats the import and form checks, creates a new version of the same workflow and returns to the form. Review the new version before running it. Use **Import YAML** to create a separate copy.
@@ -15,6 +24,7 @@ Only the selected prompt source appears in YAML. The form keeps an inactive prom
 ## Definition
 
 - `name` identifies the workflow for display. `inputs` declares named values and required flags. The run dialog supplies those values.
+- `description` is optional text of at most 500 characters, shown in the workflow list and header. Vela v1.4.3 and earlier refuse a YAML file that has it.
 - `steps` is an ordered list. IDs must be unique and usable as references. Reject references to later, missing, or disabled steps and unknown output names.
 - `type` is `agent`, `command`, or `approval`. An agent step selects `codex` or `claude` and may override a project profile. A command declares an executable and separate arguments. An approval identifies the next protected step.
 - A prompt uses either inline text or a Markdown file. Resolve file references relative to the approved project root. Capture the exact text for each run.
@@ -22,7 +32,7 @@ Only the selected prompt source appears in YAML. The form keeps an inactive prom
 
 ## Variables and outputs
 
-Choose **Insert variable** to insert a workflow input, an earlier enabled step’s output or an active project context name at the cursor. Use the arrow keys to choose, Enter to insert and Escape to close. For a Markdown prompt, **Copy variable** copies the reference to paste into your file. Desktop prompts currently support output content only. Moving or disabling a producer leaves existing references in place for validation.
+Choose **Insert variable** to insert a workflow input, an earlier enabled step’s output or a project context name at the cursor. The context names are those of the project this workflow last ran in; a workflow that has not run offers none. Use the arrow keys to choose, Enter to insert and Escape to close. For a Markdown prompt, **Copy variable** copies the reference to paste into your file. Desktop prompts currently support output content only. Moving or disabling a producer leaves existing references in place for validation.
 
 | Expression | Meaning |
 |---|---|
@@ -160,7 +170,7 @@ The changes command copies the Git index and uses the copy to include new, non-i
 
 ## Permission levels and switches
 
-In **Agents**, each profile has a permission level and a few switches. The run preview shows them for each agent step, and the confirmation before a start lists them again. A new profile is **Read-only** with **Project instructions**, **MCP servers** and **Skills** off, and so is a step without a profile. These settings are for agent steps only. Command steps always run with your account's access.
+In **Agents**, each profile has a permission level and a few switches. The run preview shows them for each agent step, and the confirmation before a start lists them again. A new profile is **Read-only** with **Project instructions** on, **Skills** on for Codex, and **MCP servers** off. A step that uses no profile, because neither the step nor its project names one, is **Read-only** and loads nothing. These settings are for agent steps only. Command steps always run with your account's access.
 
 ### Levels
 
@@ -175,7 +185,7 @@ A command that you allow Claude to run starts in a shell that first loads your o
 
 ### Switches
 
-All are off until you turn them on, at any level.
+A new profile starts with every switch on except **MCP servers**, at any level. A profile that you saved earlier keeps its switches. With the defaults, the agent therefore reads the instructions of a folder, and Codex also its skills, from the first run, so that folder can steer the agent. Turn the switches off before you run in a folder you do not trust.
 
 | Switch | Claude Code | Codex |
 |---|---|---|
@@ -183,10 +193,11 @@ All are off until you turn them on, at any level.
 | **MCP servers** | The servers in the project's `.mcp.json`. Vela asks before every call. | The servers, plugins and apps of your Codex configuration. **Calls do not ask and run outside the sandbox.** |
 | **Skills** | Not offered. | Your own skills and the project's skills. |
 
+- A profile can name its MCP servers, and a step then uses only those. Claude Code takes them from the project's `.mcp.json`. Codex takes them from the `mcp_servers` table of your configuration, with plugins, apps, computer use and browser use off, so their servers cannot be named one by one. A named server that is not there is left out, and Vela says so. A profile with no list uses every server.
 - Your personal `~/.codex/AGENTS.md` always applies to Codex, with **Project instructions** on or off.
 - For Claude Code, the instruction file and `.mcp.json` must each be a regular file inside the workspace of at most 64 KiB, and the instruction file must be UTF-8 text. Files that the instructions import are not included.
 - Claude Code's servers start from `.mcp.json` as the file is when the step starts, even if an earlier step changed it.
-- With **MCP servers** on, Vela refuses a Claude prompt that starts with `/`, because it would run a server's command without asking. This includes a prompt that starts with a path, such as `/tmp/report.md`, and one with blank lines or spaces before the `/`. Put a word first.
+- With **MCP servers** on, Vela refuses a Claude prompt that starts with `/`, because it would run a server's command without asking. This includes a prompt that starts with a path, such as `/tmp/report.md`, and one with blank lines or spaces before the `/`. Put a word first. A profile that names its servers is not refused in a project that has none of them.
 - Codex does not load the servers of a project's `.codex/config.toml` unless Codex trusts that project.
 
 ### What Claude Code asks you

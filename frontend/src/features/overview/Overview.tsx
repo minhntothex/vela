@@ -1,15 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import * as executions from '../../bindings/github.com/minhntothex/vela/internal/app/executions'
-import { Status, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
+import * as management from '../../bindings/github.com/minhntothex/vela/internal/app/management'
+import { Status, type Project, type RunSummary } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../../components/Icon'
-import { RecentProjects } from '../Management'
-import { RunList } from '../executions/RunRow'
+import { LoadFailed } from '../../components/LoadState'
+import { Skeleton } from '../../components/Skeleton'
+import { Button } from '../../components/ui/button'
+import { cn } from '../../lib/utils'
+import { RecentProjects } from '../Projects'
+import { firstTitle, panel, PROJECTS_CHANGED, Section } from '../shared'
+import { RunList, skeletonInPanel } from '../executions/RunRow'
 import { blankFilter, EXECUTIONS_UPDATED_EVENT } from '../executions/runFormat'
 
 interface OverviewState {
   pending: RunSummary[]
   active: RunSummary[]
   failures: RunSummary[]
+  projects: Project[]
 }
 
 export function Overview({
@@ -22,10 +29,12 @@ export function Overview({
   openProjects: () => void
 }) {
   const [data, setData] = useState<OverviewState>()
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState<unknown>()
+  const [loading, setLoading] = useState(true)
   const mountedRef = useRef(true)
   const inFlightRef = useRef(false)
   const queuedRef = useRef(false)
+  const refreshRef = useRef(() => {})
 
   useEffect(() => {
     mountedRef.current = true
@@ -35,6 +44,7 @@ export function Overview({
         return
       }
       inFlightRef.current = true
+      setLoading(true)
       Promise.all([
         executions.ListRuns(blankFilter({ pendingDecisionOnly: true, limit: 10 })),
         executions.ListRuns(blankFilter({
@@ -45,73 +55,72 @@ export function Overview({
           statuses: [Status.Failed, Status.Interrupted],
           limit: 5,
         })),
-      ]).then(([pendingPage, activePage, failurePage]) => {
+        management.ListProjects(),
+      ]).then(([pendingPage, activePage, failurePage, projects]) => {
         if (!mountedRef.current) return
         setData({
           pending: pendingPage.items ?? [],
           active: activePage.items ?? [],
           failures: failurePage.items ?? [],
+          projects: projects ?? [],
         })
-        setFailed(false)
-      }, () => {
-        if (mountedRef.current) setFailed(true)
+        setError(undefined)
+      }, (failure: unknown) => {
+        if (mountedRef.current) setError(failure ?? true)
       }).finally(() => {
         inFlightRef.current = false
-        if (mountedRef.current && queuedRef.current) {
+        if (!mountedRef.current) return
+        if (queuedRef.current) {
           queuedRef.current = false
           load()
-        }
+        } else setLoading(false)
       })
     }
 
+    refreshRef.current = load
     load()
     window.addEventListener(EXECUTIONS_UPDATED_EVENT, load)
-    window.addEventListener('vela-projects-changed', load)
+    window.addEventListener(PROJECTS_CHANGED, load)
     return () => {
       mountedRef.current = false
       window.removeEventListener(EXECUTIONS_UPDATED_EVENT, load)
-      window.removeEventListener('vela-projects-changed', load)
+      window.removeEventListener(PROJECTS_CHANGED, load)
     }
   }, [])
 
-  return <>
-    {failed && <p role="alert">Execution overview unavailable.</p>}
+  const runs = (label: string, items: RunSummary[] | undefined, empty: string) =>
+    <div className={panel}><RunList label={label} items={items} empty={empty} onOpenRun={openRun} /></div>
 
-    <div className="label-line">
-      <h3>Pending decisions</h3>
-      <button type="button" className="link" onClick={() => openExecutions({ pendingOnly: true })}>
+  // Also the shape of the first load, with a skeleton in the place of each section.
+  const sections = (shown?: OverviewState) => <>
+    <Section title="Pending decisions">
+      <Button type="button" variant="link" onClick={() => openExecutions({ pendingOnly: true })}>
         View pending <Icon name="right" size={14} />
-      </button>
-    </div>
-    <RunList
-      label="Pending decisions"
-      items={data?.pending ?? []}
-      empty={data ? 'No pending decisions.' : 'Loading pending decisions…'}
-      onOpenRun={openRun}
-    />
+      </Button>
+    </Section>
+    {runs('Pending decisions', shown?.pending, 'No pending decisions.')}
 
-    <div className="label-line">
-      <h3>Active runs</h3>
-      <button type="button" className="link" onClick={() => openExecutions()}>
+    <Section title="Active runs">
+      <Button type="button" variant="link" onClick={() => openExecutions()}>
         All executions <Icon name="right" size={14} />
-      </button>
+      </Button>
+    </Section>
+    {runs('Active runs', shown?.active, 'No active runs.')}
+
+    <Section title="Recent failures" />
+    {runs('Recent failures', shown?.failures, 'No recent failures.')}
+
+    <Section title="Recent projects" />
+    <div className={panel}>
+      {shown ? <RecentProjects projects={shown.projects} open={openProjects} />
+        : <div className={skeletonInPanel}><Skeleton count={2} /></div>}
     </div>
-    <RunList
-      label="Active runs"
-      items={data?.active ?? []}
-      empty={data ? 'No active runs.' : 'Loading active runs…'}
-      onOpenRun={openRun}
-    />
-
-    <h3>Recent failures</h3>
-    <RunList
-      label="Recent failures"
-      items={data?.failures ?? []}
-      empty={data ? 'No recent failures.' : 'Loading recent failures…'}
-      onOpenRun={openRun}
-    />
-
-    <h3>Recent projects</h3>
-    <RecentProjects open={openProjects} />
   </>
+
+  // LoadState's rule, written out so that the sections stay the same elements when the data
+  // arrives: a button that was focused or about to be pressed must not be replaced.
+  return <div className={cn('text-[13px]', error === undefined && firstTitle)}>
+    {error !== undefined && <LoadFailed name="the overview" error={error} loading={loading} refresh={() => refreshRef.current()} />}
+    {(data !== undefined || error === undefined) && sections(data)}
+  </div>
 }

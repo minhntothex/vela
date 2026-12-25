@@ -1,4 +1,25 @@
-import type { KeyboardEvent } from 'react'
+import { useCallback, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+
+// The control that was used is often gone when its work is done, and focus falls to the page.
+// This names where it goes then. The target may appear, or be enabled, a few renders later. A
+// mouse click in WebKit focuses nothing, so there is nothing to move.
+export function useFocusNext() {
+  const pending = useRef<{ from: Element; target: string }>(undefined)
+  // A layout effect: focus moves with the change that removes the control, not after it has been drawn.
+  useLayoutEffect(() => {
+    const next = pending.current
+    if (!next || next.from.isConnected) return
+    if (document.activeElement === document.body) {
+      const target = document.querySelector<HTMLElement>(next.target)
+      if (!target || target.matches(':disabled')) return
+      target.focus()
+    }
+    pending.current = undefined
+  })
+  return useCallback((target: string, from: Element | null = document.activeElement) => {
+    if (from && from !== document.body) pending.current = { from, target }
+  }, [])
+}
 
 export function moveSelection(event: KeyboardEvent, index: number, count: number) {
   const destinations: Record<string, number> = {

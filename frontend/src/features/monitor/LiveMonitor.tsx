@@ -1,5 +1,5 @@
 import { Events } from '@wailsio/runtime'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   GetRunSnapshot,
   ReadAttemptLogs,
@@ -10,8 +10,17 @@ import type { FileSaveResult } from '../../bindings/github.com/minhntothex/vela/
 import type { LogEntry } from '../../bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import { Status, type RunDetail, type StepDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Divider } from '../../components/Divider'
-import { Icon, type IconName } from '../../components/Icon'
-import { moveSelection } from '../../components/navigation'
+import { Icon } from '../../components/Icon'
+import { LoadFailed } from '../../components/LoadState'
+import { moveSelection, useFocusNext } from '../../components/navigation'
+import { Notice } from '../../components/Notice'
+import { PageHeader } from '../../components/PageHeader'
+import { ProjectIcon } from '../../components/ProjectIcon'
+import { Skeleton } from '../../components/Skeleton'
+import { Button } from '../../components/ui/button'
+import { segment, segments } from '../../components/ui/segments'
+import { Select } from '../../components/ui/select'
+import { stateMarks } from '../../components/ui/state-mark'
 import { ArtifactPreviewPanel } from './ArtifactPreviewPanel'
 import { DecisionPanel } from './DecisionPanel'
 import { ExecutionControls } from './ExecutionControls'
@@ -40,17 +49,26 @@ import {
 import { LimitPanel } from './LimitPanel'
 import { atLoopLimit, loopResult, stepName, stepRows } from './loopSteps'
 import { ResolvedInputsPanel } from './ResolvedInputsPanel'
+import { StepProgress } from './StepProgress'
 import './monitor.css'
 
 const batchEventName = 'vela:execution:batch'
 
-function stepIcon(step: StepDetail): IconName {
-  if (step.kind === 'approval') return 'Approval'
-  if (step.kind === 'command') return 'Command'
-  return step.agent === 'codex' ? 'Codex' : 'Claude'
+// `relative` keeps hidden text inside the scrolling pane.
+const detailClass = 'em-detail @container relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-3 [scrollbar-width:thin] max-[701px]:gap-1 max-[701px]:px-3 max-[701px]:py-1.5'
+const roundClass = 'em-round flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border px-3 pt-2.5 pb-1.5 text-xs text-muted-foreground'
+
+// Shortened in a narrow window, where the facts keep one line; its title has it whole.
+const runIdClass = 'run-id flex-none [font:12px_var(--font-mono)] narrow:max-w-[11ch] narrow:truncate'
+
+function State({ value, children }: { value: string; children: ReactNode }) {
+  const mark = stateMarks[value]
+  return <span className={'state ' + value + ' inline-flex items-center gap-1.5 text-xs font-medium ' + mark.tone}>
+    <Icon name={mark.icon} size={14} />{children}
+  </span>
 }
 
-function stepMetaText(step: StepDetail, nowMs: number): string {
+function stepMetaText(step: StepDetail, nowMs: number): ReactNode {
   const attempts = step.attempts ?? []
   if (!attempts.length) {
     if (step.reusedFrom) return `Reused from ${step.reusedFrom.runId}`
@@ -59,7 +77,9 @@ function stepMetaText(step: StepDetail, nowMs: number): string {
   }
   const latest = attempts[attempts.length - 1]
   const elapsed = formatElapsed(latest.startedAt, latest.finishedAt, nowMs)
-  return `${attempts.length} ${attempts.length === 1 ? 'attempt' : 'attempts'} · ${elapsed}`
+  // One attempt is the usual case: not drawn, so the row stays on two lines, but still read out.
+  if (attempts.length === 1) return <><span className="sr-only">1 attempt · </span>{elapsed}</>
+  return `${attempts.length} attempts · ${elapsed}`
 }
 
 export function LiveMonitor({
@@ -73,8 +93,11 @@ export function LiveMonitor({
 }) {
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [width, setWidth] = useState(32)
+  const [loadError, setLoadError] = useState<{ runId: string; error: unknown }>()
+  const [reload, setReload] = useState(0)
+  // A snapshot read that failed after the first; `busy` marks a retry under way.
+  const [stale, setStale] = useState<{ error: unknown; busy?: boolean }>()
+  const [width, setWidth] = useState(19)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [rerunTrigger, setRerunTrigger] = useState<{ stepId: string; feedback: string; version: number } | null>(null)
   const [selectionState, setSelectionState] = useState(() => ({
@@ -88,10 +111,14 @@ export function LiveMonitor({
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [hasOlder, setHasOlder] = useState(false)
   const [logTruncated, setLogTruncated] = useState(false)
-  const [logError, setLogError] = useState('')
+  // `cursor` is where a catch-up stopped: the lines from there on are still missing.
+  const [logFailure, setLogFailure] = useState<{ kind: 'tail' | 'older' | 'latest'; cursor?: number; error: unknown; busy?: boolean }>()
+  const [logReload, setLogReload] = useState(0)
+  const logTargetRef = useRef('')
   const [prependState, setPrependState] = useState({ count: 0, version: 0 })
 
   const listRef = useRef<HTMLOListElement>(null)
+  const focusNext = useFocusNext()
   const detailRef = useRef<RunDetail | null>(null)
   const bootstrappingRef = useRef(true)
   const pendingBatchesRef = useRef<ExecutionBatch[]>([])
@@ -133,6 +160,7 @@ export function LiveMonitor({
   const verdictArtifacts = verdictStep
     ? stepArtifacts(detail!, verdictStep, verdictStep.attempts?.[verdictStep.attempts.length - 1])
     : []
+  const verdict = verdictArtifacts.find(item => item.source === 'final_line')
   const activeAttemptIndex = activeStep && activeAttempt
     ? (activeStep.attempts ?? []).findIndex(a => a.id === activeAttempt.id)
     : -1
@@ -194,8 +222,9 @@ export function LiveMonitor({
     }
     const reqId = logRequestIdRef.current
     catchupInFlightRef.current = true
+    const from = startCursor ?? lastEndOffsetRef.current ?? 0
+    let nextCursor = from
     try {
-      let nextCursor = startCursor ?? lastEndOffsetRef.current ?? 0
       do {
         catchupDirtyRef.current = false
         for (let pageCount = 0; pageCount < 8; pageCount++) {
@@ -223,8 +252,14 @@ export function LiveMonitor({
         }
         nextCursor = lastEndOffsetRef.current ?? nextCursor
       } while (catchupDirtyRef.current && logRequestIdRef.current === reqId)
-    } catch {
-      // Keep already loaded logs visible; next event or manual refresh can retry.
+      // A catch-up that started later says nothing about the lines before its start.
+      setLogFailure(current => current?.kind === 'latest' && from <= current.cursor! ? undefined : current)
+    } catch (error) {
+      // The loaded lines stay, with the failure above them.
+      if (logRequestIdRef.current === reqId) {
+        setLogFailure(current => ({ kind: 'latest', error,
+          cursor: current?.kind === 'latest' ? Math.min(current.cursor!, nextCursor) : nextCursor }))
+      }
     } finally {
       catchupInFlightRef.current = false
     }
@@ -238,7 +273,7 @@ export function LiveMonitor({
     detailRef.current = null
     setDetail(null)
     setLoading(true)
-    setLoadError('')
+    setStale(undefined)
 
     let refreshDirty = false
     const refreshSnapshot = async () => {
@@ -253,12 +288,14 @@ export function LiveMonitor({
             try {
               const fresh = await GetRunSnapshot(runId)
               if (cancelled) return
+              setStale(undefined)
               if (!detailRef.current || fresh.lastSequence >= detailRef.current.lastSequence) {
                 detailRef.current = fresh
                 setDetail(fresh)
               }
-            } catch {
-              // Preserve existing snapshot on transient refresh failure.
+            } catch (error) {
+              // What is shown stays, with the failure above it.
+              if (!cancelled) setStale({ error })
             }
           } while (!cancelled && refreshDirty)
         } finally {
@@ -283,7 +320,14 @@ export function LiveMonitor({
             replayDirty = false
             while (!cancelled && detailRef.current) {
               const after = detailRef.current.lastSequence
-              const page = await ReplayRunEvents(runId, after, 200)
+              let page
+              try {
+                page = await ReplayRunEvents(runId, after, 200)
+              } catch {
+                // Silent: a new snapshot makes up for the replay, and reports its own failure.
+                needSnapshot = true
+                break
+              }
               if (cancelled || !detailRef.current) return needSnapshot
               const events = page.events ?? []
               if (!events.length) break
@@ -400,6 +444,7 @@ export function LiveMonitor({
         detailRef.current = snap
         setDetail(snap)
         setLoading(false)
+        setLoadError(undefined)
 
         const needRefresh = await replayFromCursor()
         if (cancelled) return
@@ -411,10 +456,10 @@ export function LiveMonitor({
           if (cancelled) return
           await processBatch(batch)
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
         // The service reports every storage failure alike, including an unverifiable condition record.
-        setLoadError('Unable to load execution snapshot. The run record may be unavailable or could not be verified.')
+        setLoadError({ runId, error })
         setLoading(false)
       }
     })()
@@ -424,7 +469,7 @@ export function LiveMonitor({
       refreshTriggerRef.current = () => Promise.resolve()
       unsubscribe()
     }
-  }, [runId, catchUpLogs])
+  }, [runId, catchUpLogs, reload])
 
   // Load bounded tail logs whenever the selected attempt or search/stream filter changes.
   useEffect(() => {
@@ -434,7 +479,12 @@ export function LiveMonitor({
     pendingLogChunksRef.current = []
     oldestCursorRef.current = 0
     lastEndOffsetRef.current = null
-    setLogError('')
+    const target = [runId, stepId, attemptId, stream, query].join('\n')
+    // A retry of the same read keeps the lines that arrived since, and its failure, with the
+    // focus on it, until it succeeds.
+    const retried = logTargetRef.current === target
+    logTargetRef.current = target
+    setLogFailure(current => retried && current?.kind === 'tail' ? { ...current, busy: true } : undefined)
     setLogTruncated(false)
     setHasOlder(false)
     setLoadingOlder(false)
@@ -448,7 +498,7 @@ export function LiveMonitor({
 
     logLoadingRef.current = true
     setLogLoading(true)
-    setLogEntries([])
+    if (!retried) setLogEntries([])
 
     void (async () => {
       try {
@@ -482,26 +532,26 @@ export function LiveMonitor({
         lastEndOffsetRef.current = hasGap ? page.endOffset : maxEnd
         logLoadingRef.current = false
 
+        setLogFailure(undefined)
         setLogEntries(merged.entries)
         setHasOlder(page.hasOlder)
         setLogTruncated(Boolean(page.truncated))
         setLogLoading(false)
 
         if (hasGap) void catchUpLogs(page.endOffset)
-      } catch {
+      } catch (error) {
         if (logRequestIdRef.current !== reqId) return
         logLoadingRef.current = false
         setLogLoading(false)
-        setLogError('Unable to load logs for this attempt.')
+        setLogFailure({ kind: 'tail', error })
       }
     })()
-  }, [runId, activeStep?.stepId, activeAttempt?.id, stream, query, catchUpLogs])
+  }, [runId, activeStep?.stepId, activeAttempt?.id, stream, query, catchUpLogs, logReload])
 
   async function handleLoadOlder() {
     if (!activeStep || !activeAttempt || loadingOlder || !hasOlder) return
     const reqId = logRequestIdRef.current
     setLoadingOlder(true)
-    setLogError('')
     try {
       const page = await ReadAttemptLogs({
         runId,
@@ -515,6 +565,7 @@ export function LiveMonitor({
         query,
       })
       if (logRequestIdRef.current !== reqId) return
+      setLogFailure(current => current?.kind === 'older' ? undefined : current)
       oldestCursorRef.current = page.nextCursor
       setHasOlder(page.hasOlder)
       setLogTruncated(Boolean(page.truncated))
@@ -528,9 +579,9 @@ export function LiveMonitor({
           return merged.entries
         })
       }
-    } catch {
+    } catch (error) {
       if (logRequestIdRef.current !== reqId) return
-      setLogError('Unable to load older log lines.')
+      setLogFailure({ kind: 'older', error })
     } finally {
       if (logRequestIdRef.current === reqId) setLoadingOlder(false)
     }
@@ -591,35 +642,37 @@ export function LiveMonitor({
     setRerunTrigger(prev => ({ stepId, feedback, version: (prev?.version ?? 0) + 1 }))
   }, [updateSelection])
 
-  if (loading && !detail) {
-    return <section className="em" aria-label={`Run ${runId}`}>
-      <div className="em-header">
-        <div className="em-header-top">
-          <div className="em-header-title">
-            <button type="button" className="link" onClick={onBack}>← Executions</button>
-            <span className="run-id">{runId}</span>
-            <h2>Loading execution…</h2>
-          </div>
-        </div>
+  // The page header keeps the way back; the bar under it names the run.
+  const header = (title: string, details: ReactNode, actions?: ReactNode, children?: ReactNode) => (
+    <div className="em-header flex-none">
+      <PageHeader>
+        <Button variant="link" data-back onClick={onBack}>← Executions</Button>
+      </PageHeader>
+      <div className="em-bar px-6 pt-1 pb-3 narrow:px-4 narrow:pb-2">
+        <h2 title={title} className="min-w-0 text-[22px] leading-7 tracking-[-.35px] max-[701px]:truncate">{title}</h2>
+        <div className="em-facts flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground narrow:-m-[5px] narrow:flex-nowrap narrow:gap-x-2 narrow:overflow-hidden narrow:p-[5px] narrow:text-xs narrow:whitespace-nowrap">{details}</div>
+        {actions}
       </div>
-      <div className="em-detail"><p className="em-log-empty">Loading execution snapshot…</p></div>
+      {children}
+    </div>
+  )
+  const runFact = (id: string) => <span className={runIdClass} title={id}>{id}</span>
+  const bodyClass = 'min-h-0 flex-1 overflow-auto px-6 py-3 narrow:px-4'
+
+  // The failure comes first: it stays, with its button busy, while the read is tried again.
+  if (!detail && loadError?.runId === runId) {
+    return <section className="em" aria-label={`Run ${runId}`}>
+      {header('Execution unavailable', runFact(runId))}
+      <div className={bodyClass}>
+        <LoadFailed name="a verified record of this execution" error={loadError.error} loading={loading} refresh={() => setReload(n => n + 1)} />
+      </div>
     </section>
   }
 
-  if (loadError && !detail) {
+  if (loading && !detail) {
     return <section className="em" aria-label={`Run ${runId}`}>
-      <div className="em-header">
-        <div className="em-header-top">
-          <div className="em-header-title">
-            <button type="button" className="link" onClick={onBack}>← Executions</button>
-            <span className="run-id">{runId}</span>
-            <h2>Execution unavailable</h2>
-          </div>
-        </div>
-      </div>
-      <div className="em-detail">
-        <div className="em-error" role="alert">{loadError}</div>
-      </div>
+      {header('Execution', runFact(runId))}
+      <div className={bodyClass}><Skeleton shape="lines" count={6} /></div>
     </section>
   }
 
@@ -630,91 +683,117 @@ export function LiveMonitor({
   const currentArtifacts = stepArtifacts(detail, activeStep, activeAttempt)
   const skip = activeStep ? skipReason(activeStep) : null
   const finishedAt = detail.status === Status.Running ? undefined : detail.updatedAt
+  const tabs: [InspectorTab, string][] = [
+    ['logs', 'Logs'],
+    ['inputs', 'Resolved inputs'],
+    ['artifacts', `Artifacts (${currentArtifacts.length})`],
+  ]
+  const currentStep = detail.status !== Status.Completed
+    ? `Current step: ${progress.current ? stepName(progress.current) : '—'}`
+    : progress.completed === progress.total ? 'All steps completed' : 'Run completed'
 
   return <section className="em" aria-label={`Run ${detail.runId}`}>
-    <div className="em-header">
-      <div className="em-header-top">
-        <div className="em-header-title">
-          <button type="button" className="link" onClick={onBack}>← Executions</button>
-          <span className="run-id">{detail.runId}</span>
-          <h2>{detail.workflowName}</h2>
-          {detail.projectName && <small>{detail.projectName}</small>}
-          {detail.parentRunId && (
-            <button type="button" className="link" onClick={() => handleOpenRun(detail.parentRunId!)}>
-              Parent run #{detail.parentRunId.slice(0, 8)}
-            </button>
-          )}
-        </div>
-        <span className={'state ' + statusClass(detail.status)}>{statusLabel(detail.status)}</span>
-      </div>
-      <div className="em-progress">
-        <span>{progress.completed} of {progress.total} steps completed</span>
-        <progress value={progress.completed} max={Math.max(1, progress.total)} aria-label="Step progress" />
-        <small>
-          {detail.status === Status.Completed
-            ? 'All steps completed'
-            : `Current step: ${progress.current ? stepName(progress.current) : '—'}`}
-        </small>
-        <small className="em-elapsed">
+    {header(
+      detail.workflowName,
+      <>
+        {runFact(detail.runId)}
+        {detail.projectName && <small className="inline-flex min-w-0 items-center gap-1">
+          {detail.projectId && <ProjectIcon projectID={detail.projectId} size={14} />}
+          <span className="narrow:truncate" title={detail.projectName}>{detail.projectName}</span>
+        </small>}
+        {detail.parentRunId && (
+          <Button variant="link" className="flex-none" onClick={() => handleOpenRun(detail.parentRunId!)}>
+            Parent run #{detail.parentRunId.slice(0, 8)}
+          </Button>
+        )}
+        <small className="em-elapsed inline-flex flex-none items-center gap-1 font-mono">
           <Icon name="clock" size={13} />
           {formatElapsed(detail.startedAt, finishedAt, nowMs)}
         </small>
-      </div>
-      <ExecutionControls
-        detail={detail}
-        selectedStep={activeStep}
-        rerunTrigger={rerunTrigger}
-        onRunChanged={handleRunChanged}
-        onOpenRun={handleOpenRun}
-      />
-    </div>
-
-    <DecisionPanel
-      detail={detail}
-      onRunChanged={handleRunChanged}
-      onInspectEvidence={handleInspectEvidence}
-      onRequestRerunWithFeedback={handleRequestRerunWithFeedback}
-    />
-
-    {waitingRecord && verdictStep && (
-      <LimitPanel
-        loop={waitingRecord.loop!}
-        rounds={verdictStep.round!}
-        verdict={verdictArtifacts.find(item => item.source === 'final_line')}
-        onShowReport={showLastReport}
-      />
+        <span className="flex-none">{progress.text}</span>
+        {/* The first fact to be cut short. */}
+        <small className="min-w-0 shrink-[100] narrow:truncate" title={currentStep}>{currentStep}</small>
+      </>,
+      <>
+        <State value={statusClass(detail.status)}>{statusLabel(detail.status)}</State>
+        <ExecutionControls
+          detail={detail}
+          selectedStep={activeStep}
+          rerunTrigger={rerunTrigger}
+          onRunChanged={handleRunChanged}
+          onOpenRun={handleOpenRun}
+        />
+      </>,
+      <div className="px-6 pb-3 narrow:px-4 narrow:pb-2">
+        <StepProgress steps={progress.counted} current={detail.status !== Status.Completed ? progress.current : undefined}
+          settled={progress.settled} text={progress.text} />
+      </div>,
     )}
 
     {progress.failedIndex >= 0 && progress.failedIndex !== activeStepIndex && (
-      <div className="em-banner" role="status">
+      <div className="em-banner mx-6 mb-3 flex flex-none flex-wrap items-center justify-between gap-2.5 rounded-md bg-destructive/10 px-3 py-2 text-[13px] text-destructive before:hidden narrow:mx-4 narrow:mb-2" role="status">
         <span>Run failed at step {numbered.indexOf(allSteps[progress.failedIndex]) + 1}: {stepName(allSteps[progress.failedIndex])}</span>
-        <button type="button" className="link" onClick={() => selectStep(allSteps[progress.failedIndex])}>
+        {/* The banner goes away with the click: the tabs of the step it opens are next. */}
+        <Button variant="link" onClick={() => {
+          focusNext('.em-tabs [aria-selected="true"]')
+          selectStep(allSteps[progress.failedIndex])
+        }}>
           Inspect failure
-        </button>
+        </Button>
       </div>
     )}
 
-    <div className="em-body">
-      <div className="step-list em-steps" id="em-live-steps" style={{ flexBasis: width + '%' }}>
-        <div className="list-heading">
-          <h3>Steps</h3>
-          <small>{progress.completed}/{progress.total}</small>
+    {stale && <div className="flex-none px-6 pb-2 narrow:px-4">
+      <LoadFailed name="the latest run state" error={stale.error} loading={stale.busy} refresh={() => {
+        setStale(current => current && { ...current, busy: true })
+        void refreshTriggerRef.current()
+      }} />
+    </div>}
+
+    <div className="em-body" style={{ '--em-steps': width + '%' } as CSSProperties}>
+      <div className="em-side mx-6 mb-3 flex min-h-0 flex-col overflow-auto rounded-xl border border-border bg-card empty:hidden narrow:mx-4 narrow:mb-2">
+        <DecisionPanel
+          detail={detail}
+          onRunChanged={handleRunChanged}
+          onInspectEvidence={handleInspectEvidence}
+          onRequestRerunWithFeedback={handleRequestRerunWithFeedback}
+        />
+        {waitingRecord && verdictStep && (
+          <LimitPanel
+            key={verdict ? artifactKey(verdict) : 'none'}
+            loop={waitingRecord.loop!}
+            rounds={verdictStep.round!}
+            verdict={verdict}
+            onShowReport={showLastReport}
+          />
+        )}
+      </div>
+
+      <div className="em-work mx-6 mb-3 overflow-hidden rounded-xl border border-border bg-card narrow:mx-4 narrow:mb-2">
+      {/* Up to 700 px, where the grid stacks, the list is a select. */}
+      <div className="em-steps flex min-h-0 min-w-0 flex-col overflow-hidden max-[701px]:border-b max-[701px]:border-border max-[701px]:px-3 max-[701px]:py-1" id="em-live-steps">
+        <div className="flex min-h-[42px] flex-none items-center gap-2 border-b border-border px-3 max-[701px]:hidden">
+          <h3 className="text-[13px]">Steps</h3>
+          <small className="rounded-sm bg-foreground/8 px-1.5 font-medium">{progress.completed}/{progress.total}</small>
         </div>
-        <ol ref={listRef} className="scroll" aria-label="Execution steps">
+        <ol ref={listRef} className="scroll flex-1 max-[701px]:hidden" aria-label="Execution steps">
           {rows.map(row => {
-            if (row.kind === 'heading') return <li key={row.key} className="em-round">{row.text}</li>
-            if (row.kind === 'unneeded') return <li key={row.key} className="em-round">{row.text}</li>
+            if (row.kind === 'heading') return <li key={row.key} className={roundClass}>{row.text}</li>
+            if (row.kind === 'unneeded') return <li key={row.key} className={roundClass}>{row.text}</li>
             if (row.kind === 'result') {
               const result = loopResult(detail, row.step)
-              return <li key={row.step.stepId} className="em-round">
-                <strong>Loop {row.step.loop} result</strong>
-                <span className={'state ' + result.state}>{result.text}</span>
+              return <li key={row.step.stepId} className={roundClass}>
+                <strong className="text-[13px]">Loop {row.step.loop} result</strong>
+                <State value={result.state}>{result.text}</State>
               </li>
             }
             const item = row.step
             const i = steps.indexOf(item)
-            return <li key={item.stepId}>
-              <button type="button"
+            const state = statusClass(item.status)
+            const mark = stateMarks[state]
+            // `relative` keeps the hidden text of a row inside the scrolling list.
+            return <li key={item.stepId} className="relative border-b border-border">
+              <button type="button" className="group min-h-[49px] w-full items-center justify-start gap-[9px] rounded-none px-3 py-1.5 text-left text-foreground focus-visible:-outline-offset-2 aria-[current]:bg-muted aria-[current]:hover:enabled:bg-muted"
                 aria-current={item.stepId === activeStep?.stepId ? 'step' : undefined}
                 tabIndex={item.stepId === activeStep?.stepId ? 0 : -1}
                 onClick={() => selectStep(item)}
@@ -724,21 +803,22 @@ export function LiveMonitor({
                   selectStep(steps[next])
                   listRef.current?.querySelectorAll('button')[next]?.focus()
                 }}>
-                <span className="number">{numbered.indexOf(item) + 1}</span>
-                <span className={'step-icon ' + stepIcon(item)}><Icon name={stepIcon(item)} size={18} /></span>
-                <span className="em-step-copy">
-                  <strong>{stepName(item)}</strong>
-                  <small>{item.agent || item.kind}{item.disabled ? ' · Disabled' : ''}</small>
-                  <span className="em-step-meta">
-                    <span className={'state ' + statusClass(item.status)}>{statusLabel(item.status)}</span>
-                    <small>{stepMetaText(item, nowMs)}</small>
+                <span className="w-[17px] flex-none text-center text-muted-foreground [font:12px_var(--font-mono)] group-aria-[current]:text-primary">{numbered.indexOf(item) + 1}</span>
+                <span className={'flex w-[17px] flex-none justify-center ' + mark.tone}><Icon name={mark.icon} size={14} /></span>
+                <span className="em-step-copy min-w-0 flex-1">
+                  <strong className="block text-[13px] font-medium group-aria-[current]:text-accent-foreground">{stepName(item)}</strong>
+                  {/* Not drawn: the inspector shows it. It stays part of the row's name. */}
+                  <small className="sr-only">{item.agent || item.kind}</small>
+                  <span className="em-step-meta flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground group-aria-[current]:text-accent-foreground">
+                    <span className={'state ' + state + ' font-normal ' + mark.tone}>{statusLabel(item.status)}</span>
+                    <small className="text-inherit">{stepMetaText(item, nowMs)}{item.disabled ? ' · Disabled' : ''}</small>
                   </span>
                 </span>
               </button>
             </li>
           })}
         </ol>
-        <select aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
+        <Select className="hidden w-full max-[701px]:block" aria-label="Selected step" value={activeStep?.stepId ?? ''} onChange={e => {
           const found = steps.find(item => item.stepId === e.target.value)
           if (found) selectStep(found)
         }}>
@@ -753,50 +833,39 @@ export function LiveMonitor({
               {numbered.indexOf(row.step) + 1}. {stepName(row.step)} ({statusLabel(row.step.status)})
             </option>
           })}
-        </select>
+        </Select>
       </div>
 
-      <Divider panel="em-live-steps" label="Resize execution steps" vertical value={width} min={24} max={46} onChange={setWidth} />
+      <Divider panel="em-live-steps" label="Resize execution steps" vertical value={width} min={16} max={46} onChange={setWidth} />
 
-      {activeStep && <div className="em-detail">
-        <div className="em-detail-head">
-          <div className="step-heading">
-            <span className={'step-icon ' + stepIcon(activeStep)}><Icon name={stepIcon(activeStep)} size={22} /></span>
-            <div>
-              <small>Step {activeNumber} of {numbered.length} · {activeStep.agent || activeStep.kind}</small>
-              <h3>{stepName(activeStep)}</h3>
-            </div>
-            <span className={'state ' + statusClass(activeState)}>{statusLabel(activeState)}</span>
+      {activeStep && <div className={detailClass}>
+        <div className="step-heading flex flex-none flex-wrap items-center gap-x-3">
+          <h3 className="mr-auto min-w-0 text-[19px] leading-7 tracking-[-.3px] max-[701px]:leading-6">{stepName(activeStep)}</h3>
+          <State value={statusClass(activeState)}>{statusLabel(activeState)}</State>
+          <div className="flex basis-full flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
+            {/* Narrow, the select above has the number and name, and the log needs the line. */}
+            <small className="max-[701px]:sr-only">Step {activeNumber} of {numbered.length} · {activeStep.agent || activeStep.kind}</small>
+            <dl className="em-meta flex flex-wrap gap-x-3 gap-y-0.5 [&>div]:flex [&>div]:gap-1.5" aria-label="Step details">
+              <div>
+                <dt>Attempt</dt>
+                <dd>{activeAttempt ? `${activeAttemptIndex + 1} of ${(activeStep.attempts ?? []).length}` : 'None'}</dd>
+              </div>
+              <div>
+                <dt>Elapsed</dt>
+                <dd>{activeAttempt ? formatElapsed(activeAttempt.startedAt, activeAttempt.finishedAt, nowMs) : '—'}</dd>
+              </div>
+              {activeStep.profile && <div><dt>Profile</dt><dd>{activeStep.profile}</dd></div>}
+              {activeStep.agent && <div><dt>Agent</dt><dd>{activeStep.agent}</dd></div>}
+              <div><dt>Kind</dt><dd>{activeStep.kind}</dd></div>
+              {activeStep.reusedFrom && <div><dt>Reused from</dt><dd>{activeStep.reusedFrom.runId}</dd></div>}
+            </dl>
           </div>
-          <dl className="em-meta" aria-label="Step details">
-            <div>
-              <dt>Attempt</dt>
-              <dd>{activeAttempt ? `${activeAttemptIndex + 1} of ${(activeStep.attempts ?? []).length}` : 'None'}</dd>
-            </div>
-            <div>
-              <dt>Elapsed</dt>
-              <dd>{activeAttempt ? formatElapsed(activeAttempt.startedAt, activeAttempt.finishedAt, nowMs) : '—'}</dd>
-            </div>
-            {activeStep.profile && <div><dt>Profile</dt><dd>{activeStep.profile}</dd></div>}
-            {activeStep.agent && <div><dt>Agent</dt><dd>{activeStep.agent}</dd></div>}
-            <div><dt>Kind</dt><dd>{activeStep.kind}</dd></div>
-            {activeStep.reusedFrom && <div><dt>Reused from</dt><dd>{activeStep.reusedFrom.runId}</dd></div>}
-          </dl>
         </div>
 
-        {(activeStep.attempts?.length ?? 0) > 0 && <div className="em-attempts" role="group" aria-label="Attempts">
-          {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button"
-            aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
-            <strong>Attempt {item.number || i + 1}</strong>
-            <span className={'state ' + statusClass(item.status)}>{statusLabel(item.status)}</span>
-            <small>{formatElapsed(item.startedAt, item.finishedAt, nowMs)}</small>
-          </button>)}
-        </div>}
-
-        {activeAttempt?.reason && <div className="em-error" role="alert">
-          <strong>Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
-          <p>{activeAttempt.reason}</p>
-        </div>}
+        {activeAttempt?.reason && <Notice className="flex-none max-[701px]:py-0 max-[701px]:text-xs">
+          <strong className="block">Attempt {activeAttempt.number || activeAttemptIndex + 1} {statusLabel(activeAttempt.status).toLowerCase()}</strong>
+          <span className="block">{activeAttempt.reason}</span>
+        </Notice>}
 
         {activeAttempt?.uncertain && activeAttempt.status !== Status.Running && <div className="em-inline-note" role="status">
           Outcome uncertainty was flagged for this attempt. Review persisted state before repeating external actions.
@@ -807,19 +876,24 @@ export function LiveMonitor({
           <span>{skip.explanation}</span>
         </div>}
 
-        <div className="em-tabs" role="tablist" aria-label="Inspector views">
-          <button type="button" role="tab" aria-selected={activeTab === 'logs'}
-            onClick={() => updateSelection({ tab: 'logs' })}>
-            Logs
-          </button>
-          <button type="button" role="tab" aria-selected={activeTab === 'inputs'}
-            onClick={() => updateSelection({ tab: 'inputs' })}>
-            Resolved inputs
-          </button>
-          <button type="button" role="tab" aria-selected={activeTab === 'artifacts'}
-            onClick={() => updateSelection({ tab: 'artifacts' })}>
-            Artifacts ({currentArtifacts.length})
-          </button>
+        {/* One row while both fit, so that the content under it keeps its height. */}
+        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 max-[701px]:gap-x-2">
+          {(activeStep.attempts?.length ?? 0) > 0 && <div className={'em-attempts max-w-full flex-wrap ' + segments} role="group" aria-label="Attempts">
+            {(activeStep.attempts ?? []).map((item, i) => <button key={item.id} type="button" className={segment + ' gap-2 max-[701px]:px-2'}
+              aria-pressed={item.id === activeAttempt?.id} onClick={() => selectAttempt(item.id)}>
+              <strong className="max-[701px]:sr-only">Attempt {item.number || i + 1}</strong>
+              {/* Narrow, the number stands for the name; "Attempt 2 of 2" is above. */}
+              <span aria-hidden="true" className="hidden max-[701px]:inline">{item.number || i + 1}</span>
+              <State value={statusClass(item.status)}>{statusLabel(item.status)}</State>
+              <small className="max-[701px]:sr-only">{formatElapsed(item.startedAt, item.finishedAt, nowMs)}</small>
+            </button>)}
+          </div>}
+          <div className={'em-tabs ' + segments} role="tablist" aria-label="Inspector views">
+            {tabs.map(([tab, label]) => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
+              className={segment + ' max-[701px]:px-2'} onClick={() => updateSelection({ tab })}>
+              {label}
+            </button>)}
+          </div>
         </div>
 
         {activeTab === 'logs' && (activeAttempt
@@ -830,7 +904,19 @@ export function LiveMonitor({
             loadingOlder={loadingOlder}
             hasOlder={hasOlder}
             truncated={logTruncated}
-            error={logError}
+            failure={logFailure && {
+              name: { tail: 'the log', older: 'older log lines', latest: 'the latest log lines' }[logFailure.kind],
+              error: logFailure.error,
+              loading: logFailure.kind === 'older' ? loadingOlder : logFailure.busy,
+              refresh: () => {
+                if (logFailure.kind === 'older') return void handleLoadOlder()
+                if (logFailure.kind === 'tail') return setLogReload(n => n + 1)
+                // One under way does not start where this one stopped: press again after it.
+                if (catchupInFlightRef.current) return
+                setLogFailure(current => current && { ...current, busy: true })
+                void catchUpLogs(logFailure.cursor)
+              },
+            }}
             query={query}
             stream={stream}
             onQueryChange={value => updateSelection({ query: value })}
@@ -855,6 +941,7 @@ export function LiveMonitor({
 
         {activeTab === 'inputs' && (
           <ResolvedInputsPanel
+            key={`${runId}:${activeStep.stepId}`}
             detail={detail}
             step={activeStep}
             refreshKey={detail.lastSequence}
@@ -869,6 +956,7 @@ export function LiveMonitor({
           />
         )}
       </div>}
+      </div>
     </div>
   </section>
 }

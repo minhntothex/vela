@@ -168,7 +168,8 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 		}
 		a := claude.Adapter{
 			Transport: t, Model: profile.Model, Effort: profile.Effort, Level: level,
-			Instructions: profile.ProjectInstructions, MCP: profile.MCPServers, Secrets: l.secrets,
+			Instructions: profile.ProjectInstructions, MCP: profile.MCPServers, Servers: profile.MCPServerNames,
+			Secrets: l.secrets,
 		}
 		if level == claude.WorkspaceWrite || level == claude.RunCommands || a.MCP {
 			a.Ask = l.ask
@@ -185,6 +186,7 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 		l.adapters[s.ID] = codex.Adapter{
 			Transport: t, Model: profile.Model, Effort: profile.Effort, WorkspaceWrite: level == claude.WorkspaceWrite,
 			ProjectInstructions: profile.ProjectInstructions, MCPServers: profile.MCPServers, Skills: profile.Skills,
+			Servers: profile.MCPServerNames,
 		}
 	default:
 		row.Policy = "Local command · may modify files"
@@ -192,6 +194,10 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 	}
 	row.Capabilities = capabilitiesOf(s.Agent, profile)
 	row.Capabilities.ChangedForRun = chosen
+	// Only Claude Code's servers can be looked up without starting anything.
+	if names := row.Capabilities.MCPServerNames; s.Agent == "claude" && names != nil {
+		row.Capabilities.Notes = append(row.Capabilities.Notes, leftOut(l.preview.Workspace, names)...)
+	}
 	row.Policy = row.Capabilities.words() + " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
 	if chosen {
 		row.Policy += " · chosen for this run"
@@ -288,13 +294,6 @@ func (r *Runs) plan(ctx context.Context, req RunRequest) (*launchPlan, error) {
 // planFrom previews a run that continues from what prior has already decided.
 func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*launchPlan, error) {
 	m := r.m
-	active, err := m.ActiveProject(ctx)
-	if err != nil {
-		return nil, errStore
-	}
-	if active == "" || active != req.ProjectID {
-		return nil, ErrProjectMismatch
-	}
 	if req.VersionID == "" || req.Digest == "" {
 		return nil, ErrReviewRequired
 	}
@@ -306,7 +305,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	if !m.public(req.Inputs) {
 		return nil, errors.New("Remove credentials from run inputs.")
 	}
-	v, err := m.prepareFrom(ctx, active, req.WorkflowID, req.Inputs, false, prior.definition)
+	v, err := m.prepareFrom(ctx, req.ProjectID, req.WorkflowID, req.Inputs, false, prior.definition)
 	if err != nil {
 		if err.Error() == "check required inputs and workspace prompt files" {
 			w, readErr := m.GetWorkflow(ctx, req.WorkflowID)
@@ -409,7 +408,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		if problem == nil {
 			row, problem = l.configure(s, profile, chosen)
 		}
-		if problem == nil && i >= prior.from && slashPrompt(profile, s.Agent, v.frozen.Prompts[source]) {
+		if problem == nil && i >= prior.from && slashPrompt(profile, s.Agent, v.frozen.Prompts[source], l.preview.Workspace) {
 			problem = errSlashPrompt
 		}
 		if len(origins) > 0 {
