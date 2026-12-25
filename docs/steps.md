@@ -263,8 +263,8 @@ For v3.0.0. [Design](design/usage-limits.md).
 | Q1 | C1 | Design | Both adapters report a usage or credit limit with its reset time, from sanitized fixtures. Missing or malformed data means an unknown time, never an invalid stream. Other failures are unchanged. | Accepted in `bc0191b` |
 | Q2 | C1 | Q1 | A limit pauses the run at its step with the attempt kept, and Resume continues it, also after a restart. Protected steps, cancel, pause and uncertain attempts follow the design. The run detail and the notification name the limit. | Accepted in `cfdb0d4` |
 | Q3 | C1 | Q2 | The run page, lists and confirmation show the limit in both themes and at 640×520. | Accepted in `2c7d858` |
-| Q4 | C1 | Q2 | Automatic resume follows every rule in the design, tested with a fake clock. A failed rule leaves the run paused and names the rule. | Active |
-| Q5 | C1 | Q3, Q4 | The Run dialog offers the choice, the run page shows and cancels the plan, and the guides match. | Planned |
+| Q4 | C1 | Q2 | Automatic resume follows every rule in the design, tested with a fake clock. A failed rule leaves the run paused and names the rule. | Accepted in `ac7b245` |
+| Q5 | C1 | Q3, Q4 | The Run dialog offers the choice, the run page shows and cancels the plan, and the guides match. | Active |
 
 ## Run comparison
 
@@ -281,9 +281,9 @@ For v3.0.0. [Design](design/worktrees.md).
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| G1 | C1 or C2 | Design | One package reads a repository, makes and removes a worktree, writes a change as a tree, compares it, commits an approved tree and pushes it. Tested with real Git repositories, hooks, filters and races. | Active |
+| G1 | C1 or C2 | Design | One package reads a repository, makes and removes a worktree, writes a change as a tree, compares it, commits an approved tree and pushes it. Tested with real Git repositories, hooks, filters and races. | Accepted in `4af8fc8` |
 | G2 | C1 or C2 | G1, Q4 | A run can start in its own worktree. Every way to continue a run uses it, a failed start leaves nothing behind, and runs without one are unchanged. | Planned |
 | G3 | C1 or C2 | G2, G6 | The backend prepares, approves, commits and pushes as designed, with the chosen identity, and refuses every changed state. | Planned |
 | G4 | C1 or C2 | G2, R2 | Run dialog, a project switch for a worktree by default and worktree details on the run page. | Planned |
 | G5 | C1 or C2 | G3, G4 | The change review with its difference, commit and push works by keyboard, in both themes and at 640×520, and the guides match. | Planned |
-| G6 | C1 or C2 | G1 | Settings keeps name and email pairs, a project chooses one or uses what Git gives, and the project shows which that is. Independent of G2. | Planned |
+| G6 | C1 or C2 | G1 | Settings keeps name and email pairs, a project chooses one or uses what Git gives, and the project shows which that is. Independent of G2. | Active |

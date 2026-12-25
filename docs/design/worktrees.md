@@ -20,7 +20,7 @@ With Git 2.36 in a throwaway repository: a tree written through a temporary inde
 - **Where.** `worktrees/<run id>` in Vela's data folder, on a new branch `vela/<workflow name>-<short run id>` from the project's current commit. If the project is a folder inside the repository, the workspace is the same folder inside the worktree.
 - **When.** After the native confirmation and before the snapshot is saved. If the start fails, Vela removes the worktree and the branch, but only while both are as it made them.
 - **Hooks** do not run for any Git command by Vela. Filters such as Git LFS do, because file content would be wrong without them.
-- **Refused** when the project is not in a Git repository, has no commit, or is in the middle of a merge or rebase.
+- **Refused** when the project is not in a Git repository, has no commit, is in the middle of a merge or rebase, or uses a sparse checkout.
 
 The preview shows the branch and base commit, and warns about what is not in the worktree: the number of uncommitted changes, ignored files such as installed dependencies or `.env`, and submodules. A prompt or context file that differs from its version in the base commit refuses the preview by name, because the agent would read other text than the reviewed one.
 
@@ -41,6 +41,9 @@ Available on a run with a worktree once the run is completed, failed or cancelle
 3. **Approve.** The approval covers the base, the parent commit, the tree, the message, the name and email, and for a push the remote, its URL and the branch. The native confirmation lists them.
 4. **Commit.** Vela prepares again. A different tree, parent or identity refuses and shows the new state. Otherwise it creates the commit, moves the branch with the expected old value, and updates the worktree's index.
 5. **Push** is a separate button, or part of the same approval. It pushes the approved commit to the branch of the same name, never with force and never to another branch. Sign-in prompts are off, so a push that needs a password fails with Git's message, redacted. The commit stays, and the push can be repeated.
+
+Two things refuse or warn before a push. A change with files that Git LFS stores is not pushed, because the upload of their content is the `pre-push` hook's work and the remote would get pointers without content. The review says to push such a branch from a terminal. And if the base commit is not on the remote, the push also sends the user's own earlier commits: the review lists them, says how many there are and that Vela did not check them, and the approval covers their number.
+
 
 Each publication is recorded with the run: parent, commit, tree, name, email, message, and the remote and result of a push. After a commit the workspace no longer matches the run's checkpoint, so a linked rerun is refused. The review says so.
 
