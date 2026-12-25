@@ -167,6 +167,20 @@ export interface ReusedAttemptRef {
 }
 
 /**
+ * RunCommit is one approved commit made by Vela for a run.
+ */
+export interface RunCommit {
+    "commitHash": string;
+    "parentHash": string;
+    "treeHash": string;
+    "branch": string;
+    "name": string;
+    "email": string;
+    "message": string;
+    "createdAt": string;
+}
+
+/**
  * RunDetail is a consistent transactional snapshot of one run at LastSequence.
  */
 export interface RunDetail {
@@ -189,12 +203,27 @@ export interface RunDetail {
     "usageLimit"?: UsageLimit | null;
     "testStep"?: string;
     "worktree"?: WorktreeSummary | null;
+    "commits"?: RunCommit[] | null;
+    "pushes"?: RunPush[] | null;
     "inputs": { [_ in string]?: string } | null;
     "steps": StepDetail[] | null;
     "pendingApproval"?: ApprovalSummary | null;
     "approvals": ApprovalSummary[] | null;
     "pendingPermissions": PermissionSummary[] | null;
     "pendingQuestions"?: QuestionSummary[] | null;
+}
+
+/**
+ * RunPush is one push attempt made by Vela for a run.
+ */
+export interface RunPush {
+    "commitHash": string;
+    "branch": string;
+    "remote": string;
+    "url": string;
+    "result": string;
+    "failureKind"?: string;
+    "createdAt": string;
 }
 
 /**
@@ -239,13 +268,6 @@ export enum Status {
      */
     $zero = "",
 
-    /**
-     * Requests are run-level events, not run states. The next run transition
-     * supersedes the request in the same transaction as the step boundary.
-     */
-    PauseRequested = "pause_requested",
-    CancelRequested = "cancel_requested",
-
     Pending = "pending",
     Running = "running",
     AwaitingApproval = "awaiting_approval",
@@ -255,6 +277,13 @@ export enum Status {
     Cancelled = "cancelled",
     Skipped = "skipped",
     Interrupted = "interrupted",
+
+    /**
+     * Requests are run-level events, not run states. The next run transition
+     * supersedes the request in the same transaction as the step boundary.
+     */
+    PauseRequested = "pause_requested",
+    CancelRequested = "cancel_requested",
 };
 
 /**

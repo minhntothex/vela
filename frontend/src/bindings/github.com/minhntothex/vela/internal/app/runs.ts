@@ -11,6 +11,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as gitrepo$0 from "../gitrepo/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as storage$0 from "../storage/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -51,6 +54,21 @@ export function CancelRun(token: string): $CancellablePromise<void> {
 }
 
 /**
+ * ChangeFile returns the redacted diff for one file from the stored review.
+ */
+export function ChangeFile(token: string, path: string): $CancellablePromise<gitrepo$0.FileDiff> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.ChangeFile", token, path);
+}
+
+/**
+ * CommitChange confirms, commits the reviewed tree, records the commit, and
+ * optionally pushes it to the chosen remote.
+ */
+export function CommitChange(req: $models.CommitChangeRequest): $CancellablePromise<$models.CommitChangeResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.CommitChange", req);
+}
+
+/**
  * ContinuePastLimit records the decision and resumes under one confirmation.
  */
 export function ContinuePastLimit(req: $models.StepControlRequest): $CancellablePromise<$models.RunResult> {
@@ -81,6 +99,15 @@ export function PermissionInteractions(runID: string): $CancellablePromise<$mode
 }
 
 /**
+ * PrepareChange inspects the run's worktree, writes its change as a tree,
+ * checks for secrets, LFS, hooks, identities, and remotes, and stores the
+ * review in memory under a fresh token.
+ */
+export function PrepareChange(runID: string): $CancellablePromise<$models.ChangeReview> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PrepareChange", runID);
+}
+
+/**
  * PreviewControl explains which steps will be reused, invalidated, or executed before applying an action.
  */
 export function PreviewControl(req: $models.ControlPreviewRequest): $CancellablePromise<$models.ControlPreview> {
@@ -89,6 +116,14 @@ export function PreviewControl(req: $models.ControlPreviewRequest): $Cancellable
 
 export function PreviewRun(req: $models.RunRequest): $CancellablePromise<$models.RunPreview> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PreviewRun", req);
+}
+
+/**
+ * PushChange pushes the reviewed branch tip (already committed) to the chosen
+ * remote after re-running Prepare to recheck credentials, LFS, and tip stability.
+ */
+export function PushChange(req: $models.PushChangeRequest): $CancellablePromise<$models.PushChangeResult> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.PushChange", req);
 }
 
 /**

@@ -85,11 +85,122 @@ export interface AutoResumeStatus {
     "reason"?: string;
 }
 
+/**
+ * ChangeCommitItem describes one commit in a review or unpushed-before-base list.
+ */
+export interface ChangeCommitItem {
+    "hash": string;
+    "subject": string;
+    "name": string;
+    "email": string;
+}
+
+/**
+ * ChangeFileItem describes one changed file in a worktree change review.
+ */
+export interface ChangeFileItem {
+    "path": string;
+    "oldPath"?: string;
+    "kind": string;
+    "oldMode": string;
+    "newMode": string;
+    "binary"?: boolean;
+    "oldSize"?: number;
+    "newSize"?: number;
+    "added"?: number;
+    "removed"?: number;
+}
+
+/**
+ * ChangeIdentity is the identity currently selected for a change review.
+ */
+export interface ChangeIdentity {
+    "id"?: string;
+    "name"?: string;
+    "email"?: string;
+
+    /**
+     * "project", "git", or "none"
+     */
+    "source": string;
+}
+
+/**
+ * ChangeIdentityChoice is one selectable commit identity.
+ */
+export interface ChangeIdentityChoice {
+    "id"?: string;
+    "name": string;
+    "email": string;
+}
+
+/**
+ * ChangeRemote describes one Git remote available to push to.
+ */
+export interface ChangeRemote {
+    "name": string;
+    "url": string;
+    "canPush": boolean;
+    "pushReason"?: string;
+    "unpushedBeforeBase"?: number;
+    "unpushedCommits"?: ChangeCommitItem[] | null;
+}
+
+/**
+ * ChangeReview is the complete review prepared for a run's worktree.
+ */
+export interface ChangeReview {
+    "token": string;
+    "runId": string;
+    "base": string;
+    "parent": string;
+    "branch": string;
+    "tree": string;
+    "unchanged": boolean;
+    "files": ChangeFileItem[] | null;
+    "filesTotal": number;
+    "filesHidden"?: number;
+    "commits"?: ChangeCommitItem[] | null;
+    "commitsTotal"?: number;
+    "hasLfs"?: boolean;
+    "identity": ChangeIdentity;
+    "identities": ChangeIdentityChoice[] | null;
+    "gitIdentity"?: ChangeIdentityChoice | null;
+    "remotes": ChangeRemote[] | null;
+    "hooks"?: string[] | null;
+    "recordedCommits"?: storage$0.RunCommit[] | null;
+    "recordedPushes"?: storage$0.RunPush[] | null;
+}
+
 export interface CleanupPreview {
     "token": string;
     "retentionDays": number;
     "versions": number;
     "bytes": number;
+}
+
+/**
+ * CommitChangeRequest asks Vela to commit (and optionally push) a reviewed change.
+ */
+export interface CommitChangeRequest {
+    "token": string;
+    "message": string;
+    "identityId"?: string;
+    "remote"?: string;
+}
+
+/**
+ * CommitChangeResult separates the commit outcome from the optional push outcome.
+ */
+export interface CommitChangeResult {
+    "commit": string;
+    "indexBehind"?: boolean;
+    "indexNotice"?: string;
+    "recordError"?: string;
+    "pushed"?: boolean;
+    "pushResult"?: string;
+    "pushFailureKind"?: string;
+    "pushMessage"?: string;
 }
 
 /**
@@ -486,6 +597,27 @@ export interface PermissionResponseRequest {
     "runId": string;
     "permissionId": string;
     "allow": boolean;
+}
+
+/**
+ * PushChangeRequest asks Vela to push an already-committed branch tip.
+ */
+export interface PushChangeRequest {
+    "token": string;
+    "remote": string;
+}
+
+/**
+ * PushChangeResult reports the outcome of PushChange.
+ */
+export interface PushChangeResult {
+    "commit": string;
+    "branch": string;
+    "remote": string;
+    "pushed": boolean;
+    "result": string;
+    "failureKind"?: string;
+    "message"?: string;
 }
 
 export interface QuestionInteraction {
