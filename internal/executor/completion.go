@@ -37,6 +37,9 @@ func (c *Completion) Accept(event Event) (Result, bool) {
 	default:
 		return Result{}, false
 	}
+	if result.Status != Failed {
+		result.UsageLimit = UsageLimit{}
+	}
 	if !c.done.CompareAndSwap(false, true) {
 		return Result{}, false
 	}

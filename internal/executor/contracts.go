@@ -3,6 +3,7 @@ package executor
 
 import (
 	"context"
+	"time"
 
 	"github.com/minhntothex/vela/internal/process"
 )
@@ -93,4 +94,28 @@ type Result struct {
 	Status        Status
 	FinalResponse string
 	Reason        string
+	UsageLimit    UsageLimit // Failed only. The zero value is no limit.
+}
+
+type LimitKind string
+
+const (
+	LimitUsage   LimitKind = "usage"
+	LimitCredits LimitKind = "credits"
+)
+
+// UsageLimit is a subscription limit the provider reported.
+type UsageLimit struct {
+	Kind     LimitKind
+	ResetsAt time.Time // Zero when unknown.
+}
+
+// ResetTime reads a provider's reset time in Unix seconds. A time that is not
+// ahead of now, or more than 31 days ahead, is not believed and reads as unknown.
+func ResetTime(unix int64, now time.Time) time.Time {
+	// Compared as integers: time.Unix wraps around on a huge value.
+	if unix <= now.Unix() || unix > now.Unix()+31*24*60*60 {
+		return time.Time{}
+	}
+	return time.Unix(unix, 0)
 }
