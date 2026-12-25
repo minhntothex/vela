@@ -48,6 +48,8 @@ beforeEach(() => {
       case 'SaveSettings': settings = value as Preferences; return
       case 'SetTheme': settings = { ...settings, theme: String(value) }; return
       case 'StorageUsage': return { artifactBytes: 512, artifactCount: 1, databaseBytes: 4096 }
+      case 'WorktreeUsage': return { folder: '/worktrees', count: 0, bytes: 0, unlisted: 0 }
+      case 'ShowWorktreesFolder': return
       case 'PreviewCleanup': return { token: 'ticket', versions: 2, retentionDays: 7, bytes: 350 }
       case 'ConfirmCleanup': return
       // Overview shows its projects with its runs, from one load.
@@ -751,4 +753,59 @@ test('Project form selects commit identity, shows Git identity lines and does no
   await click('Save project')
   await screen.findByRole('button', { name: 'Demo' })
   expect(projects[0].commitIdentityId).toBe('id-2')
+})
+
+test('Project form saves and loads Start runs in their own Git worktree', async () => {
+  await start('Projects')
+  await click('Add project')
+  change('Project name', 'Atlas')
+  await click('Choose folder…')
+  await screen.findByDisplayValue('/demo')
+  const wt = screen.getByRole('checkbox', { name: 'Start runs in their own Git worktree' }) as HTMLInputElement
+  expect(wt.checked).toBe(false)
+  fireEvent.click(wt)
+  expect(wt.checked).toBe(true)
+  await click('Save project')
+  await screen.findByRole('button', { name: 'Atlas' })
+  expect(projects[0].worktreeByDefault).toBe(true)
+
+  await click('Atlas')
+  const reloaded = await screen.findByRole('checkbox', { name: 'Start runs in their own Git worktree' }) as HTMLInputElement
+  expect(reloaded.checked).toBe(true)
+  fireEvent.click(reloaded)
+  await click('Save project')
+  await screen.findByRole('button', { name: 'Atlas' })
+  expect(projects[0].worktreeByDefault).toBeUndefined()
+})
+
+test('Settings Local storage shows worktrees usage, unlisted note, Show in Finder, and independent retry on failure', async () => {
+  // 1. None.
+  await start('Settings')
+  await screen.findByText('No worktrees.')
+  expect(screen.queryByRole('button', { name: 'Show in Finder' })).toBeNull()
+
+  // 2. Some with unlisted and Show in Finder.
+  cleanup()
+  on('WorktreeUsage', () => ({ folder: '/worktrees', count: 3, bytes: 2048, unlisted: 1 }))
+  await start('Settings')
+  await screen.findByText('3 worktrees · 2,048 bytes')
+  screen.getByText('1 of them belongs to no run. Vela does not remove these.')
+  await click('Show in Finder')
+  expect(calls('ShowWorktreesFolder')).toHaveLength(1)
+
+  // Failure opening Finder shows safe error.
+  on('ShowWorktreesFolder', () => Promise.reject(new Error('The folder does not exist.')))
+  await click('Show in Finder')
+  await screen.findByText('The folder does not exist.')
+
+  // 3. WorktreeUsage failure does not block Database/Artifacts and has its own Retry.
+  cleanup()
+  on('WorktreeUsage', () => Promise.reject(new Error('disk error')))
+  await start('Settings')
+  await screen.findByText('4,096 bytes')
+  await screen.findByText('Could not load worktree storage.')
+  on('WorktreeUsage', () => ({ folder: '/worktrees', count: 1, bytes: 1024, unlisted: 0 }))
+  await click('Try again')
+  await screen.findByText('1 worktree · 1,024 bytes')
+  expect(screen.queryByText(/belongs? to no run/)).toBeNull()
 })

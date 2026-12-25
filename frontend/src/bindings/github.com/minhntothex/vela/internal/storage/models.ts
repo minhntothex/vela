@@ -144,6 +144,7 @@ export interface Project {
     "environmentRefs": string[] | null;
     "defaultProfileId": string;
     "commitIdentityId"?: string;
+    "worktreeByDefault"?: boolean;
 }
 
 export interface QuestionSummary {

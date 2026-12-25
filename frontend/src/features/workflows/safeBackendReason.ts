@@ -151,6 +151,31 @@ const safeReasons = new Set([
   'This identity no longer exists. Reopen Settings.',
   'This name and email are already in the list.',
   "Could not read Git's name and email.",
+  // Worktrees.
+  'Worktrees are not configured for this Vela instance.',
+  "The run's worktree is gone, so this run cannot continue.",
+  "Could not verify the run's worktree.",
+  'Could not read the Git repository for a worktree.',
+  'Could not create a Git worktree for this run.',
+  'Could not compare context files with the current commit.',
+  'Could not compare .mcp.json with the current commit.',
+  'This project is not in a Git repository, so it cannot run in a worktree.',
+  'This Git repository has no commit yet. Make a commit first, or run without a worktree.',
+  'This repository is in the middle of a merge, rebase or similar Git operation. Finish it first, or run without a worktree.',
+  'Bare Git repositories cannot run in a worktree.',
+  'Repositories with sparse checkout enabled cannot run in a worktree.',
+  "The project's working directory does not exist in the current commit. Commit it first, or run without a worktree.",
+  "The project's working directory was not created in the worktree.",
+  'This run does not have a Git worktree.',
+  'A run that uses this worktree has not ended.',
+  'This worktree is already being removed.',
+  'The worktree is already gone.',
+  'Vela cannot check what would be lost in this folder. Remove it in Finder instead.',
+  'What would be lost has changed. Look again. Nothing was removed.',
+  'The worktree could not be removed.',
+  'Worktree removal confirmation is not available.',
+  'Opening folders in Finder is not available.',
+  'The folder does not exist.',
 ])
 
 function messageOf(err: unknown): string | null {
@@ -183,6 +208,7 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
     case 'check required inputs and workspace prompt files': return 'Check that prompt files are readable and contain valid text and references.'
   }
   if (/^Used by [^\r\n]+\. Choose another identity there first\.$/.test(text)) return text
+  if (/^Commit (?!\/)(?!\\)(?!\s)(?!(?:[^/\r\n]*\/)*\.\.(?:\/|$))[^\x00-\x1f\x7f]+ first, or run without a worktree\. It differs from the commit the worktree starts from\.$/.test(text)) return text
   const step = /^step ([\w-]+): /.exec(text)
   const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
   if (!safeReasons.has(reason)) return null

@@ -50,8 +50,9 @@ files, agent installations, credentials and Vela history in place.
 
 [Desktop startup](../cmd/desktop/main.go) uses Go's `os.UserConfigDir()` and
 the literal directory `Vela`. On macOS the database is
-`~/Library/Application Support/Vela/vela.db`. Logs and artifacts share that
-Vela directory. Neither the bundle identifier `dev.vela.app` nor the name or
+`~/Library/Application Support/Vela/vela.db`. Logs, artifacts and run worktrees
+(`~/Library/Application Support/Vela/worktrees`) share that Vela directory.
+Neither the bundle identifier `dev.vela.app` nor the name or
 location of the copied bundle selects this path, so existing user data does not
 need to be moved. System preferences, permission grants and WebKit caches may be
 associated with the bundle identifier separately.

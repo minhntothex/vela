@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as api from '../bindings/github.com/minhntothex/vela/internal/app/management'
 import * as local from '../bindings/github.com/minhntothex/vela/internal/app/local'
+import * as runs from '../bindings/github.com/minhntothex/vela/internal/app/runs'
 import type { CleanupPreview } from '../bindings/github.com/minhntothex/vela/internal/app/models'
 import type { CommitIdentity, Preferences as Stored } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
@@ -90,6 +91,7 @@ function SettingsForm({ settings, theme, saved }: { settings: Stored; theme: The
 
 const bytes = (n: number) => n.toLocaleString() + ' bytes'
 async function usage() { return local.StorageUsage() }
+async function worktreeUsage() { return runs.WorktreeUsage() }
 async function commitIdentities() { return (await api.ListCommitIdentities()) ?? [] }
 
 function CommitIdentityForm({ initial, cancel, saved }: {
@@ -200,7 +202,9 @@ function CommitIdentities() {
 
 function Storage() {
   const query = useLoad(usage)
+  const worktrees = useLoad(worktreeUsage)
   const { busy, run, notice, done } = useAction()
+  const [worktreeError, setWorktreeError] = useState('')
   const [preview, set] = useState<CleanupPreview>()
   const focusNext = useFocusNext()
   const back = () => focusNext('.management [data-cleanup="preview"]')
@@ -212,6 +216,30 @@ function Storage() {
         <LoadState query={query} name="storage usage" skeleton={<Skeleton shape="lines" count={2} />}>
           {data => <dl className={facts}><div><dt>Database</dt><dd>{bytes(data.databaseBytes)}</dd></div>
             <div><dt>Registered artifacts</dt><dd>{bytes(data.artifactBytes)} · {data.artifactCount} files</dd></div></dl>}
+        </LoadState>
+      </div>
+      <div className="border-b border-border px-4 py-3">
+        <LoadState query={worktrees} name="worktree storage" skeleton={<Skeleton shape="lines" count={1} />}>
+          {data => <div className="flex flex-col items-start gap-2">
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span className="text-muted-foreground">Worktrees</span>
+              <span className={data.count > 0 ? 'font-mono text-xs' : 'text-xs text-muted-foreground'}>
+                {data.count === 0
+                  ? 'No worktrees.'
+                  : `${data.count === 1 ? '1 worktree' : `${data.count} worktrees`} · ${bytes(data.bytes)}`}
+              </span>
+            </div>
+            {data.unlisted > 0 && <p className={note}>
+              {data.unlisted} of them {data.unlisted === 1 ? 'belongs' : 'belong'} to no run. Vela does not remove these.
+            </p>}
+            {data.count > 0 && <Button type="button" variant="outline" onClick={() => {
+              setWorktreeError('')
+              void runs.ShowWorktreesFolder().catch(err => {
+                setWorktreeError(safeBackendReason(err) ?? 'Could not open the worktrees folder in Finder.')
+              })
+            }}>Show in Finder</Button>}
+            {worktreeError && <Notice>{worktreeError}</Notice>}
+          </div>}
         </LoadState>
       </div>
       <div className="flex flex-col items-start gap-2 px-4 py-3">

@@ -249,6 +249,16 @@ When Claude Code or Codex reports that a usage or credit limit was reached, Vela
 - **Automatic resume.** In the Run dialog, you can choose **Resume by itself after a usage limit** (off by default, never remembered, and kept by **Run again** and linked reruns). When a usage limit with a known reset time stops a step whose recorded level is **Read-only** or **Read files** without MCP servers, and the attempt changed no files, Vela plans a resume one minute after the reset, at most 3 times per run. Vela must stay open; after a restart it does not resume by itself until you confirm a manual **Resume**.
 - **Stopping or cancelling.** Use **Cancel automatic resume** on the run page to drop a planned resume; you can still resume by hand. At the due time, Vela checks that the workflow version, review, agent records, executables and workspace still match what you confirmed and that no other run has a possible survivor process. If anything changed, Vela drops the plan, says why on the run page, and notifies you once. If all run slots or the workspace are busy, Vela waits and checks again.
 
+## Worktrees
+
+A run can use its own Git worktree so changes stay on a new branch in a separate folder and your project folder is not touched.
+
+- **Switching it on.** Turn on **Start runs in their own Git worktree** in a project's settings to make it the default for that project, or toggle **Run in its own Git worktree** in the Run dialog for one run. It requires a non-bare Git repository with at least one commit and no merge, rebase or sparse checkout in progress.
+- **What is not in it.** A worktree starts from the current commit (`HEAD`). Uncommitted changes, ignored files and folders (such as `node_modules` or `.env`), and submodules are not copied into it, so a build or test step may need to install dependencies first. Run preview lists what the project folder has that will not be in the worktree. Context files and `.mcp.json` must match the current commit before starting.
+- **Where it lives.** Vela creates each worktree under `~/Library/Application Support/Vela/worktrees/<run id>`. Settings → **Local storage** shows how many worktrees exist, how much space they use, and opens the folder in Finder.
+- **Removing it.** Open the branch disclosure on the run page to see the folder and base commit, open it in Finder, or choose **Remove worktree** once the run has ended (completed, failed, cancelled or interrupted). Vela asks for confirmation before removing it and tells you whether the branch was kept or removed because it had no commits of its own.
+- **Reruns and Run again.** A linked rerun stays in the same worktree so earlier changes remain in place. **Run again** starts a fresh run in a new worktree.
+
 ## Compare two runs
 
 Open a run, choose **Compare**, and pick another run of the same workflow. A rerun's parent is at the top of the list, which holds the 200 newest runs. The run that started first is on the left.

@@ -48,6 +48,7 @@ The working directory and context files belong to the project.
 - Distinguish workflow decisions from an agent asking to use a tool or asking a question. Only offer interactive responses when the adapter supports them.
 - Notify the developer on completion, failure, or a pending decision. Opening a notification should navigate to the matching run.
 - Pause a run when an agent reports a usage or credit limit, show the reset time and changed-file warning, and show or cancel a planned automatic resume. See [Usage limits](workflow.md#usage-limits).
+- Run a workflow in its own Git worktree, inspect the branch, folder and base commit from the run page, and remove the worktree after the run ends. See [Worktrees](workflow.md#worktrees).
 - Compare a run with another run of the same workflow, side by side: overview, inputs, and each step with its settings, attempts, prompt or command and outputs. The [workflow guide](workflow.md#compare-two-runs) says how steps match and what the results mean.
 
 ## Acceptance scenario

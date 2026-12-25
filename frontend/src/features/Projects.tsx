@@ -15,7 +15,7 @@ import { Textarea } from '../components/ui/textarea'
 import { cn } from '../lib/utils'
 import { at, go, useRoute } from '../route'
 import { skeletonInPanel } from './executions/RunRow'
-import { actions, column, Environment, firstTitle, Folder, formFields, grow, listPanel, lonePanel, note, PROJECTS_CHANGED, refs, Remove, Row, RowName, seam, Section, useAction } from './shared'
+import { actions, box, column, Environment, explanation, firstTitle, Folder, formFields, grow, listPanel, lonePanel, note, PROJECTS_CHANGED, refs, Remove, Row, RowName, seam, Section, toggle, useAction } from './shared'
 
 async function projects() { return (await api.ListProjects()) ?? [] }
 
@@ -46,6 +46,7 @@ function ProjectForm({ project, profiles, identities, close }: {
 }) {
   const [root, setRoot] = useState(project.root)
   const [identityId, setIdentityId] = useState(project.commitIdentityId ?? '')
+  const [worktreeByDefault, setWorktreeByDefault] = useState(Boolean(project.worktreeByDefault))
   const [gitLookup, setGitLookup] = useState<GitLookup>({ status: 'loading' })
   const { busy, run, notice } = useAction()
 
@@ -74,7 +75,8 @@ function ProjectForm({ project, profiles, identities, close }: {
       const contextFiles = Object.fromEntries(entries)
       if (Object.keys(contextFiles).length !== entries.length) throw Error()
       await api.SaveProject({ ...project, root, name: data.name.trim(), workingDirectory: data.dir,
-        defaultProfileId: data.profile, commitIdentityId: identityId || undefined, environmentRefs: refs(data.env), contextFiles })
+        defaultProfileId: data.profile, commitIdentityId: identityId || undefined,
+        worktreeByDefault: worktreeByDefault || undefined, environmentRefs: refs(data.env), contextFiles })
       window.dispatchEvent(new Event(PROJECTS_CHANGED))
       close()
     }, 'Check the name, folder, relative paths, context entries and variable names.')
@@ -102,6 +104,17 @@ function ProjectForm({ project, profiles, identities, close }: {
       </small>}
       {project.id && identityId === '' && gitLookup.status === 'error' && <small>Could not read Git&apos;s name and email.</small>}
       </Label>
+      <div className="col-span-full">
+        <Label className={toggle}>
+          <input type="checkbox" className={box} checked={worktreeByDefault}
+            aria-describedby="project-worktree-note"
+            onChange={e => setWorktreeByDefault(e.target.checked)} />
+          Start runs in their own Git worktree
+        </Label>
+        <small id="project-worktree-note" className={explanation}>
+          The run dialog can change it for each run. Needs a Git repository.
+        </small>
+      </div>
       <hr className={seam} />
       <Label className="col-span-full">Context files<Textarea name="context" rows={3} placeholder="rules=docs/rules.md"
         defaultValue={Object.entries(project.contextFiles ?? {}).map(([k, v]) => k + '=' + v).join('\n')} />

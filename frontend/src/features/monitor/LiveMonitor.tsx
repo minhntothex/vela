@@ -52,6 +52,7 @@ import { atLoopLimit, loopResult, stepName, stepRows } from './loopSteps'
 import { ResolvedInputsPanel } from './ResolvedInputsPanel'
 import { StepProgress } from './StepProgress'
 import { UsageLimitPanel } from './UsageLimitPanel'
+import { WorktreeFact, WorktreePanel } from './WorktreePanel'
 import './monitor.css'
 
 const batchEventName = 'vela:execution:batch'
@@ -102,6 +103,9 @@ export function LiveMonitor({
   const [width, setWidth] = useState(19)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [rerunTrigger, setRerunTrigger] = useState<{ stepId: string; feedback: string; version: number } | null>(null)
+  const [worktreeOpen, setWorktreeOpen] = useState(false)
+  const worktreeTriggerRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => { setWorktreeOpen(false) }, [runId])
   const [selectionState, setSelectionState] = useState(() => ({
     runId,
     value: loadSavedSelection(runId),
@@ -715,6 +719,12 @@ export function LiveMonitor({
             Parent run #{detail.parentRunId.slice(0, 8)}
           </Button>
         )}
+        <WorktreeFact
+          detail={detail}
+          open={worktreeOpen}
+          triggerRef={worktreeTriggerRef}
+          onToggle={() => setWorktreeOpen(open => !open)}
+        />
         <small className="em-elapsed inline-flex flex-none items-center gap-1 font-mono">
           <Icon name="clock" size={13} />
           {formatElapsed(detail.startedAt, finishedAt, nowMs)}
@@ -761,6 +771,16 @@ export function LiveMonitor({
 
     <div className="em-body" style={{ '--em-steps': width + '%' } as CSSProperties}>
       <div className="em-side mx-6 mb-3 flex min-h-0 flex-col overflow-auto rounded-xl border border-border bg-card empty:hidden narrow:mx-4 narrow:mb-2">
+        <WorktreePanel
+          key={runId}
+          detail={detail}
+          open={worktreeOpen}
+          onClose={returnFocus => {
+            setWorktreeOpen(false)
+            if (returnFocus) worktreeTriggerRef.current?.focus()
+          }}
+          onRunChanged={handleRunChanged}
+        />
         <DecisionPanel
           detail={detail}
           onRunChanged={handleRunChanged}

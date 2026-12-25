@@ -2,7 +2,9 @@ package storage
 
 import (
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -78,5 +80,45 @@ func TestCommitIdentitiesUpgradeFromV13KeepsProjects(t *testing.T) {
 	requireOK(t, err)
 	if len(identities) != 0 {
 		t.Fatalf("unexpected identities = %+v", identities)
+	}
+}
+
+func TestProjectWorktreeByDefault(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t, filepath.Join(t.TempDir(), "worktree-default.db"))
+
+	saved, err := s.PutProject(ctx, Project{
+		Name:              "Atlas",
+		Root:              "/synthetic/atlas",
+		WorkingDirectory:  ".",
+		ContextFiles:      map[string]string{},
+		EnvironmentRefs:   []string{},
+		WorktreeByDefault: true,
+	})
+	requireOK(t, err)
+	loaded, err := s.Project(ctx, saved.ID)
+	requireOK(t, err)
+	if !loaded.WorktreeByDefault {
+		t.Fatalf("loaded.WorktreeByDefault = false, want true")
+	}
+	list, err := s.Projects(ctx)
+	requireOK(t, err)
+	if len(list) != 1 || !list[0].WorktreeByDefault {
+		t.Fatalf("Projects() = %+v", list)
+	}
+
+	// Clearing WorktreeByDefault omits the field from JSON so projects without it keep their digest.
+	saved.WorktreeByDefault = false
+	_, err = s.PutProject(ctx, saved)
+	requireOK(t, err)
+	var raw string
+	requireOK(t, s.db.QueryRowContext(ctx, "SELECT config FROM projects WHERE id=?", saved.ID).Scan(&raw))
+	if strings.Contains(raw, "worktreeByDefault") {
+		t.Fatalf("config JSON unexpectedly contains worktreeByDefault: %s", raw)
+	}
+	wantBytes, err := json.Marshal(saved)
+	requireOK(t, err)
+	if raw != string(wantBytes) {
+		t.Fatalf("config JSON = %s, want %s", raw, string(wantBytes))
 	}
 }

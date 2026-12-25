@@ -60,6 +60,17 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
   return {
     token, workspace: project.root,
     autoResume: req.autoResume || undefined,
+    worktree: req.worktree ? {
+      branch: `vela/${workflow.id}-preview`,
+      base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+      folder: `/Users/demo/Library/Application Support/Vela/worktrees/${token}`,
+      new: true,
+      changes: 2,
+      ignored: ['node_modules', '.env', 'dist'],
+      ignoredTotal: 5,
+      submodules: ['vendor/kit'],
+      submodulesTotal: 1,
+    } : undefined,
     loops: loops.length ? loops : undefined,
     maxAgentTurns: steps.filter(step => step.Type === StepType.Agent).length * (loops[0]?.rounds ?? 1),
     longestSeconds: 3600,
@@ -90,6 +101,13 @@ export const StartRun = serve((token: string): RunResult => {
   world.previews.delete(token)
   const run = newRun(newRunID(), world.workflows.find(item => item.id === req.workflowId)!,
     world.projects.find(item => item.id === req.projectId)!, Date.now(), req.inputs as Record<string, string> ?? {})
+  if (req.worktree) {
+    run.detail.worktree = {
+      folder: `/Users/demo/Library/Application Support/Vela/worktrees/${run.detail.runId}`,
+      branch: `vela/${run.workflow.id}-${run.detail.runId.slice(0, 8)}`,
+      base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+    }
+  }
   advance(run)
   return result(run)
 })
@@ -269,8 +287,16 @@ export const RemoveWorktree = serve((runID: string): WorktreeRemoval => {
   return { branch: worktree.branch, branchKept: true }
 })
 
-export const WorktreeUsage = serve((): WorktreeUsageSummary =>
-  ({ folder: '/Users/demo/Library/Application Support/Vela/worktrees', count: 3, bytes: 412_000_000, unlisted: 1 }))
+export const WorktreeUsage = serve((): WorktreeUsageSummary => {
+  const active = world.runs.filter(r => r.detail.worktree && !r.detail.worktree.missing).length
+  const unlisted = active > 0 ? 1 : 0
+  return {
+    folder: '/Users/demo/Library/Application Support/Vela/worktrees',
+    count: active + unlisted,
+    bytes: (active + unlisted) * 137_333_333,
+    unlisted,
+  }
+})
 
 export const ShowWorktree = serve((_runID: string): void => notSimulated('opening a folder in Finder'))
 
