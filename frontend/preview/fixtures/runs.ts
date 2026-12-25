@@ -1,4 +1,5 @@
 import type {
+  AnswerQuestionRequest,
   ApprovalDecisionRequest,
   AutoResumeStatus as AutoResumeState,
   ControlPreview,
@@ -6,6 +7,7 @@ import type {
   LinkedRerunRequest,
   PermissionInteraction,
   PermissionResponseRequest,
+  QuestionInteraction,
   RunPreview,
   RunRequest,
   RunResult,
@@ -267,3 +269,11 @@ export const WorktreeUsage = serve((): WorktreeUsageSummary =>
 export const ShowWorktree = serve((_runID: string): void => notSimulated('opening a folder in Finder'))
 
 export const ShowWorktreesFolder = serve((): void => notSimulated('opening a folder in Finder'))
+
+export const QuestionInteractions = serve((runID: string): QuestionInteraction[] =>
+  (findRun(runID).detail.pendingQuestions ?? []).map(item => ({
+    id: item.id, stepId: item.stepId, attemptId: item.attemptId, provider: item.provider,
+    requestId: item.requestId, questions: item.questions, expiresMs: item.expiresMs, interactive: true,
+  })))
+
+export const AnswerQuestion = serve((_req: AnswerQuestionRequest): void => notSimulated('answering an agent question'))
