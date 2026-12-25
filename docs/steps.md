@@ -262,8 +262,8 @@ For v3.0.0. [Design](design/usage-limits.md).
 |---|---|---|---|---|
 | Q1 | C1 | Design | Both adapters report a usage or credit limit with its reset time, from sanitized fixtures. Missing or malformed data means an unknown time, never an invalid stream. Other failures are unchanged. | Accepted in `bc0191b` |
 | Q2 | C1 | Q1 | A limit pauses the run at its step with the attempt kept, and Resume continues it, also after a restart. Protected steps, cancel, pause and uncertain attempts follow the design. The run detail and the notification name the limit. | Accepted in `cfdb0d4` |
-| Q3 | C1 | Q2 | The run page, lists and confirmation show the limit in both themes and at 640×520. | Active |
-| Q4 | C1 | Q2 | Automatic resume follows every rule in the design, tested with a fake clock. A failed rule leaves the run paused and names the rule. | Planned |
+| Q3 | C1 | Q2 | The run page, lists and confirmation show the limit in both themes and at 640×520. | Accepted in `2c7d858` |
+| Q4 | C1 | Q2 | Automatic resume follows every rule in the design, tested with a fake clock. A failed rule leaves the run paused and names the rule. | Active |
 | Q5 | C1 | Q3, Q4 | The Run dialog offers the choice, the run page shows and cancels the plan, and the guides match. | Planned |
 
 ## Run comparison
