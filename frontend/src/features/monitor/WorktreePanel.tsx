@@ -28,16 +28,16 @@ export function WorktreeFact({
   const worktree = detail.worktree
   if (!worktree) return null
   if (worktree.missing) {
-    return <small className="inline-flex min-w-0 items-center gap-1" title={worktree.branch}>
+    return <small className="inline-flex flex-none items-center gap-1" title={worktree.branch}>
       <span className="flex-none">Worktree removed</span>
-      <span aria-hidden="true">·</span>
-      <span className="font-mono narrow:truncate">{worktree.branch}</span>
+      <span className="narrow:hidden" aria-hidden="true">·</span>
+      <span className="font-mono narrow:hidden">{worktree.branch}</span>
     </small>
   }
   return <button
     ref={triggerRef}
     type="button"
-    className="inline-flex min-w-0 max-w-[26ch] items-center gap-1 rounded px-1 py-0.5 font-mono text-xs text-foreground hover:bg-foreground/6 focus-visible:outline-2"
+    className="inline-flex min-w-[9ch] max-w-[26ch] shrink-[10] items-center gap-1 rounded px-1 py-0.5 font-mono text-xs text-foreground hover:bg-foreground/6 focus-visible:outline-2"
     aria-expanded={open}
     aria-controls="em-worktree-panel"
     title={worktree.branch}
@@ -80,6 +80,8 @@ export function WorktreePanel({
 
   async function handleRemove() {
     if (removing) return
+    // The button is disabled while the question is open, and a disabled button loses the focus.
+    const button = document.activeElement
     setRemoving(true)
     setError('')
     try {
@@ -88,7 +90,7 @@ export function WorktreePanel({
         ? `Worktree removed. Branch ${res.branch} was kept.`
         : `Worktree removed. Branch ${res.branch} was removed because it had no commits of its own.`
       setRemovedNotice(message)
-      focusNext('.em-worktree-notice, .em-controls')
+      focusNext('.em-worktree-notice', button)
       onClose(false)
       onRunChanged()
     } catch (err) {
@@ -102,14 +104,14 @@ export function WorktreePanel({
 
   if (worktree.missing) {
     if (!removedNotice) return null
-    return <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground max-[701px]:py-2" role="status" tabIndex={-1}>
+    return <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground before:hidden max-[701px]:py-2" role="status" tabIndex={-1}>
       {removedNotice}
     </div>
   }
 
   if (!open) {
     if (!removedNotice) return null
-    return <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground max-[701px]:py-2" role="status" tabIndex={-1}>
+    return <div className="em-worktree-notice flex flex-none items-center px-4 py-2.5 text-[13px] text-foreground before:hidden max-[701px]:py-2" role="status" tabIndex={-1}>
       {removedNotice}
     </div>
   }

@@ -108,12 +108,14 @@ test('Remove worktree disables while running, handles kept/removed branch, decli
   render(<Harness detail={makeDetail()} onRunChanged={onRunChanged} />)
   fireEvent.click(screen.getByRole('button', { name: 'vela/feature-review-runwt1' }))
   const removeBtn = screen.getByRole('button', { name: 'Remove worktree' }) as HTMLButtonElement
+  removeBtn.focus()
   fireEvent.click(removeBtn)
   expect(removeBtn.disabled).toBe(true)
   expect(removeBtn.getAttribute('aria-busy')).toBe('true')
 
   finish({ branch: 'vela/feature-review-runwt1', branchKept: true })
-  await screen.findByText('Worktree removed. Branch vela/feature-review-runwt1 was kept.')
+  const removed = await screen.findByText('Worktree removed. Branch vela/feature-review-runwt1 was kept.')
+  expect(document.activeElement).toBe(removed)
   expect(onRunChanged).toHaveBeenCalledTimes(1)
 
   // Removed branch message.

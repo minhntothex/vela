@@ -221,9 +221,9 @@ function Storage() {
       <div className="border-b border-border px-4 py-3">
         <LoadState query={worktrees} name="worktree storage" skeleton={<Skeleton shape="lines" count={1} />}>
           {data => <div className="flex flex-col items-start gap-2">
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="grid w-full grid-cols-[150px_minmax(0,1fr)] gap-x-4 text-xs">
               <span className="text-muted-foreground">Worktrees</span>
-              <span className={data.count > 0 ? 'font-mono text-xs' : 'text-xs text-muted-foreground'}>
+              <span className={data.count > 0 ? 'font-mono' : 'text-muted-foreground'}>
                 {data.count === 0
                   ? 'No worktrees.'
                   : `${data.count === 1 ? '1 worktree' : `${data.count} worktrees`} · ${bytes(data.bytes)}`}
