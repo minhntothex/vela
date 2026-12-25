@@ -58,7 +58,7 @@ The separate VelaE2E instance from the source tree of `f1a441a` was idle on exec
 
 ## Redesigned interface
 
-These passes ran before the [Console look](design/ui-redesign/console.md) replaced the first redesign, which changed fonts, colors and page layouts. They are not measurements of the current look.
+These passes ran before the [Console look](design/ui-redesign/console.md) replaced the first redesign, which changed fonts, colors and page layouts. The [current look](#current-look) was measured after them.
 
 On 2026-12-24 the v2.0.0 interface at `bf2d73b` completed four passes of the [native harness](../cmd/desktop/PROFILE.md) on the same Intel Mac, with a load average near 5 and the Mac in use. Each pass had the same work as above.
 
@@ -70,6 +70,20 @@ On 2026-12-24 the v2.0.0 interface at `bf2d73b` completed four passes of the [na
 | 4 | 1285 | 36 | 43 | 18 / 93 | 59.30 |
 
 Earlier passes found a fault: the log stopped following its tail when its area grew, for example after **Load older** went away. It is fixed in `bf2d73b`. Before the four passes, four others gave no result within their time limit. The cause is not confirmed; WebKit stops drawing a covered window, and the Mac was in use. For the four passes the harness had a temporary shorter limit and a fallback report of the window's state, which was never needed. Pass 1 also counted frames.
+
+### Current look
+
+On 2026-12-25 the v2.0.0 interface at `92f14a2` completed all five passes on the same Intel Mac with the Mac in use and a load average between 3.5 and 6.7. Each pass had the same work as above.
+
+| Pass | Connected (ms) | Interaction p95 (ms) | Log p95 (ms) | Frame p95 / max (ms) | FPS |
+|---|---:|---:|---:|---:|---:|
+| 1 | 1148 | 39 | 44 | 22 / 136 | 56.30 |
+| 2 | 1168 | 50 | 44 | 18 / 111 | 58.81 |
+| 3 | 940 | 49 | 43 | 25 / 180 | 54.17 |
+| 4 | 994 | 36 | 44 | 18 / 113 | 57.20 |
+| 5 | 1306 | 39 | 44 | 18 / 113 | 59.30 |
+
+Interaction and log latency meet their budgets. "Connected" is not a cold launch, which was not measured again. Scrolling stays under the 60 FPS goal, with lower values than the first redesign in most passes. Other programs were using the processor, so this does not show whether the look costs frames. The interface before the redesign gave no result to compare: both of its passes ended without a complete report. Three passes the evening before ran out of time because the screen was locked.
 
 ## Headless measurements
 

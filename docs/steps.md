@@ -225,7 +225,7 @@ For v1.4.3. The Codex adapter refuses any message over 256 KiB, in both directio
 
 ## UI redesign
 
-For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui-redesign` branch, which merges into `main` after U24 and the user's agreement.
+For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). It was built on the `ui-redesign` branch and merged into `main` on 2026-12-25, after the user agreed.
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
@@ -252,4 +252,4 @@ For v2.0.0. [Delivery plan](design/ui-redesign/plan.md). Work happens on the `ui
 | U21 | C4 | U19 | Executions and Overview show runs in columns that line up, with the reason of a failed run. | Accepted in `b01da65` |
 | U22 | C4 | U21 | The workflow list, editor, YAML view and Run dialog follow the Console look. | Accepted in `1a82555` |
 | U23 | C3 | U20 | Projects, Agents and Settings follow the Console look. | Accepted in `a4d8fab` |
-| U24 | C4 | U22, U23 | Documentation matches, and all checks of U9 pass again, with the performance profile. | Merged at `92f14a2`. Go tests, 322 interface tests and the four window smokes pass. The performance profile waits for an unlocked screen. |
+| U24 | C4 | U22, U23 | Documentation matches, and all checks of U9 pass again, with the performance profile. | Merged at `92f14a2`. Go tests, 322 interface tests and the four window smokes pass. The [performance profile](perf.md#redesigned-interface) meets the budgets, except that log scrolling stays just under 60 FPS. |

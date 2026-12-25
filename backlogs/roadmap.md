@@ -54,7 +54,7 @@ Fixes only. See the [steps](../docs/steps.md#long-codex-messages-and-steady-inte
 
 ## v3.0.0
 
-- [AGY adapter](agy-adapter.md). Trials come first, when the account has quota again. They decide whether it can move ahead of v2.0.0.
+- [AGY adapter](agy-adapter.md). Trials come first, when the account has quota again. They decide whether it is built.
 
 
 ## Next

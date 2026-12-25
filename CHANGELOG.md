@@ -2,6 +2,44 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v2.0.0 (2026-12-25)
+
+- Vela has a new look, in light and dark. Amber marks what waits for you and blue marks what is running, and lists name each state with an icon and a word. The fonts ship with the app, and paths, commands, logs and times are set in a fixed-width type.
+- The run page shows a strip with a named cell for each step, and counts of completed, failed and skipped steps. A waiting approval, question, permission request or loop limit appears above the steps.
+- Lists have lined-up columns. In Executions the filters and paging stay in place while the table scrolls. Overview and Executions no longer show run IDs; the run page does.
+- You no longer select a project first. Choose **Run** on a workflow and pick the project there. Each run belongs to the project it was started in, so you can control runs of several projects without switching. The Git branch is no longer shown.
+- The workflow page is rebuilt around its steps, with a **Form** and **YAML** switch and **Workflow settings**. Changing a step ID updates the references to it. Prompt files are not changed; Vela warns you to update them.
+- To reorder steps, press **Edit steps** and drag, or use ⌥ ↑ and ⌥ ↓. The Move up and Move down buttons are gone.
+- Import, Duplicate, Export and Delete open dialogs over the workflow list.
+- A workflow can have a description of up to 500 characters.
+- While a page loads, it shows the shape of its content. A failed load says what could not load and offers **Try again**.
+- Projects show their own logo when the folder has one. Nothing is fetched from the network.
+- MCP servers are chosen one by one, for Codex and Claude Code, and the run preview names them. A profile you saved with MCP servers on still loads every server.
+- A new profile loads the project's instructions, and a new Codex profile also loads skills. The agent reads them from the folder in the first run, so turn the switches off for a folder you do not trust. Profiles you already have keep their settings.
+- The confirmation before a run names the project.
+- ⌘B collapses the sidebar. The sidebar shows the version, and the theme is chosen in Settings.
+- Keyboard focus stays on a control after dialogs, menus, deletions and retries, and control borders are stronger.
+- A failed export now says whether the file could not be written or no location was given.
+
+The local database is updated to number 12, and v1.4.3 and earlier refuse to open it. Before you update, quit Vela and copy `~/Library/Application Support/Vela`. A workflow YAML with a description is also refused by v1.4.3 and earlier.
+
+Known limits:
+
+- Commands that Claude Code runs have no sandbox. They use your account's access and your shell setup.
+- One denied request fails the step, even if Claude Code finishes its answer.
+- Your personal `~/.codex/AGENTS.md` always applies to Codex.
+- An earlier step can change `.mcp.json`, and a later Claude step with **MCP servers** on starts what it then says for the servers the profile uses.
+- When a Claude step is given at least one MCP server, Vela refuses a prompt that starts with `/`, including a path.
+- With **Every server**, Codex may start servers that are not in your `mcp_servers` table, such as the one for its apps. Their calls do not ask.
+- Servers of Codex plugins and apps cannot be chosen one by one.
+- Choosing MCP servers one by one was checked with stand-in CLIs, not in a real turn.
+- A prompt of 1 MiB costs about 275,000 input tokens.
+- A single message over 8 MiB from Codex, or over 1 MiB from Claude Code, still ends the attempt as uncertain.
+- If your shell takes longer than 10 seconds or fails, Vela keeps the short `PATH`. Open Vela from a terminal instead.
+- After you install a tool into a new folder, quit Vela and open it again.
+- A logo you change inside a project folder shows after Vela is opened again.
+- The new interface has not been checked with VoiceOver.
+
 ## v1.4.3 (2026-12-23)
 
 - Fixed: a Codex step with a long prompt failed before anything was sent, and its attempt was left uncertain, so it could not be retried. Vela now sends every prompt it can resolve, up to 1 MiB. Codex 0.180.0 was tried with real turns of 300 KiB and 1 MiB. See the [checks](docs/evidence/v1.4.0-capabilities.md#prompt-size-with-codex-01800).
