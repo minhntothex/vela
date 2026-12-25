@@ -33,6 +33,6 @@ The preview and the confirmation name the continued step: **Continues the sessio
 
 The prompt that Vela records is still complete for the attempt. The history before it is identified by the source attempt, whose log Vela keeps.
 
-## Before building
+## Permissions
 
-One trial for each agent: a source session that could write, continued by a read-only step, must not be able to write. If that fails for an agent, the feature is refused for that agent.
+The continued session gets the tools and the sandbox of its own step. In the trials a read-only continuation of a session that had written files could not write, with both agents. For Codex this rests on the sandbox that the fork reports, which the adapter checks as it does for a new thread.
