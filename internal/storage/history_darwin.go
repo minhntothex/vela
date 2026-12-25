@@ -88,9 +88,10 @@ type HistoryPage struct {
 
 // WorktreeSummary is the static worktree identity stored with a run.
 type WorktreeSummary struct {
-	Folder string `json:"folder"`
-	Branch string `json:"branch"`
-	Base   string `json:"base"`
+	Folder  string `json:"folder"`
+	Branch  string `json:"branch"`
+	Base    string `json:"base"`
+	Missing bool   `json:"missing,omitempty"`
 }
 
 // RunDetail is a consistent transactional snapshot of one run at LastSequence.

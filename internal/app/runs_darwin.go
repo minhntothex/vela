@@ -41,6 +41,9 @@ type Runs struct {
 	onAutoResumeChange func(runID string)
 	onAutoResumeDrop   func(runID string, sequence int64, reason string)
 	worktreesDir       string
+	confirmWorktree    func(context.Context, WorktreeConfirm) bool
+	openFolder         func(path string) error
+	removing           map[string]context.CancelFunc
 	closing            bool
 	wg                 sync.WaitGroup
 }
@@ -244,6 +247,7 @@ func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context
 		autoResume:         make(map[string]*autoResumePlan),
 		autoResumeSettling: make(map[string]bool),
 		autoResumeInFlight: make(map[string]bool),
+		removing:           make(map[string]context.CancelFunc),
 	}
 }
 
@@ -585,9 +589,13 @@ func ShutdownRuns(r *Runs) {
 	clear(r.confirmed)
 	clear(r.autoResume)
 	active := maps.Clone(r.active)
+	removing := maps.Clone(r.removing)
 	r.mu.Unlock()
 	for token := range active {
 		_ = r.CancelRun(context.Background(), token)
+	}
+	for _, cancel := range removing {
+		cancel()
 	}
 	r.wg.Wait()
 }

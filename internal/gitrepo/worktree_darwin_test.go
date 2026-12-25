@@ -339,3 +339,72 @@ func TestOpenSparseAndHasDirFile(t *testing.T) {
 	git(t, dir, "sparse-checkout", "set", "sub")
 	wantError(t, errorOf(Open(ctx, dir)), ErrSparse, "")
 }
+
+func TestAtRiskAndRemoveSubmodulesAndDetachedCommits(t *testing.T) {
+	ctx := context.Background()
+	root := hermetic(t)
+	subSrc := newRepo(t, filepath.Join(root, "subsrc"), map[string]string{"s.txt": "v1\n"})
+	otherSrc := newRepo(t, filepath.Join(root, "othersrc"), map[string]string{"o.txt": "v1\n"})
+	dir := newRepo(t, root, map[string]string{"a.txt": "a\n"})
+	git(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", subSrc, "libs/checked")
+	git(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", otherSrc, "libs/uninit")
+	git(t, dir, "commit", "-qm", "add submodules")
+
+	wt := addWorktree(t, root, dir)
+	// Initialize only libs/checked in the worktree; leave libs/uninit not checked out.
+	git(t, wt.Root, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q", "libs/checked")
+
+	losses, err := AtRisk(ctx, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if losses.Submodules.Total != 1 || len(losses.Submodules.Paths) != 1 || losses.Submodules.Paths[0] != "libs/checked" {
+		t.Fatalf("submodules = %+v", losses.Submodules)
+	}
+	if losses.BranchStays || losses.DetachedCommits != 0 {
+		t.Fatalf("losses = %+v", losses)
+	}
+
+	// Making a commit inside the checked-out submodule changes the digest and refuses Remove.
+	subDir := filepath.Join(wt.Root, "libs", "checked")
+	write(t, filepath.Join(subDir, "s.txt"), "v2\n")
+	git(t, subDir, "add", "s.txt")
+	git(t, subDir, "commit", "-qm", "sub commit")
+
+	if _, err := Remove(ctx, wt, losses); err == nil {
+		t.Fatal("Remove after submodule commit succeeded, want ErrLossesChanged")
+	} else {
+		wantError(t, err, ErrLossesChanged, "")
+	}
+	if _, err := os.Stat(filepath.Join(subDir, "s.txt")); err != nil {
+		t.Fatalf("submodule file disappeared after refused Remove: %v", err)
+	}
+
+	// Detached HEAD commit not on the branch is reported in DetachedCommits.
+	git(t, wt.Root, "checkout", "-q", "--detach", "HEAD")
+	git(t, wt.Root, "commit", "-q", "--allow-empty", "-m", "detached work")
+	losses2, err := AtRisk(ctx, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if losses2.DetachedCommits != 1 || losses2.BranchStays {
+		t.Fatalf("detached losses = %+v", losses2)
+	}
+	if losses2.Commits != 0 {
+		t.Fatalf("a detached commit counts as kept with the branch: %+v", losses2)
+	}
+	git(t, wt.Root, "branch", "keep")
+	if held, err := AtRisk(ctx, wt); err != nil || held.DetachedCommits != 0 {
+		t.Fatalf("a commit on another branch counts as lost: %+v, %v", held, err)
+	}
+	git(t, wt.Root, "branch", "-q", "-D", "keep")
+
+	// Fresh Remove with updated losses removes the worktree and its unused branch.
+	kept, err := Remove(ctx, wt, losses2)
+	if err != nil || kept {
+		t.Fatalf("Remove = kept=%t err=%v", kept, err)
+	}
+	if _, err := os.Lstat(wt.Root); !os.IsNotExist(err) {
+		t.Fatalf("worktree stayed: %v", err)
+	}
+}
