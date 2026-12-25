@@ -265,6 +265,9 @@ func (r *Runs) AutoResumeStatus(ctx context.Context, runID string) (AutoResumeSt
 	if runID == "" {
 		return AutoResumeStatus{}, errInvalid
 	}
+	if r.isTestRun(ctx, runID) {
+		return AutoResumeStatus{}, errStepTestRefusal
+	}
 	c, err := r.m.db.LoadCheckpoint(ctx, runID)
 	if err != nil {
 		return AutoResumeStatus{}, mapSafeError(err, errStore)
@@ -322,6 +325,9 @@ func (r *Runs) CancelAutoResume(ctx context.Context, runID string) error {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
 		return errInvalid
+	}
+	if r.isTestRun(ctx, runID) {
+		return errStepTestRefusal
 	}
 	var cb func(string)
 	changed := false

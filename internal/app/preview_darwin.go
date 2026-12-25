@@ -36,8 +36,10 @@ type RunRequest struct {
 	// usage limit resets, up to 3 times.
 	AutoResume bool `json:"autoResume,omitempty"`
 	// Worktree runs the workflow in its own Git worktree.
-	Worktree bool   `json:"worktree,omitempty"`
-	runID    string // Set by PreviewRun or planExisting for branch/folder naming.
+	Worktree bool `json:"worktree,omitempty"`
+	// Test runs a single step of the workflow with sample values.
+	Test  *StepTestRequest `json:"test,omitempty"`
+	runID string           // Set by PreviewRun or planExisting for branch/folder naming.
 }
 
 type StepPreview struct {
@@ -76,6 +78,7 @@ type RunPreview struct {
 	Bypasses           []ApprovalBypass `json:"bypasses,omitempty"`
 	AutoResume         bool             `json:"autoResume,omitempty"`
 	Worktree           *WorktreePreview `json:"worktree,omitempty"`
+	Test               *TestPreview     `json:"test,omitempty"`
 	Warning            string           `json:"-"` // shown only in the native confirmation
 }
 
@@ -321,7 +324,20 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	if !m.public(req.Inputs) {
 		return nil, errors.New("Remove credentials from run inputs.")
 	}
-	v, err := m.prepareFrom(ctx, req.ProjectID, req.WorkflowID, req.Inputs, false, prior.definition)
+	if req.Test != nil {
+		if req.AutoResume {
+			return nil, errTestAutoResume
+		}
+		for _, value := range req.Test.Samples {
+			if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+				return nil, errSampleUTF8
+			}
+		}
+		if !m.public(req.Test.Samples) {
+			return nil, errSampleCredential
+		}
+	}
+	v, err := m.prepareFrom(ctx, req.ProjectID, req.WorkflowID, req.Inputs, req.Test != nil, prior.definition)
 	if err != nil {
 		if err.Error() == "check required inputs and workspace prompt files" {
 			w, readErr := m.GetWorkflow(ctx, req.WorkflowID)
@@ -362,6 +378,14 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	if err != nil {
 		return nil, err
 	}
+	if req.Test != nil {
+		derived, testFrozen, err := workflow.FreezeTest(v.review.Workflow.Definition, v.frozen, req.Test.StepID, req.Inputs, req.Test.Samples)
+		if err != nil {
+			return nil, mapStepTestError(err)
+		}
+		v.definition = derived
+		v.frozen = testFrozen
+	}
 	v.frozen.UIStart = true
 	projectWorkspace := v.frozen.Workspace
 	l := &launchPlan{prepared: v, settings: settings, adapters: make(stepAdapters), binaries: make(map[string]os.FileInfo)}
@@ -389,7 +413,15 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	if err := m.checkChoices(d, req.ModelChoices); err != nil {
 		return nil, err
 	}
-	l.protected = protectedPaths(d, v.frozen, prior.frozen)
+	protectedDef := d
+	if req.Test != nil {
+		protectedDef = v.review.Workflow.Definition
+	}
+	l.protected = protectedPaths(protectedDef, v.frozen, prior.frozen)
+	if req.Test != nil {
+		tp := testPreviewOf(v.review.Workflow.Definition, req.Test.StepID)
+		l.preview.Test = &tp
+	}
 	f := forecast(d, v.frozen, prior)
 	l.preview.Conditions, l.preview.Bypasses = f.conditions, f.bypasses
 	l.preview.Warning = bypassNotice(f.bypasses)
@@ -416,8 +448,10 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		return false
 	}
 	origins := d.Origins()
-	for _, loop := range v.review.Workflow.Definition.Loops {
-		l.preview.Loops = append(l.preview.Loops, LoopPreview{loop.ID, loop.First, loop.Last, loop.MaxRounds})
+	if req.Test == nil {
+		for _, loop := range v.review.Workflow.Definition.Loops {
+			l.preview.Loops = append(l.preview.Loops, LoopPreview{loop.ID, loop.First, loop.Last, loop.MaxRounds})
+		}
 	}
 	unfinished := false
 	needsClaudeMCP := false

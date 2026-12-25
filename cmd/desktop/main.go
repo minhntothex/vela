@@ -81,7 +81,30 @@ func probeMessage(agent, path string, names bool) (title, action, message string
 
 // confirmMessage is the text the native dialog shows before trust or a run.
 func confirmMessage(review app.Review, preview app.RunPreview, start bool) string {
-	lines := []string{review.Workflow.Definition.Name, "Project · " + review.Project.Name}
+	var lines []string
+	if tp := preview.Test; tp != nil {
+		lines = append(lines, "Test of step "+sanitizeLine(tp.Step, 200))
+	}
+	lines = append(lines, review.Workflow.Definition.Name, "Project · "+review.Project.Name)
+	if start && preview.Test != nil {
+		tp := preview.Test
+		if len(tp.Conditions) > 0 {
+			conds := make([]string, len(tp.Conditions))
+			for i, c := range tp.Conditions {
+				conds[i] = c.Ref + " " + c.Test
+			}
+			lines = append(lines, "Conditions not evaluated: "+boundedNames(conds, len(conds)))
+		}
+		if tp.Loop != "" {
+			lines = append(lines, "Belongs to loop "+sanitizeLine(tp.Loop, 200)+" · runs once")
+		}
+		if len(tp.EarlierApprovals) > 0 {
+			lines = append(lines, "Earlier approvals not asked: "+boundedNames(tp.EarlierApprovals, len(tp.EarlierApprovals)))
+		}
+		if tp.StartsNewSession {
+			lines = append(lines, "Starts a new session")
+		}
+	}
 	if wt := preview.Worktree; wt != nil {
 		if wt.New {
 			short := wt.Base
@@ -530,6 +553,7 @@ func main() {
 			desc := desktop.RunDescriptor{
 				WorkflowName: snap.WorkflowName,
 				ProjectName:  snap.ProjectName,
+				TestStep:     snap.TestStep,
 				Status:       string(snap.Status),
 			}
 			if snap.NextStep >= 0 && snap.NextStep < len(snap.Steps) {
