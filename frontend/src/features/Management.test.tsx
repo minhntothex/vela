@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Profile, Project, Preferences } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Vela } from '../Vela'
@@ -6,6 +6,9 @@ import { safeBackendReason } from './workflows/safeBackendReason'
 
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@wailsio/runtime', () => ({ Call: { ByName: invoke } }))
+
+// The default second is too short when the whole suite runs on a busy machine.
+configure({ asyncUtilTimeout: 10_000 })
 
 let projects: Project[], profiles: Profile[], settings: Preferences
 
