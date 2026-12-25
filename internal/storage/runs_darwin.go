@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -151,6 +152,12 @@ func (s *Store) FinishConditionalPending(ctx context.Context, runID, stepID stri
 	return err
 }
 
+// UsageLimitError marks the definite failure of an attempt at a subscription
+// limit. Its text is the reason when the provider gave no message.
+type UsageLimitError struct{ Limit executor.UsageLimit }
+
+func (UsageLimitError) Error() string { return "Usage limit reached" }
+
 // AttemptReason accepts only fixed categories and redacted provider errors.
 func AttemptReason(status Status, cause error) string {
 	switch {
@@ -171,6 +178,10 @@ func AttemptReason(status Status, cause error) string {
 		var provider redact.ProviderError
 		if status == Failed && errors.As(cause, &provider) && provider.Error() != "" {
 			return provider.Error()
+		}
+		var limit UsageLimitError
+		if status == Failed && errors.As(cause, &limit) {
+			return limit.Error()
 		}
 		return "failed"
 	}
@@ -193,8 +204,12 @@ type OutcomeOptions struct {
 	Workspace workspace.Fingerprint
 	Uncertain bool
 	AutoRetry bool
-	decision  *ConditionDecision
-	sequence  int64
+	// PauseAtLimit returns a step stopped by a usage limit to pending and
+	// pauses its run, so that Resume accepts it.
+	PauseAtLimit bool
+	limit        executor.UsageLimit // Of a UsageLimitError cause.
+	decision     *ConditionDecision
+	sequence     int64
 }
 
 func (s *Store) CommitOutcome(ctx context.Context, key executor.AttemptKey, status Status, cause error, outputs []artifacts.Metadata, opt OutcomeOptions) (Status, error) {
@@ -212,6 +227,10 @@ func (s *Store) CommitOutcome(ctx context.Context, key executor.AttemptKey, stat
 		}
 	default:
 		return "", ErrStale
+	}
+	var limit UsageLimitError
+	if errors.As(cause, &limit) {
+		opt.limit = limit.Limit
 	}
 	return s.transition(ctx, key, status, AttemptReason(status, cause), outputs, opt)
 }
@@ -321,6 +340,7 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 			return "", ErrStale
 		}
 	}
+	limited := false // The finished attempt stays recorded as stopped by a limit.
 	switch {
 	case finishing:
 		if request == CancelRequested && reason != "cleanup failed" {
@@ -329,8 +349,25 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		if current != Running {
 			return "", ErrStale
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?,uncertain=?
-   WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, opt.Uncertain || reason == "cleanup failed" || reason == "timeout" || status == Interrupted, k.RunID, k.StepID, k.AttemptID)
+		uncertain := opt.Uncertain || reason == "cleanup failed" || reason == "timeout" || status == Interrupted
+		var kindOfLimit executor.LimitKind
+		var resetsMS int64
+		changed := false
+		// A cancelled or uncertain attempt is not one to resume.
+		if limited = status == Failed && !uncertain && opt.limit.Kind != ""; limited {
+			kindOfLimit = opt.limit.Kind
+			if !opt.limit.ResetsAt.IsZero() {
+				resetsMS = opt.limit.ResetsAt.UnixMilli()
+			}
+			// The stored hash is still the one from before this attempt.
+			var before []byte
+			if err := tx.QueryRowContext(ctx, "SELECT workspace_hash FROM workflow_runs WHERE run_id=?", k.RunID).Scan(&before); err != nil {
+				return "", err
+			}
+			changed = opt.Workspace == (workspace.Fingerprint{}) || !bytes.Equal(before, opt.Workspace[:])
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE step_attempts SET status=?,reason=?,uncertain=?,limit_kind=?,limit_resets_ms=?,limit_changed_workspace=?
+   WHERE run_id=? AND step_id=? AND attempt_id=?`, status, reason, uncertain, kindOfLimit, resetsMS, changed, k.RunID, k.StepID, k.AttemptID)
 		if err == nil && status == Completed {
 			err = insertArtifacts(ctx, tx, k, declarations, outputs)
 		}
@@ -385,6 +422,20 @@ func (s *Store) transition(ctx context.Context, k executor.AttemptKey, status St
 		}
 	}
 
+	// Unlike an automatic retry, this also ends a requested pause.
+	if limited && opt.PauseAtLimit {
+		if err = resetFailed(ctx, tx, &emitted, k.RunID, k.StepID); err != nil {
+			return "", err
+		}
+		if err = setRunStatus(ctx, tx, &emitted, k.RunID, Paused); err != nil {
+			return "", err
+		}
+		if err = tx.Commit(); err != nil {
+			return "", err
+		}
+		s.emitEvents(emitted)
+		return Paused, nil
+	}
 	if finishing && status == Failed && reason != "cleanup failed" && reason != "timeout" && opt.AutoRetry && !opt.Uncertain && request == Running {
 		if err = resetFailed(ctx, tx, &emitted, k.RunID, k.StepID); err != nil {
 			return "", err

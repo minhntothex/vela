@@ -62,6 +62,9 @@ type ControlPreview struct {
 	// ModelChoices holds, by source step ID, the models and efforts that a
 	// rerun or a run again keeps from this run. They cannot be edited here.
 	ModelChoices map[string]ModelChoice `json:"modelChoices,omitempty"`
+	// UsageLimit is what a resume of a run paused at a usage limit passes. Its
+	// reset time stays a number, for the page to show in the user's time zone.
+	UsageLimit *storage.UsageLimit `json:"usageLimit,omitempty"`
 }
 
 // StepControlRequest binds a retry or skip request to a specific checkpoint sequence.
@@ -481,6 +484,9 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 				out.Summary = fmt.Sprintf("Resume to finish loop %s without repeating completed earlier steps.", loopOf(detail.Steps, steps[c.NextStep].ID))
 			} else {
 				out.Summary = fmt.Sprintf("Resume from step %s without repeating completed earlier steps.", name(steps[c.NextStep].ID))
+			}
+			if out.UsageLimit = detail.UsageLimit; out.UsageLimit != nil && out.UsageLimit.ChangedWorkspace {
+				out.Summary += " The attempt that hit the usage limit changed files, and those changes stay."
 			}
 			break
 		}

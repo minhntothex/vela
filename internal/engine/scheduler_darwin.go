@@ -367,7 +367,12 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 		}
 		_, outputFailure := artifacts.OutputFailure(err)
 		options := storage.OutcomeOptions{Workspace: fp, Uncertain: scanErr != nil || errors.Is(err, executor.ErrCleanup) || err != nil && !errors.Is(err, errDefiniteFailure) && !outputFailure}
-		if status == Failed && !options.Uncertain && step.Retry != nil && len(record.Attempts) < step.Retry.MaxAttempts &&
+		// A limit pauses for Resume instead of retrying. A step that an approval
+		// protects cannot be run again in place, so it stays failed.
+		var limit storage.UsageLimitError
+		limited := status == Failed && !options.Uncertain && errors.As(err, &limit)
+		options.PauseAtLimit = limited && !protected(d, step.ID)
+		if status == Failed && !options.Uncertain && !limited && step.Retry != nil && countedAttempts(record.Attempts) < step.Retry.MaxAttempts &&
 			ctx.Err() == nil && s.Repeatable != nil && s.Repeatable(out.ID, d.SourceID(step.ID)) && !protected(d, step.ID) {
 			prior, readErr := s.Snapshots.LoadCheckpoint(ctx, out.ID)
 			options.AutoRetry = readErr == nil && prior.Workspace == fp
@@ -384,8 +389,16 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 			err = errors.Join(context.Canceled, err)
 		}
 		record.Status, latest.Status = status, status
+		if limited && status == Failed {
+			latest.UsageLimit = limit.Limit.Kind
+		}
 		if err != nil {
 			latest.Reason = storage.AttemptReason(status, err)
+			// Paused at a usage limit: the run waits for Resume.
+			if runStatus == Paused {
+				record.Status, out.Status = Pending, Paused
+				return out, nil
+			}
 			if runStatus == Running && options.AutoRetry {
 				record.Status = Pending
 				prepared = nil
@@ -407,6 +420,17 @@ func (s *Scheduler) dispatch(ctx context.Context, snap storage.RunSnapshot, out 
 	}
 	out.Status = Completed
 	return out, nil
+}
+
+// countedAttempts leaves out the ones a usage limit stopped: they use none of
+// the configured attempts.
+func countedAttempts(attempts []Attempt) (n int) {
+	for _, a := range attempts {
+		if a.UsageLimit == "" {
+			n++
+		}
+	}
+	return n
 }
 
 func (out *Execution) finishPending(ctx context.Context, store *storage.Store, record *StepRun, status Status, cause error) (Execution, error) {
@@ -548,7 +572,8 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 			}
 			return nil, errorStatus(err), err
 		}
-		if result.Status == executor.Failed && diagnostic.Error() == "" {
+		// A limit without a message has a fixed reason of its own.
+		if result.Status == executor.Failed && diagnostic.Error() == "" && result.UsageLimit.Kind == "" {
 			diagnostic = redact.Provider(result.Reason, secrets...)
 			result.Reason = "" // Never propagate the unsanitized fallback.
 		}
@@ -574,8 +599,18 @@ func (s *Scheduler) execute(ctx context.Context, step workflow.Step, attempt exe
 		return nil, Failed, errors.New("unsupported execution step")
 	}
 	recordLogErr(logWriter.Close())
-	if err := ctx.Err(); err != nil {
+	// A limit the provider reported stays definite when the deadline passes
+	// after it. A cancel still wins.
+	limit := result.UsageLimit
+	if err := ctx.Err(); err != nil && (limit.Kind == "" || !errors.Is(err, context.DeadlineExceeded)) {
 		return nil, errorStatus(err), err
+	}
+	if limit.Kind != "" {
+		err = fmt.Errorf("%w: %w", errDefiniteFailure, storage.UsageLimitError{Limit: limit})
+		if diagnostic.Error() != "" {
+			err = fmt.Errorf("%w: %w", err, diagnostic)
+		}
+		return nil, Failed, err
 	}
 	if result.Status != executor.Completed {
 		err = fmt.Errorf("%s: %s", result.Status, result.Reason)

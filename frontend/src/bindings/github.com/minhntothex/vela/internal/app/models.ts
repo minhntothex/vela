@@ -105,6 +105,12 @@ export interface ControlPreview {
      * rerun or a run again keeps from this run. They cannot be edited here.
      */
     "modelChoices"?: { [_ in string]?: ModelChoice } | null;
+
+    /**
+     * UsageLimit is what a resume of a run paused at a usage limit passes. Its
+     * reset time stays a number, for the page to show in the user's time zone.
+     */
+    "usageLimit"?: storage$0.UsageLimit | null;
 }
 
 /**
