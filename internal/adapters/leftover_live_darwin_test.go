@@ -33,7 +33,10 @@ func TestLiveCancelLeavesNoCommand(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	adapter := claude.Adapter{Transport: transport, Model: "claude-haiku-5-5", Effort: "medium", Level: claude.RunCommands,
-		Ask: func(_ context.Context, _ executor.AttemptKey, id, text string) bool { t.Log("asked", text); return true }}
+		Ask: func(_ context.Context, _ executor.AttemptKey, id, text string) bool {
+			t.Log("asked", text)
+			return true
+		}}
 	started := make(chan struct{})
 	go func() {
 		defer close(started)
