@@ -42,7 +42,7 @@ function ResultBanner({ outcome }: { outcome: PublishOutcome }) {
   useLayoutEffect(() => box.current?.focus(), [outcome])
   if (outcome.kind === 'commit') {
     const { branch, remote, result } = outcome
-    return <div ref={box} className="rounded-xl border border-border bg-card px-4 py-3 text-[13px] before:hidden" role="status" tabIndex={-1}>
+    return <div ref={box} className="block rounded-xl border border-border bg-card px-4 py-3 text-[13px] before:hidden" role="status" tabIndex={-1}>
       <p className="m-0 font-medium">
         Committed <span className="font-mono">{result.commit.slice(0, 7)}</span> on <span className="font-mono">{branch}</span>.
       </p>
@@ -64,7 +64,7 @@ function ResultBanner({ outcome }: { outcome: PublishOutcome }) {
     </div>
   }
   const { result } = outcome
-  return <div ref={box} className="rounded-xl border border-border bg-card px-4 py-3 text-[13px] before:hidden" role="status" tabIndex={-1}>
+  return <div ref={box} className="block rounded-xl border border-border bg-card px-4 py-3 text-[13px] before:hidden" role="status" tabIndex={-1}>
     {result.pushed ? (
       <p className="m-0 font-medium">
         Pushed <span className="font-mono">{result.commit.slice(0, 7)}</span> to <span className="font-mono">{result.remote}</span>.
@@ -253,7 +253,7 @@ export function ReviewPage({ runId }: { runId: string }) {
             </div>
           ) : (
             <>
-              <Section title={`Changes · ${data.filesTotal} ${data.filesTotal === 1 ? 'file' : 'files'} (+${totalAdded} −${totalRemoved})`} />
+              {data.filesTotal > 0 && <Section title={`Changes · ${data.filesTotal} ${data.filesTotal === 1 ? 'file' : 'files'} (+${totalAdded} −${totalRemoved})`} />}
               {files.length > 0 && (
                 <div className={panel}>
                   {files.map(file => (

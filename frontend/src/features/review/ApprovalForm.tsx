@@ -181,7 +181,7 @@ export function ApprovalForm({
         </Select>
       </Label>
 
-      <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+      <div className="flex flex-col gap-1.5 text-xs text-muted-foreground empty:hidden">
         {disabledRemotes.map(item => (
           <p key={item.name} className="m-0">
             <span className="font-mono text-foreground">{item.name}</span>: {item.pushReason}
