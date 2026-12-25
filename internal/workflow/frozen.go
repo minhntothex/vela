@@ -34,6 +34,16 @@ type AgentRecord struct {
 	Chosen bool `json:",omitempty"`
 }
 
+// Worktree records a run's Git worktree. Stored in Frozen so every later
+// action checks the worktree against the repository and base commit.
+type Worktree struct {
+	Project    string
+	Repository string
+	Root       string
+	Branch     string
+	Base       string
+}
+
 // Frozen holds the captured workspace, input values and prompt bytes. Prompts
 // are keyed by the ID of the enabled agent step in the reviewed definition, so
 // every round of a loop shares one, and have not had substitutions applied.
@@ -56,4 +66,6 @@ type Frozen struct {
 	// AutoResumeMax is the maximum number of automatic resumes after usage
 	// limits. Absent means automatic resume is off.
 	AutoResumeMax int `json:",omitempty"`
+	// Worktree is set when the run executes in its own Git worktree.
+	Worktree *Worktree `json:",omitempty"`
 }

@@ -350,6 +350,7 @@ func sameRemainingPlan(confirmed, current *launchPlan, from int) bool {
 	}
 	if confirmed.key != current.key || confirmed.frozen.Workspace != current.frozen.Workspace ||
 		confirmed.frozen.AutoResumeMax != current.frozen.AutoResumeMax ||
+		!reflect.DeepEqual(confirmed.frozen.Worktree, current.frozen.Worktree) ||
 		!reflect.DeepEqual(confirmed.frozen.Agents, current.frozen.Agents) {
 		return false
 	}
@@ -502,11 +503,14 @@ func (r *Runs) attemptAutoResume(ctx context.Context, runID string, sequence int
 		return
 	}
 	action := ConfirmAction{Kind: "resume"}
-	initialPlan, detail, snap, err := r.planExisting(ctx, runID, action)
+	initialPlan, detail, snap, err := r.planExisting(ctx, runID, runID, action)
 	if err != nil {
-		if errors.Is(err, ErrReviewRequired) {
+		switch {
+		case errors.Is(err, errWorktreeGone), errors.Is(err, errWorktreeCheck):
+			r.dropAutoResume(runID, sequence, err.Error(), true)
+		case errors.Is(err, ErrReviewRequired):
 			r.dropAutoResume(runID, sequence, reasonAutoResumeTrustRemoved, true)
-		} else {
+		default:
 			r.dropAutoResume(runID, sequence, reasonAutoResumePlanChanged, true)
 		}
 		return
@@ -584,6 +588,8 @@ func (r *Runs) attemptAutoResume(ctx context.Context, runID string, sequence int
 		return
 	}
 	switch {
+	case errors.Is(err, errWorktreeGone), errors.Is(err, errWorktreeCheck):
+		r.dropAutoResume(runID, sequence, err.Error(), true)
 	case errors.Is(err, workspace.ErrChanged), errors.Is(err, workspace.ErrUnverified):
 		r.dropAutoResume(runID, sequence, reasonAutoResumeWorkspaceChanged, true)
 	case errors.Is(err, errAutoResumeSurvivor):

@@ -15,6 +15,7 @@ import (
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
 	"github.com/minhntothex/vela/internal/engine"
+	"github.com/minhntothex/vela/internal/gitrepo"
 	"github.com/minhntothex/vela/internal/process"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
@@ -34,6 +35,9 @@ type RunRequest struct {
 	// AutoResume allows Vela to resume read-only steps automatically after a
 	// usage limit resets, up to 3 times.
 	AutoResume bool `json:"autoResume,omitempty"`
+	// Worktree runs the workflow in its own Git worktree.
+	Worktree bool   `json:"worktree,omitempty"`
+	runID    string // Set by PreviewRun or planExisting for branch/folder naming.
 }
 
 type StepPreview struct {
@@ -71,6 +75,7 @@ type RunPreview struct {
 	Conditions         []StepCondition  `json:"conditions,omitempty"`
 	Bypasses           []ApprovalBypass `json:"bypasses,omitempty"`
 	AutoResume         bool             `json:"autoResume,omitempty"`
+	Worktree           *WorktreePreview `json:"worktree,omitempty"`
 	Warning            string           `json:"-"` // shown only in the native confirmation
 }
 
@@ -97,11 +102,13 @@ type launchPlan struct {
 	// secrets are the values a question may not be asked about.
 	secrets []string
 	// protected lists the prompt and context files that always ask.
-	protected []string
-	preview   RunPreview
-	adapters  stepAdapters
-	binaries  map[string]os.FileInfo
-	settings  storage.Preferences
+	protected    []string
+	preview      RunPreview
+	adapters     stepAdapters
+	binaries     map[string]os.FileInfo
+	settings     storage.Preferences
+	repo         *gitrepo.Repository
+	mcpWorkspace string
 }
 
 func profileFor(s workflow.Step, p storage.Project, profiles []storage.Profile) (storage.Profile, error) {
@@ -205,7 +212,7 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 	row.Capabilities.ChangedForRun = chosen
 	// Only Claude Code's servers can be looked up without starting anything.
 	if names := row.Capabilities.MCPServerNames; s.Agent == "claude" && names != nil {
-		row.Capabilities.Notes = append(row.Capabilities.Notes, leftOut(l.preview.Workspace, names)...)
+		row.Capabilities.Notes = append(row.Capabilities.Notes, leftOut(l.mcpWorkspace, names)...)
 	}
 	row.Policy = row.Capabilities.words() + " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
 	if chosen {
@@ -356,9 +363,27 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		return nil, err
 	}
 	v.frozen.UIStart = true
+	projectWorkspace := v.frozen.Workspace
 	l := &launchPlan{prepared: v, settings: settings, adapters: make(stepAdapters), binaries: make(map[string]os.FileInfo)}
 	l.ask, l.secrets = r.askClaude, m.secrets
-	l.preview.Workspace = v.frozen.Workspace
+	l.preview.Workspace = projectWorkspace
+	l.mcpWorkspace = projectWorkspace
+	if prior.frozen != nil && prior.frozen.Worktree != nil {
+		wt := *prior.frozen.Worktree
+		l.frozen.Workspace = prior.frozen.Workspace
+		l.frozen.Worktree = &wt
+		l.preview.Worktree = &WorktreePreview{Branch: wt.Branch, Base: wt.Base, Folder: wt.Root, New: false}
+		l.mcpWorkspace = prior.frozen.Workspace
+	} else if req.Worktree {
+		repo, frozenWT, wtWorkspace, previewWT, err := planNewWorktree(ctx, r.worktreesRoot(), req.runID, v.review.Workflow.Definition.Name, projectWorkspace, v.frozen.Context)
+		if err != nil {
+			return nil, err
+		}
+		l.repo = repo
+		l.frozen.Workspace = wtWorkspace
+		l.frozen.Worktree = frozenWT
+		l.preview.Worktree = previewWT
+	}
 	d := v.definition
 	// Checked before the steps: a certainly skipped step tolerates a problem.
 	if err := m.checkChoices(d, req.ModelChoices); err != nil {
@@ -395,6 +420,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		l.preview.Loops = append(l.preview.Loops, LoopPreview{loop.ID, loop.First, loop.Last, loop.MaxRounds})
 	}
 	unfinished := false
+	needsClaudeMCP := false
 	for i, s := range d.Steps {
 		if s.Type.LoopLimit() {
 			if i >= prior.from {
@@ -425,8 +451,11 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		if problem == nil {
 			row, problem = l.configure(s, profile, chosen)
 		}
-		if problem == nil && i >= prior.from && slashPrompt(profile, s.Agent, v.frozen.Prompts[source], l.preview.Workspace) {
+		if problem == nil && i >= prior.from && slashPrompt(profile, s.Agent, v.frozen.Prompts[source], l.mcpWorkspace) {
 			problem = errSlashPrompt
+		}
+		if problem == nil && i >= prior.from && !skipped && s.Type == workflow.Agent && s.Agent == "claude" && profile.MCPServers {
+			needsClaudeMCP = true
 		}
 		if len(origins) > 0 {
 			row.SourceID, row.Loop, row.Round = origins[i].SourceID, origins[i].Loop, origins[i].Round
@@ -500,6 +529,11 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	}
 	if len(l.preview.Steps) == 0 {
 		return nil, errors.New("Enable an agent or command step before running.")
+	}
+	if needsClaudeMCP && l.repo != nil {
+		if err := checkWorktreeMCP(ctx, *l.repo, projectWorkspace); err != nil {
+			return nil, err
+		}
 	}
 	if !m.public(l.preview) {
 		return nil, errInvalid

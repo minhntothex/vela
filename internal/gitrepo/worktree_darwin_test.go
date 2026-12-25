@@ -298,3 +298,44 @@ func TestBranchName(t *testing.T) {
 		git(t, root, "check-ref-format", "refs/heads/"+name)
 	}
 }
+
+func TestOpenSparseAndHasDirFile(t *testing.T) {
+	ctx := context.Background()
+	root := hermetic(t)
+	dir := newRepo(t, root, map[string]string{"sub/keep.txt": "ok\n", "plain.txt": "p\n"})
+	repo, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		dir  string
+		want bool
+	}{
+		{"", true},
+		{".", true},
+		{"sub", true},
+		{"plain.txt", false},
+		{"missing", false},
+	} {
+		got, err := HasDir(ctx, repo, repo.Head, tc.dir)
+		if err != nil || got != tc.want {
+			t.Fatalf("HasDir(%q) = %t, %v; want %t", tc.dir, got, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		file string
+		want bool
+	}{
+		{"sub/keep.txt", true},
+		{"plain.txt", true},
+		{"sub", false},
+		{"missing.txt", false},
+	} {
+		got, err := HasFile(ctx, repo, repo.Head, tc.file)
+		if err != nil || got != tc.want {
+			t.Fatalf("HasFile(%q) = %t, %v; want %t", tc.file, got, err, tc.want)
+		}
+	}
+	git(t, dir, "sparse-checkout", "set", "sub")
+	wantError(t, errorOf(Open(ctx, dir)), ErrSparse, "")
+}
