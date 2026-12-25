@@ -214,8 +214,7 @@ export function liveRunProgress(detail: RunDetail) {
   const waiting = steps.find(s => s.status === Status.AwaitingApproval)
   const failed = failedIndex >= 0 ? steps[failedIndex] : undefined
   const next = steps[detail.nextStep]
-  const stopped = next?.loop ? next : undefined
-  const current = running ?? failed ?? waiting ?? stopped ?? counted[counted.length - 1]
+  const current = running ?? failed ?? waiting ?? next ?? counted[counted.length - 1]
   return { counted, completed, settled, total, text, failedIndex, current, status: detail.status }
 }
 

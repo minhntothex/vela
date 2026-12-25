@@ -5,6 +5,7 @@ import { Status, type RunDetail, type RunSummary, type StepDetail, type UsageLim
 import { formatReset } from '../executions/runFormat'
 import { RunList } from '../executions/RunRow'
 import { LiveMonitor } from './LiveMonitor'
+import { liveRunProgress } from './liveState'
 
 vi.mock('@wailsio/runtime', () => ({ Events: { On: () => () => {} } }))
 
@@ -172,4 +173,10 @@ test('lists say Usage limit under the status, quietly', () => {
     expect(note.closest('[class*="sr-only"]')).toBeNull()
     expect(rows[i].className).not.toContain('bg-warning')
   }
+})
+
+test('a paused run names the step it stopped at, not the last one', () => {
+  const paused = run()
+  paused.steps!.push(step('summary'))
+  expect(liveRunProgress(paused).current?.stepId).toBe('implement')
 })
