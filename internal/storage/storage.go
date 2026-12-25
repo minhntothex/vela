@@ -148,6 +148,41 @@ var migrations = []string{
 	ALTER TABLE step_attempts ADD COLUMN continued_run_id TEXT NOT NULL DEFAULT '';
 	ALTER TABLE step_attempts ADD COLUMN continued_step_id TEXT NOT NULL DEFAULT '';
 	ALTER TABLE step_attempts ADD COLUMN continued_attempt_id TEXT NOT NULL DEFAULT '';`,
+	// Questions asked by an agent during an attempt.
+	`CREATE TABLE agent_questions (
+		id TEXT NOT NULL UNIQUE,
+		run_id TEXT NOT NULL,
+		step_id TEXT NOT NULL,
+		attempt_id TEXT NOT NULL,
+		provider TEXT NOT NULL,
+		request_id TEXT NOT NULL,
+		questions_json TEXT NOT NULL,
+		answers_json TEXT NOT NULL DEFAULT '',
+		state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','answered','expired','cancelled')),
+		created_ms INTEGER NOT NULL,
+		expires_ms INTEGER NOT NULL,
+		decided_ms INTEGER,
+		PRIMARY KEY(run_id,step_id,attempt_id,provider,request_id),
+		FOREIGN KEY(run_id,step_id,attempt_id) REFERENCES step_attempts(run_id,step_id,attempt_id)
+	) STRICT;
+	CREATE TRIGGER close_attempt_questions AFTER UPDATE OF status ON step_attempts
+	WHEN NEW.status <> 'running'
+	BEGIN
+		UPDATE agent_questions SET state='cancelled',decided_ms=CAST(unixepoch('subsec')*1000 AS INTEGER)
+		WHERE run_id=NEW.run_id AND step_id=NEW.step_id AND attempt_id=NEW.attempt_id AND state='pending';
+	END;
+	CREATE TRIGGER close_run_questions AFTER UPDATE OF status ON workflow_runs
+	WHEN NEW.status IN ('cancelled','failed','interrupted','completed')
+	BEGIN
+		UPDATE agent_questions SET state='cancelled',decided_ms=CAST(unixepoch('subsec')*1000 AS INTEGER)
+		WHERE run_id=NEW.run_id AND state='pending';
+	END;
+	CREATE TRIGGER close_requested_questions AFTER INSERT ON run_events
+	WHEN NEW.status='cancel_requested' AND NEW.step_id IS NULL AND NEW.attempt_id IS NULL
+	BEGIN
+		UPDATE agent_questions SET state='cancelled',decided_ms=CAST(unixepoch('subsec')*1000 AS INTEGER)
+		WHERE run_id=NEW.run_id AND state='pending';
+	END;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB, steps []string) error {

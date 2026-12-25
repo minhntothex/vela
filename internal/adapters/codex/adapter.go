@@ -142,10 +142,14 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	var terminal *executor.Result
 	refused := false
-	s := state{session: session, emit: func(event executor.Event) {
-		event.Key = key
-		emit(event)
-	}}
+	s := state{
+		questionState: questionState{ask: attempt.Ask, nextID: 1000},
+		session:       session,
+		emit: func(event executor.Event) {
+			event.Key = key
+			emit(event)
+		},
+	}
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownLimit)
 		defer cancel()
@@ -182,18 +186,21 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		terminal = &executor.Result{Status: executor.Failed, Reason: string(reason)}
 		return nil
 	}
-	prompt := map[string]any{"type": "text", "text": attempt.Prompt, "text_elements": []any{}}
-	params := map[string]any{"threadId": s.thread, "input": []any{prompt}}
-	if a.WorkspaceWrite {
-		params["sandboxPolicy"] = map[string]any{
-			"type": "workspaceWrite", "networkAccess": false, "writableRoots": []string{},
-			"excludeTmpdirEnvVar": true, "excludeSlashTmp": true,
+	s.turnParams = func(text string) map[string]any {
+		prompt := map[string]any{"type": "text", "text": text, "text_elements": []any{}}
+		params := map[string]any{"threadId": s.thread, "input": []any{prompt}}
+		if a.WorkspaceWrite {
+			params["sandboxPolicy"] = map[string]any{
+				"type": "workspaceWrite", "networkAccess": false, "writableRoots": []string{},
+				"excludeTmpdirEnvVar": true, "excludeSlashTmp": true,
+			}
 		}
+		if a.Effort != "" {
+			params["effort"] = a.Effort
+		}
+		return params
 	}
-	if a.Effort != "" {
-		params["effort"] = a.Effort
-	}
-	if err := s.send(startup, request(2, "turn/start", params)); err != nil {
+	if err := s.send(startup, request(2, "turn/start", s.turnParams(attempt.Prompt))); err != nil {
 		if !errors.Is(err, requestTooLarge) {
 			return err // Part of it may have arrived.
 		}
@@ -201,6 +208,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		terminal = &executor.Result{Status: executor.Failed, Reason: string(requestTooLarge)}
 		return nil
 	}
+	s.pendingTurnID = "n:2"
 	result, err := s.awaitTurn(ctx, startup)
 	// No turn started. refused stays false, so the message of Codex is shown.
 	if errors.Is(err, turnRefused) {

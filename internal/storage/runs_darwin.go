@@ -236,6 +236,15 @@ func AttemptReason(status Status, cause error) string {
 		if status == Failed && errors.Is(cause, executor.ErrSessionUnavailable) {
 			return executor.SessionUnavailable
 		}
+		if status == Failed && errors.Is(cause, executor.ErrUnanswered) {
+			return executor.Unanswered
+		}
+		if status == Failed && errors.Is(cause, executor.ErrUnshowableAsk) {
+			return executor.UnshowableAsk
+		}
+		if status == Failed && errors.Is(cause, executor.ErrQuestionsOff) {
+			return executor.QuestionsOff
+		}
 		if reason, ok := artifacts.OutputFailure(cause); status == Failed && ok {
 			return reason
 		}

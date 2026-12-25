@@ -32,6 +32,7 @@ type Runs struct {
 	pending            *ticket
 	active             map[string]*worker
 	livePermissions    map[string]*livePermissionEntry
+	liveQuestions      map[string]*liveQuestionEntry
 	gateErrors         map[string]error
 	confirmed          map[string]*launchPlan
 	autoResume         map[string]*autoResumePlan
@@ -242,6 +243,7 @@ func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context
 		confirm:            confirm,
 		active:             make(map[string]*worker),
 		livePermissions:    make(map[string]*livePermissionEntry),
+		liveQuestions:      make(map[string]*liveQuestionEntry),
 		gateErrors:         make(map[string]error),
 		confirmed:          make(map[string]*launchPlan),
 		autoResume:         make(map[string]*autoResumePlan),
@@ -350,6 +352,7 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		Snapshots:  r.m.db,
 		Artifacts:  r.store,
 		LogSecrets: r.m.secrets,
+		Ask:        r.askQuestion,
 	}
 	if r.hub != nil {
 		hub := r.hub

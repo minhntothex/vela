@@ -127,9 +127,13 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		return nil
 	}
 
-	tools, known := levelTools[a.Level]
+	baseTools, known := levelTools[a.Level]
 	if !known {
 		return refuse("Unknown Claude Code level")
+	}
+	tools := slices.Clone(baseTools)
+	if attempt.Ask != nil {
+		tools = append(tools, "AskUserQuestion")
 	}
 	if attempt.Session.From != "" && !executor.ValidSessionID(attempt.Session.From) {
 		return refuse("Invalid Claude Code session ID")
@@ -234,9 +238,12 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	stream := turn{ctx: ctx, send: send, tools: tools, servers: servers, keep: attempt.Session.Keep, from: attempt.Session.From}
 	req.Stop = func() bool { return stream.refused != "" }
-	if a.Ask != nil || len(tools) > 0 {
+	if a.Ask != nil || attempt.Ask != nil || len(tools) > 0 {
 		stream.permission = func(f frame) []byte {
 			tool := f.Request.Tool
+			if tool == "AskUserQuestion" && attempt.Ask != nil {
+				return stream.answerQuestion(ctx, attempt, f)
+			}
 			switch builtIn := slices.Contains(tools, tool); {
 			case tool == "Bash" && builtIn, strings.HasPrefix(tool, "mcp__") && len(servers) > 0:
 				return question(ctx, attempt, f, a.Ask, a.Secrets, servers, func(why string) { note("Denied without asking: " + why) })

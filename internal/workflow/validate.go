@@ -140,7 +140,7 @@ func (d Definition) validateStep(step Step, index int, steps map[string]int) err
 	if step.Type == loopLimit && d.expanded != nil {
 		return nil
 	}
-	agentFields := step.Agent != "" || step.Profile != "" || step.Continue != "" || step.Prompt != "" || step.PromptFile != ""
+	agentFields := step.Agent != "" || step.Profile != "" || step.Continue != "" || step.Questions || step.Prompt != "" || step.PromptFile != ""
 	commandFields := step.Executable != "" || len(step.Args) != 0 || len(step.AcceptedExitCodes) != 0
 	approvalFields := step.Action != "" || step.Target != "" || step.Reason != "" || len(step.Evidence) != 0
 

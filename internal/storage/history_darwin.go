@@ -65,6 +65,7 @@ type RunSummary struct {
 	FailureReason          string `json:"failureReason,omitempty"`
 	PendingApprovalID      string `json:"pendingApprovalId,omitempty"`
 	PendingPermissionCount int    `json:"pendingPermissionCount,omitempty"`
+	PendingQuestionCount   int    `json:"pendingQuestionCount,omitempty"`
 	Uncertain              bool   `json:"uncertain,omitempty"`
 	UsageLimit             bool   `json:"usageLimit,omitempty"` // Paused or failed at a usage limit.
 	TestStep               string `json:"testStep,omitempty"`
@@ -120,6 +121,7 @@ type RunDetail struct {
 	PendingApproval    *ApprovalSummary    `json:"pendingApproval,omitempty"`
 	Approvals          []ApprovalSummary   `json:"approvals"`
 	PendingPermissions []PermissionSummary `json:"pendingPermissions"`
+	PendingQuestions   []QuestionSummary   `json:"pendingQuestions,omitempty"`
 }
 
 type StepDetail struct {
@@ -177,6 +179,7 @@ type AttemptDetail struct {
 	FinishedAt    string            `json:"finishedAt,omitempty"`
 	SessionID     string            `json:"sessionId,omitempty"`
 	ContinuedFrom *ReusedAttemptRef `json:"continuedFrom,omitempty"`
+	Questions     []QuestionSummary `json:"questions,omitempty"`
 	Artifacts     []ArtifactSummary `json:"artifacts"`
 }
 
@@ -213,6 +216,20 @@ type PermissionSummary struct {
 	RequestID string `json:"requestId"`
 	ExpiresMS int64  `json:"expiresMs"`
 	CreatedMS int64  `json:"createdMs"`
+}
+
+type QuestionSummary struct {
+	ID        string              `json:"id"`
+	StepID    string              `json:"stepId"`
+	AttemptID string              `json:"attemptId"`
+	Provider  string              `json:"provider"`
+	RequestID string              `json:"requestId"`
+	Questions []executor.Question `json:"questions"`
+	Answers   []string            `json:"answers,omitempty"`
+	State     string              `json:"state"`
+	CreatedMS int64               `json:"createdMs"`
+	ExpiresMS int64               `json:"expiresMs"`
+	DecidedMS int64               `json:"decidedMs,omitempty"`
 }
 
 func parseHistoryCursor(cursor string) (int64, error) {
@@ -401,6 +418,11 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
   JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=pr.attempt_id
   WHERE pr.run_id=r.run_id AND pr.decision='pending' AND pr.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
   AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running')
+ OR EXISTS(SELECT 1 FROM agent_questions aq JOIN decision_runs dr ON dr.run_id=aq.run_id
+  JOIN step_runs sr ON sr.run_id=dr.run_id AND sr.position=dr.next_step
+  JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=aq.attempt_id
+  WHERE aq.run_id=r.run_id AND aq.state='pending' AND aq.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
+  AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running')
 )`)
 	}
 
@@ -421,6 +443,11 @@ func (s *Store) ListRuns(ctx context.Context, filter HistoryFilter) (HistoryPage
   JOIN step_runs sr ON sr.run_id=dr.run_id AND sr.position=dr.next_step
   JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=pr.attempt_id
   WHERE pr.run_id=r.run_id AND pr.decision='pending' AND pr.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
+  AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running'),
+ (SELECT count(*) FROM agent_questions aq JOIN decision_runs dr ON dr.run_id=aq.run_id
+  JOIN step_runs sr ON sr.run_id=dr.run_id AND sr.position=dr.next_step
+  JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=aq.attempt_id
+  WHERE aq.run_id=r.run_id AND aq.state='pending' AND aq.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER)
   AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running'),
  EXISTS(SELECT 1 FROM step_attempts sa WHERE sa.run_id=r.run_id AND sa.uncertain),
  r.status IN ('paused','failed') AND coalesce((SELECT sa.limit_kind<>'' FROM step_runs sr JOIN step_attempts sa USING(run_id,step_id)
@@ -475,7 +502,7 @@ LEFT JOIN projects p ON p.id=s.project_id`
 			&item.WorkflowID, &item.WorkflowVersionID, &item.CurrentStepID, &item.FailureReason, &item.TestStep}
 		extra := []any{&item.ParentRunID, &item.Status, &item.LastSequence,
 			&item.CompletedSteps, &item.TotalSteps, &item.StartedAt, &item.UpdatedAt,
-			&item.PendingApprovalID, &item.PendingPermissionCount, &item.Uncertain, &item.UsageLimit,
+			&item.PendingApprovalID, &item.PendingPermissionCount, &item.PendingQuestionCount, &item.Uncertain, &item.UsageLimit,
 		}
 		if detailStmt == nil {
 			fields = append(fields, extra...)
@@ -876,6 +903,22 @@ WHERE s.run_id=? ORDER BY s.position, a.rowid`, runID)
 	if err != nil {
 		return RunDetail{}, err
 	}
+	questionsByAttempt, pendingQuestions, err := loadRunQuestions(ctx, tx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	if len(pendingQuestions) > 0 {
+		detail.PendingQuestions = pendingQuestions
+	}
+	for i := range detail.Steps {
+		step := &detail.Steps[i]
+		for j := range step.Attempts {
+			k := executor.AttemptKey{RunID: runID, StepID: step.StepID, AttemptID: step.Attempts[j].ID}
+			if qs := questionsByAttempt[k]; len(qs) > 0 {
+				step.Attempts[j].Questions = qs
+			}
+		}
+	}
 	return detail, nil
 }
 
@@ -956,4 +999,42 @@ ORDER BY pr.created_ms, pr.id`, runID)
 		list = append(list, p)
 	}
 	return list, rows.Err()
+}
+
+func loadRunQuestions(ctx context.Context, tx *sql.Tx, runID string) (map[executor.AttemptKey][]QuestionSummary, []QuestionSummary, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT q.id, q.step_id, q.attempt_id, q.provider, q.request_id,
+ q.questions_json, q.answers_json, q.state, q.created_ms, q.expires_ms, coalesce(q.decided_ms,0),
+ q.state='pending' AND q.expires_ms>CAST(unixepoch('subsec')*1000 AS INTEGER) AND EXISTS (
+  SELECT 1 FROM decision_runs dr
+  JOIN step_runs sr ON sr.run_id=dr.run_id AND sr.position=dr.next_step AND sr.step_id=q.step_id
+  JOIN step_attempts sa ON sa.run_id=dr.run_id AND sa.step_id=sr.step_id AND sa.attempt_id=q.attempt_id
+  WHERE dr.run_id=q.run_id AND sr.kind='agent' AND dr.status='running' AND sr.status='running' AND sa.status='running'
+   AND sa.rowid=(SELECT max(rowid) FROM step_attempts WHERE run_id=dr.run_id AND step_id=sr.step_id))
+FROM agent_questions q WHERE q.run_id=? ORDER BY q.created_ms, q.id`, runID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+
+	byAttempt := make(map[executor.AttemptKey][]QuestionSummary)
+	var pending []QuestionSummary
+	for rows.Next() {
+		var item QuestionSummary
+		var qRaw, aRaw string
+		var livePending bool
+		if err := rows.Scan(&item.ID, &item.StepID, &item.AttemptID, &item.Provider, &item.RequestID,
+			&qRaw, &aRaw, &item.State, &item.CreatedMS, &item.ExpiresMS, &item.DecidedMS, &livePending); err != nil {
+			return nil, nil, err
+		}
+		_ = json.Unmarshal([]byte(qRaw), &item.Questions)
+		if aRaw != "" {
+			_ = json.Unmarshal([]byte(aRaw), &item.Answers)
+		}
+		k := executor.AttemptKey{RunID: runID, StepID: item.StepID, AttemptID: item.AttemptID}
+		byAttempt[k] = append(byAttempt[k], item)
+		if livePending {
+			pending = append(pending, item)
+		}
+	}
+	return byAttempt, pending, rows.Err()
 }
