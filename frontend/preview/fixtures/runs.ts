@@ -2,11 +2,16 @@ import type {
   AnswerQuestionRequest,
   ApprovalDecisionRequest,
   AutoResumeStatus as AutoResumeState,
+  ChangeReview,
+  CommitChangeRequest,
+  CommitChangeResult,
   ControlPreview,
   ControlPreviewRequest,
   LinkedRerunRequest,
   PermissionInteraction,
   PermissionResponseRequest,
+  PushChangeRequest,
+  PushChangeResult,
   QuestionInteraction,
   RunPreview,
   RunRequest,
@@ -15,6 +20,7 @@ import type {
   WorktreeRemoval,
   WorktreeUsage as WorktreeUsageSummary,
 } from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
+import type { FileDiff } from '../../src/bindings/github.com/minhntothex/vela/internal/gitrepo/models'
 import { Status, type ApprovalSummary, type StepDetail } from '../../src/bindings/github.com/minhntothex/vela/internal/storage/models'
 import { StepType } from '../../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
 import { emit } from './runtime'
@@ -277,3 +283,11 @@ export const QuestionInteractions = serve((runID: string): QuestionInteraction[]
   })))
 
 export const AnswerQuestion = serve((_req: AnswerQuestionRequest): void => notSimulated('answering an agent question'))
+
+export const PrepareChange = serve((_runID: string): ChangeReview => notSimulated('reviewing the change of a worktree'))
+
+export const ChangeFile = serve((_token: string, _path: string): FileDiff => notSimulated('the difference of a file'))
+
+export const CommitChange = serve((_req: CommitChangeRequest): CommitChangeResult => notSimulated('committing a change'))
+
+export const PushChange = serve((_req: PushChangeRequest): PushChangeResult => notSimulated('pushing a branch'))
