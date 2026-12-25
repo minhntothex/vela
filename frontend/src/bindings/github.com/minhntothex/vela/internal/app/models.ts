@@ -722,3 +722,21 @@ export interface WorktreePreview {
     "submodules"?: string[] | null;
     "submodulesTotal"?: number;
 }
+
+/**
+ * WorktreeRemoval reports the outcome of RemoveWorktree.
+ */
+export interface WorktreeRemoval {
+    "branch": string;
+    "branchKept": boolean;
+}
+
+/**
+ * WorktreeUsage summarizes disk usage of Vela's worktrees folder.
+ */
+export interface WorktreeUsage {
+    "folder": string;
+    "count": number;
+    "bytes": number;
+    "unlisted": number;
+}

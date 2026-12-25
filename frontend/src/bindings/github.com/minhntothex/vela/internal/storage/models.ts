@@ -222,6 +222,13 @@ export enum Status {
      */
     $zero = "",
 
+    /**
+     * Requests are run-level events, not run states. The next run transition
+     * supersedes the request in the same transaction as the step boundary.
+     */
+    PauseRequested = "pause_requested",
+    CancelRequested = "cancel_requested",
+
     Pending = "pending",
     Running = "running",
     AwaitingApproval = "awaiting_approval",
@@ -231,13 +238,6 @@ export enum Status {
     Cancelled = "cancelled",
     Skipped = "skipped",
     Interrupted = "interrupted",
-
-    /**
-     * Requests are run-level events, not run states. The next run transition
-     * supersedes the request in the same transaction as the step boundary.
-     */
-    PauseRequested = "pause_requested",
-    CancelRequested = "cancel_requested",
 };
 
 /**
@@ -314,4 +314,5 @@ export interface WorktreeSummary {
     "folder": string;
     "branch": string;
     "base": string;
+    "missing"?: boolean;
 }

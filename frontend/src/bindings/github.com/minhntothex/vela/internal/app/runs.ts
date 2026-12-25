@@ -85,6 +85,14 @@ export function PreviewRun(req: $models.RunRequest): $CancellablePromise<$models
 }
 
 /**
+ * RemoveWorktree inspects what would be lost, asks natively, and removes the
+ * run's Git worktree (and its branch if nothing beyond base remains).
+ */
+export function RemoveWorktree(runID: string): $CancellablePromise<$models.WorktreeRemoval> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.RemoveWorktree", runID);
+}
+
+/**
  * ReopenApproval verifies current evidence and opens a fresh pending approval gate
  * when an approval checkpoint has an expired or missing pending request.
  */
@@ -128,6 +136,20 @@ export function RunAgain(runID: string): $CancellablePromise<$models.RunResult> 
 }
 
 /**
+ * ShowWorktree opens a run's worktree folder in Finder.
+ */
+export function ShowWorktree(runID: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.ShowWorktree", runID);
+}
+
+/**
+ * ShowWorktreesFolder opens Vela's worktrees folder in Finder.
+ */
+export function ShowWorktreesFolder(): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.ShowWorktreesFolder");
+}
+
+/**
  * SkipStep marks a permitted paused or failed current step as skipped without dispatching the next step.
  */
 export function SkipStep(req: $models.StepControlRequest): $CancellablePromise<void> {
@@ -136,4 +158,12 @@ export function SkipStep(req: $models.StepControlRequest): $CancellablePromise<v
 
 export function StartRun(token: string): $CancellablePromise<$models.RunResult> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.StartRun", token);
+}
+
+/**
+ * WorktreeUsage reports the number of worktree folders, their allocated disk
+ * bytes, and how many are not referenced by any stored run.
+ */
+export function WorktreeUsage(): $CancellablePromise<$models.WorktreeUsage> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.WorktreeUsage");
 }
