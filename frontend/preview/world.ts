@@ -37,6 +37,7 @@ export interface Run {
   detail: RunDetail
   events: RunEvent[]
   workflow: Workflow
+  samples?: Record<string, string>
   pauseRequested?: boolean
   change?: WorktreeChangeState
 }
@@ -174,6 +175,37 @@ export function newRun(runId: string, workflow: Workflow, project: Project, at: 
   return run
 }
 
+export function newTestRun(
+  runId: string,
+  workflow: Workflow,
+  project: Project,
+  stepId: string,
+  at: number,
+  inputs: Record<string, string> = {},
+  samples: Record<string, string> = {},
+): Run {
+  const step = workflow.definition.Steps!.find(item => item.ID === stepId)!
+  const run: Run = {
+    workflow: structuredClone(workflow),
+    events: [],
+    samples: { ...samples },
+    detail: {
+      runId, projectId: project.id, projectName: project.name, workflowId: workflow.id,
+      workflowVersionId: workflow.versionId, workflowName: workflow.definition.Name, status: Status.Running,
+      nextStep: 0, lastSequence: 1, startedAt: iso(at), updatedAt: iso(at), inputs,
+      testStep: stepId,
+      steps: [{
+        stepId: step.ID, sourceId: step.ID, position: 0, kind: step.Type, disabled: false,
+        status: Status.Pending, attempts: [],
+        ...(step.Type === StepType.Agent && { agent: step.Agent, profile: step.Profile }),
+      }],
+      approvals: [], pendingPermissions: [],
+    },
+  }
+  world.runs.unshift(run)
+  return run
+}
+
 export const currentStep = (run: Run): StepDetail | undefined => run.detail.steps![run.detail.nextStep]
 
 export const liveAttempt = (run: Run) =>
@@ -259,10 +291,10 @@ export function ask(run: Run, step: StepDetail, text: string) {
 }
 
 function notify(run: Run, kind: string, title: string, detail?: string) {
-  const { runId, workflowName, projectName, lastSequence } = run.detail
+  const { runId, workflowName, projectName, lastSequence, testStep } = run.detail
   if (!world.settings.notifications) return
   emit('vela:notification', { id: `${runId}:${lastSequence}`, runId, kind, title,
-    body: [workflowName, projectName, detail].filter(Boolean).join(' · '), sequence: lastSequence })
+    body: [testStep ? `Test of step ${testStep}` : workflowName, projectName, detail].filter(Boolean).join(' · '), sequence: lastSequence })
 }
 
 // The screens reload the snapshot after a terminal event.

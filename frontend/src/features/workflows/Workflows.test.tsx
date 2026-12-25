@@ -15,6 +15,7 @@ vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/runs', () => ({
 // The library's dialogs share a helper with the management pages, which loads the desktop runtime;
 // jsdom's drag events are too bare for its drop handlers.
 vi.mock('../../bindings/github.com/minhntothex/vela/internal/desktop/service', () => ({}))
+vi.mock('../../bindings/github.com/minhntothex/vela/internal/app/executions', () => ({}))
 
 const plan = { ...newStep(StepType.Agent), ID: 'plan', Prompt: 'Write a plan',
   Outputs: { spec: { Source: OutputSource.FinalResponse, Filename: 'plan.md', Path: '', Required: true } } }

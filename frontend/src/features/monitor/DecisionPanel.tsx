@@ -179,8 +179,9 @@ export function DecisionPanel({
   // An answered request leaves. The toolbar is never an answer, so a repeated Enter allows nothing.
   const answered = () => focusNext('.em-controls')
 
-  const pendingApproval = detail.pendingApproval ?? null
-  const awaitingStep = !pendingApproval && detail.status === Status.AwaitingApproval
+  const isTest = Boolean(detail.testStep)
+  const pendingApproval = isTest ? null : detail.pendingApproval ?? null
+  const awaitingStep = !isTest && !pendingApproval && detail.status === Status.AwaitingApproval
     ? (detail.steps ?? []).find(s => s.status === Status.AwaitingApproval)
     : undefined
   const pendingPermCount = detail.pendingPermissions?.length ?? 0
@@ -260,7 +261,7 @@ export function DecisionPanel({
     }
   }
 
-  const latestRejected = !pendingApproval && detail.status === Status.Cancelled
+  const latestRejected = !isTest && !pendingApproval && detail.status === Status.Cancelled
     ? [...(detail.approvals ?? [])].reverse().find(item => item.decision === 'rejected')
     : undefined
 

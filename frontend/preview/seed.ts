@@ -10,6 +10,7 @@ import {
   currentStep,
   endAttempt,
   newRun,
+  newTestRun,
   openApproval,
   reachLimit,
   startAttempt,
@@ -64,7 +65,8 @@ const workflows = [
     Steps: [plan, implement, test, review, approve, summary] }),
   workflow('bug-fix', { Name: 'Bug fix', Inputs: { task: { Type: 'string', Required: true } },
     Steps: [
-      step('fix', StepType.Agent, { Agent: 'codex', Profile: 'Builder', Prompt: 'Fix this bug.\n{{ inputs.task }}' }),
+      step('fix', StepType.Agent, { Agent: 'codex', Profile: 'Builder',
+        Prompt: 'Fix this bug.\n{{ inputs.task }}\nPrevious verdict: {{ previous.review.outputs.verdict.content }}' }),
       test,
       step('review', StepType.Agent, { Profile: 'Reviewer', Prompt: 'Review the fix. End with PASS or CHANGES on its own line.',
         Outputs: { report: file(OutputSource.FinalResponse, 'review.md'),
@@ -463,6 +465,24 @@ export function seedWorld(longLogLines: number) {
   ] })
   ;[run, at] = seed({ id: 'e9a3507bc2', workflow: guarded, project: 'atlas', ago: 65, done: 2 })
   reachUsageLimit(run, at, 'Agent: Weekly limit reached', { resetsMs: Date.now() + 26 * 60 * MINUTE }, true)
+
+  // Two seeded single-step test runs: one completed, one failed.
+  const fr = workflows.find(item => item.id === 'feature-review')!
+  const testOkAt = Date.now() - 9 * MINUTE
+  const testOk = newTestRun('t1e5c0ffee', fr, world.projects[0], 'review', testOkAt, {}, {
+    'steps.plan.outputs.plan.content': '# Plan\n\nRefresh expired cache entries on read.',
+    'steps.test.outputs.results.content': 'PASS\nok  \tatlas/cache\t0.214s',
+  })
+  startAttempt(testOk, currentStep(testOk)!, testOkAt)
+  endAttempt(testOk, currentStep(testOk)!, Status.Completed, testOkAt + 14_000)
+  testOk.detail.nextStep = 1
+  testOk.detail.status = Status.Completed
+
+  const testFailAt = Date.now() - 22 * MINUTE
+  const testFail = newTestRun('t2fa11ed00', fr, world.projects[1], 'test', testFailAt)
+  startAttempt(testFail, currentStep(testFail)!, testFailAt)
+  endAttempt(testFail, currentStep(testFail)!, Status.Failed, testFailAt + 8_000, 'exit status 1: TestStepTimeout exceeded 30s')
+  testFail.detail.status = Status.Failed
 
   // Log lines are 40 ms apart, so the attempt starts that long ago.
   const logSpan = longLogLines * 40

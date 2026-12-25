@@ -21,7 +21,7 @@ The example assigns roles for illustration. Either supported agent can run any a
 | Overview | Show pending decisions, active runs, recent failures and recent projects. A row opens its run or its project. |
 | Projects | Add, edit, and remove workspaces. Use a native folder picker. Set context files, working directory, default profile, and commit identity, or see what Git uses in that folder. Show each project's logo, or a briefcase icon. The logo is a `logo`, `icon`, `favicon` or `apple-touch-icon` image (SVG, PNG, ICO, JPEG or WebP, up to 256 KiB) in the project folder or in `public`, `static`, `assets`, `docs`, `src/assets`, `app`, `src/app`, `build` or `.github`; nothing is fetched from the network. Environment references can be stored, but a run that uses them is refused. Removing a project leaves its source files intact. |
 | Workflows | Create, edit, duplicate, delete, validate, import, export, and reuse workflows across projects. |
-| Executions | Filter paginated history by project, workflow, status, and time, and search it. The filters and paging stay in place while the table scrolls. Open the live monitor or revisit an earlier attempt and its saved inputs, outputs, logs, artifacts, and decisions. |
+| Executions | Filter paginated history by project, workflow, status, time, and kind (all runs, without tests, or tests only), and search it. The filters and paging stay in place while the table scrolls. Open the live monitor or revisit an earlier attempt and its saved inputs, outputs, logs, artifacts, and decisions. |
 | Agents | Detect Codex and Claude Code, override executable paths, inspect versions, test connectivity, and create named profiles. A profile sets the model, effort, permission level and what the agent may load. Show authentication as unknown when it cannot be verified. |
 | Settings | Configure appearance, default workspace, timeout, concurrent runs, retention and notifications. Manage saved commit identities without changing your Git configuration. Show storage usage, confirm cleanup, and list the keyboard shortcuts. Shortcuts, data location, retry defaults and trust settings cannot be changed. |
 
@@ -50,6 +50,7 @@ The working directory and context files belong to the project.
 - Pause a run when an agent reports a usage or credit limit, show the reset time and changed-file warning, and show or cancel a planned automatic resume. See [Usage limits](workflow.md#usage-limits).
 - Run a workflow in its own Git worktree, inspect the branch, folder and base commit from the run page, review the complete change to commit or push it with your approval, and remove the worktree after the run ends. See [Worktrees](workflow.md#worktrees).
 - Compare a run with another run of the same workflow, side by side: overview, inputs, and each step with its settings, attempts, prompt or command and outputs. The [workflow guide](workflow.md#compare-two-runs) says how steps match and what the results mean.
+- Test one saved agent or command step on its own with sample values entered by hand or copied from an earlier run, without retrying or continuing it. See [Test one step](workflow.md#test-one-step).
 
 ## Acceptance scenario
 

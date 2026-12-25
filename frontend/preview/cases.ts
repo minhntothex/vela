@@ -22,6 +22,7 @@ export const cases = {
   'usage-limit-protected': { title: 'Usage limit behind an approval', run: 'e9a3507bc2' },
   'long-log': { title: 'Log of 100,000 lines, still growing', run: '7bd20c4e11' },
   completed: { title: 'Completed run with a skipped step', run: 'c93e51a7d0' },
+  'step-test': { title: 'Completed single-step test', run: 't1e5c0ffee' },
   worktree: { title: 'Completed run in a Git worktree', run: 'a7c4e91f20' },
   review: { title: 'Change review for a worktree run', hash: '#/review/a7c4e91f20' },
   'review-empty': { title: 'Change review with nothing to commit', hash: '#/review/c1e2a3b4d5' },

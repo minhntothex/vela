@@ -212,6 +212,21 @@ const safeReasons = new Set([
   'Possible secret found in the commit message or identity. Remove it before committing.',
   'The commit was made, but Vela could not record it in history.',
   'The push was cancelled or timed out. It may have arrived on the remote; pushing again is safe.',
+  // Single-step tests.
+  'This is a test of one step. Test it again from the workflow page.',
+  'A test of one step cannot be compared.',
+  'Remove credentials from the samples.',
+  'Samples must be UTF-8 text without NUL characters.',
+  'Automatic resume is not available for a step test.',
+  'That step is not in this workflow.',
+  'Enable the step and save the workflow before testing it.',
+  'Approval steps cannot be tested.',
+  'Steps protected by an approval cannot be tested.',
+  'Remove inputs that this step does not use.',
+  'Supply every required sample.',
+  'Remove samples that this step does not use.',
+  'Choose a listed value for the sample.',
+  'Choose a real run of this workflow.',
 ])
 
 function messageOf(err: unknown): string | null {
@@ -251,6 +266,8 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
   if (new RegExp(`^Possible secret found in ${relPath}\\. Remove it before committing\\.$`).test(text)) return text
   if (/^The remote requires authentication\. Push from a terminal or configure credentials\. [^\x00-\x1f\x7f]{1,320}$/.test(text)) return text
   if (/^The push was rejected by the remote\. [^\x00-\x1f\x7f]{1,320}$/.test(text)) return text
+  if (/^(?:Supply a sample for |Remove the unused sample )(?:steps|previous)\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.outputs\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.content\.$/.test(text)) return text
+  if (/^Choose a listed value or leave (?:steps|previous)\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.outputs\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.content empty\.$/.test(text)) return text
   const step = /^step ([\w-]+): /.exec(text)
   const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
   if (!safeReasons.has(reason)) return null

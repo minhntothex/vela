@@ -21,6 +21,10 @@ import type {
   RunResult,
   StepControlRequest,
   StepTestDescription,
+  StepTestInput,
+  StepTestSample,
+  TestPreview,
+  Workflow,
   WorktreeRemoval,
   WorktreeUsage as WorktreeUsageSummary,
 } from '../../src/bindings/github.com/minhntothex/vela/internal/app/models'
@@ -37,6 +41,7 @@ import {
   finishLater,
   liveAttempt,
   newRun,
+  newTestRun,
   nextID,
   notSimulated,
   outputs,
@@ -52,11 +57,105 @@ const result = (run: Run): RunResult =>
 
 const newRunID = () => (Date.now().toString(16) + nextID('r').slice(2)).slice(-10)
 
+function stepTestInfo(workflow: Workflow, stepId: string): StepTestDescription {
+  const steps = workflow.definition.Steps ?? []
+  const idx = steps.findIndex(s => s.ID === stepId)
+  if (idx < 0) throw new Error('That step is not in this workflow.')
+  const step = steps[idx]
+  if (step.Type === StepType.Approval) throw new Error('Approval steps cannot be tested.')
+  if (step.Disabled) throw new Error('Enable the step and save the workflow before testing it.')
+  if (steps.some(s => s.Type === StepType.Approval && s.Target === stepId)) {
+    throw new Error('Steps protected by an approval cannot be tested.')
+  }
+  const inputs: StepTestInput[] = []
+  const samples: StepTestSample[] = []
+  const seenInputs = new Set<string>()
+  const seenSamples = new Set<string>()
+  const texts = [step.Prompt, ...(step.Args ?? [])].filter(Boolean)
+  for (const text of texts) {
+    for (const match of text.matchAll(/{{\s*([^}]+?)\s*}}/g)) {
+      const expr = match[1].trim()
+      const parts = expr.split('.')
+      if (parts[0] === 'inputs' && parts.length === 2 && !seenInputs.has(parts[1])) {
+        seenInputs.add(parts[1])
+        inputs.push({ name: parts[1], required: Boolean(workflow.definition.Inputs?.[parts[1]]?.Required) })
+      } else if ((parts[0] === 'steps' || parts[0] === 'previous') && parts.length === 5 && parts[2] === 'outputs' && parts[4] === 'content' && !seenSamples.has(expr)) {
+        seenSamples.add(expr)
+        const producer = steps.find(s => s.ID === parts[1])
+        const out = producer?.Outputs?.[parts[3]]
+        samples.push({
+          expression: expr,
+          producer: parts[1],
+          output: parts[3],
+          previous: parts[0] === 'previous' || undefined,
+          finalLine: out?.Source === 'final_line' || undefined,
+          values: out?.Values ? [...out.Values] : undefined,
+        })
+      }
+    }
+  }
+  const loop = (workflow.definition.Loops ?? []).find(l => {
+    const first = steps.findIndex(s => s.ID === l.First)
+    const last = steps.findIndex(s => s.ID === l.Last)
+    return first >= 0 && last >= 0 && idx >= first && idx <= last
+  })
+  const earlierApprovals = steps.slice(0, idx).filter(s => !s.Disabled && s.Type === StepType.Approval).map(s => s.ID)
+  const test: TestPreview = {
+    step: stepId,
+    conditions: step.When?.length ? step.When.map(c => ({ ref: c.Ref, test: c.Test })) : undefined,
+    loop: loop?.ID,
+    earlierApprovals: earlierApprovals.length ? earlierApprovals : undefined,
+    startsNewSession: Boolean(step.Continue) || undefined,
+  }
+  return { inputs, samples, test }
+}
+
+function resolvePreviewText(text: string, inputs?: { [key: string]: string | undefined } | null, samples?: { [key: string]: string | undefined } | null): string {
+  return text.replace(/{{\s*([^}]+?)\s*}}/g, (all, raw: string) => {
+    const expr = raw.trim()
+    if (samples && Object.hasOwn(samples, expr)) return samples[expr] ?? ''
+    const parts = expr.split('.')
+    if (parts[0] === 'inputs' && parts.length === 2) return inputs?.[parts[1]] ?? ''
+    return all
+  })
+}
+
 export const PreviewRun = serve((req: RunRequest): RunPreview => {
   const workflow = world.workflows.find(item => item.id === req.workflowId)!
   const project = world.projects.find(item => item.id === req.projectId)!
   const token = nextID('preview')
   world.previews.set(token, req)
+  if (req.test) {
+    const info = stepTestInfo(workflow, req.test.stepId)
+    const step = (workflow.definition.Steps ?? []).find(s => s.ID === req.test!.stepId)!
+    const profile = world.profiles.find(item => item.name === step.Profile)
+    const choice = req.modelChoices?.[step.ID]
+    return {
+      token, workspace: project.root,
+      test: info.test,
+      worktree: req.worktree ? {
+        branch: `vela/${workflow.id}-preview`,
+        base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+        folder: `/Users/demo/Library/Application Support/Vela/worktrees/${token}`,
+        new: true,
+        changes: 2,
+        ignored: ['node_modules', '.env', 'dist'],
+        ignoredTotal: 5,
+        submodules: ['vendor/kit'],
+        submodulesTotal: 1,
+      } : undefined,
+      steps: [{
+        id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
+        profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '',
+        prompt: step.Prompt ? resolvePreviewText(step.Prompt, req.inputs, req.test.samples) : '',
+        args: step.Args ? step.Args.map(a => resolvePreviewText(a, req.inputs, req.test!.samples)) : null,
+        pending: null,
+        capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
+          model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
+          editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice) } : undefined,
+      }],
+    }
+  }
   const steps = (workflow.definition.Steps ?? []).filter(step => !step.Disabled && step.Type !== StepType.Approval)
   const gates = (workflow.definition.Steps ?? []).filter(step => step.Type === StepType.Approval && step.When?.length)
   const loops = (workflow.definition.Loops ?? []).map(loop =>
@@ -103,8 +202,11 @@ export const StartRun = serve((token: string): RunResult => {
   const req = world.previews.get(token)
   if (!req) throw new Error('The preview expired.')
   world.previews.delete(token)
-  const run = newRun(newRunID(), world.workflows.find(item => item.id === req.workflowId)!,
-    world.projects.find(item => item.id === req.projectId)!, Date.now(), req.inputs as Record<string, string> ?? {})
+  const wf = world.workflows.find(item => item.id === req.workflowId)!
+  const proj = world.projects.find(item => item.id === req.projectId)!
+  const run = req.test
+    ? newTestRun(newRunID(), wf, proj, req.test.stepId, Date.now(), req.inputs as Record<string, string> ?? {}, req.test.samples as Record<string, string> ?? {})
+    : newRun(newRunID(), wf, proj, Date.now(), req.inputs as Record<string, string> ?? {})
   if (req.worktree) {
     run.detail.worktree = {
       folder: `/Users/demo/Library/Application Support/Vela/worktrees/${run.detail.runId}`,
@@ -312,9 +414,34 @@ export const QuestionInteractions = serve((runID: string): QuestionInteraction[]
     requestId: item.requestId, questions: item.questions, expiresMs: item.expiresMs, interactive: true,
   })))
 
-export const DescribeStepTest = serve((_req: DescribeStepTestRequest): StepTestDescription => notSimulated('testing one step'))
+export const DescribeStepTest = serve((req: DescribeStepTestRequest): StepTestDescription => {
+  const workflow = world.workflows.find(item => item.id === req.workflowId)
+  if (!workflow) throw new Error('The workflow version changed. Reopen the saved workflow.')
+  return stepTestInfo(workflow, req.stepId)
+})
 
-export const CopySamples = serve((_req: CopySamplesRequest): CopiedSample[] => notSimulated('copying samples from a run'))
+export const CopySamples = serve((req: CopySamplesRequest): CopiedSample[] => {
+  const workflow = world.workflows.find(item => item.id === req.workflowId)
+  if (!workflow) throw new Error('The workflow version changed. Reopen the saved workflow.')
+  const info = stepTestInfo(workflow, req.stepId)
+  const source = findRun(req.runId)
+  if (source.detail.workflowId !== workflow.id || source.detail.testStep) {
+    throw new Error('Choose a real run of this workflow.')
+  }
+  return (info.samples ?? []).map(sample => {
+    const rows = (source.detail.steps ?? []).filter(s => (s.sourceId || s.stepId) === sample.producer)
+    if (!rows.length) return { expression: sample.expression, found: false, reason: 'That step is not in this run.' }
+    const chosen = sample.previous ? rows[0] : rows[rows.length - 1]
+    if (chosen.status === Status.Skipped) {
+      return { expression: sample.expression, found: true, text: '', sourceStep: sample.producer, round: chosen.round }
+    }
+    const art = outputs(chosen).find(a => a.name === sample.output)
+    if (!art) return { expression: sample.expression, found: false, sourceStep: sample.producer, round: chosen.round, reason: 'That step did not produce this output.' }
+    const text = world.contents.get(`${art.attemptId}:${art.name}`)
+    if (text === undefined) return { expression: sample.expression, found: false, sourceStep: sample.producer, round: chosen.round, reason: 'The saved output file is missing or changed.' }
+    return { expression: sample.expression, found: true, text: sample.finalLine ? text.trim() : text, sourceStep: sample.producer, round: chosen.round }
+  })
+})
 
 
 export const AnswerQuestion = serve((_req: AnswerQuestionRequest): void => notSimulated('answering an agent question'))
