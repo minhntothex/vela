@@ -24,6 +24,8 @@ import (
 
 const defaultApprovalTTL = 24 * time.Hour
 
+const limitChangedFiles = "The attempt that hit the usage limit changed files, and those changes stay."
+
 var (
 	errControlStale           = errors.New("execution state changed; refresh before repeating this action")
 	errUnsupportedInteraction = errors.New("interactive tool response is not supported or request is no longer active")
@@ -486,7 +488,7 @@ func (r *Runs) PreviewControl(ctx context.Context, req ControlPreviewRequest) (C
 				out.Summary = fmt.Sprintf("Resume from step %s without repeating completed earlier steps.", name(steps[c.NextStep].ID))
 			}
 			if out.UsageLimit = detail.UsageLimit; out.UsageLimit != nil && out.UsageLimit.ChangedWorkspace {
-				out.Summary += " The attempt that hit the usage limit changed files, and those changes stay."
+				out.Summary += " " + limitChangedFiles
 			}
 			break
 		}
@@ -881,6 +883,9 @@ func (r *Runs) runReviewed(
 	shown := initialPlan.preview
 	if len(survivors) > 0 {
 		addWarning(&shown, survivorWarning)
+	}
+	if action.Kind == "resume" && detail.UsageLimit != nil && detail.UsageLimit.ChangedWorkspace {
+		addWarning(&shown, limitChangedFiles)
 	}
 	confirmAction := action
 	if name := storage.StepName(detail.Steps, action.StepID); name != action.StepID {

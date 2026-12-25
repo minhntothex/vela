@@ -86,6 +86,8 @@ export function RunList({
                   <Icon name={stateMarks[state].icon} size={14} />{statusLabel(run.status)}
                 </span>
                 {decision && <span className="text-xs font-medium text-warning">{decision}</span>}
+                {/* Not a decision that waits: quiet, and no tint on the row. */}
+                {run.usageLimit && <span className="text-xs text-muted-foreground">Usage limit</span>}
               </span>
             </button>
           </li>

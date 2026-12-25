@@ -61,6 +61,16 @@ export function formatWhen(iso: string): string {
   return new Date(parsed).toLocaleDateString()
 }
 
+// A usage limit's reset time in local form, and how far away it is: '' once it has come.
+export function formatReset(ms: number, nowMs = Date.now()): { at: string; left: string } {
+  const when = new Date(ms)
+  const at = `${when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} at ${when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+  const min = Math.ceil((ms - nowMs) / 60_000)
+  const hours = Math.round(min / 60)
+  const left = min <= 0 ? '' : min < 60 ? `in ${min} min` : hours < 48 ? `in ${hours} hr` : `in ${Math.round(hours / 24)} days`
+  return { at, left }
+}
+
 export function formatDuration(
   startedAt: string,
   updatedAt: string,

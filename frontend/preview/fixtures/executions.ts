@@ -32,7 +32,8 @@ function summary({ detail }: Run): RunSummary {
     completedSteps: steps.filter(step => step.status === Status.Completed || step.status === Status.Skipped).length,
     totalSteps: steps.length, lastSequence: detail.lastSequence, startedAt: detail.startedAt,
     updatedAt: detail.updatedAt,
-    failureReason: detail.status === Status.Failed ? current?.attempts?.at(-1)?.reason : undefined,
+    failureReason: detail.status === Status.Failed || detail.usageLimit ? current?.attempts?.at(-1)?.reason : undefined,
+    usageLimit: Boolean(detail.usageLimit) || undefined,
     pendingApprovalId: detail.pendingApproval?.id,
     pendingPermissionCount: detail.pendingPermissions?.length,
   }

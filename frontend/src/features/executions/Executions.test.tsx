@@ -221,6 +221,22 @@ test('a loop limit notification has its own text and opens the run', async () =>
   await screen.findByRole('region', { name: 'Run run-gate-99' })
 })
 
+test('a usage limit notification reads as a paused run', async () => {
+  await renderApp()
+  act(() => {
+    dispatchWails('vela:notification', {
+      id: 'usage:run-gate-99:14', runId: 'run-gate-99', stepId: 'implement', kind: 'usage_limit',
+      title: 'Usage limit reached', body: 'Feature delivery · atlas-api · Codex · reset time unknown', sequence: 14,
+    })
+  })
+  const region = await screen.findByRole('region', { name: 'Notifications' })
+  within(region).getByText('Usage limit reached')
+  // Paused waits for the person, so the toast has the amber tint.
+  expect(region.querySelector('.toast.usage_limit')!.className).toContain('bg-warning/9')
+  fireEvent.click(within(region).getByRole('button', { name: 'Open run' }))
+  await screen.findByRole('region', { name: 'Run run-gate-99' })
+})
+
 test('in-app notifications, OS notification clicks, and hash links open LiveMonitor', async () => {
   await renderApp()
 

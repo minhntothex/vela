@@ -86,7 +86,7 @@ export const CancelActiveRun = serve((runID: string): void => {
   const step = currentStep(run)
   if (step && liveAttempt(run)) endAttempt(run, step, Status.Cancelled)
   else if (step) step.status = Status.Cancelled
-  Object.assign(run.detail, { status: Status.Cancelled, limitReached: false, pendingApproval: null, pendingPermissions: [] })
+  Object.assign(run.detail, { status: Status.Cancelled, limitReached: false, usageLimit: undefined, pendingApproval: null, pendingPermissions: [] })
   changed(run)
 })
 
@@ -124,6 +124,7 @@ export const SkipStep = serve((req: StepControlRequest): void => {
   currentStep(run)!.status = Status.Skipped
   run.detail.nextStep++
   run.detail.status = Status.Paused
+  run.detail.usageLimit = undefined
   changed(run)
 })
 
@@ -177,8 +178,11 @@ export const PreviewControl = serve((req: ControlPreviewRequest): ControlPreview
   const start = req.action === 'run_again' ? 0 : req.action === 'rerun' ? rerunStart(run, req.stepId)
     : req.action === 'continue_limit' ? run.detail.nextStep + 1 : run.detail.nextStep
   const runs = req.action !== 'cancel' && req.action !== 'skip'
+  const limit = req.action === 'resume' ? run.detail.usageLimit : undefined
+  const changedFiles = limit?.changedWorkspace ? ' The attempt that hit the usage limit changed files, and those changes stay.' : ''
   return {
-    action: req.action, allowed: true, summary: SUMMARIES[req.action] ?? '', sequence: run.detail.lastSequence,
+    action: req.action, allowed: true, summary: (SUMMARIES[req.action] ?? '') + changedFiles, sequence: run.detail.lastSequence,
+    usageLimit: limit,
     reusedSteps: req.action === 'cancel' || req.action === 'run_again' ? [] : ids(steps.slice(0, start)),
     stepsToRun: runs ? ids(steps.slice(start)) : [],
     needsFeedback: req.action === 'rerun' && stepDefinition(run, steps[start]).Type === StepType.Agent,

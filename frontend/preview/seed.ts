@@ -1,6 +1,7 @@
 // The invented projects, profiles, workflows and runs.
 import type { Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
-import { ConditionOutcome, Status, type Profile, type Project } from '../src/bindings/github.com/minhntothex/vela/internal/storage/models'
+import { LimitKind } from '../src/bindings/github.com/minhntothex/vela/internal/executor/models'
+import { ConditionOutcome, Status, type Profile, type Project, type UsageLimit } from '../src/bindings/github.com/minhntothex/vela/internal/storage/models'
 import { OutputSource, StepType, type Definition, type Output, type Step } from '../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
 import { newStep } from '../src/features/workflows/definition'
 import {
@@ -110,7 +111,8 @@ const MINUTE = 60_000
 
 interface Seed {
   id: string
-  workflow: string
+  // The ID of a workflow of the library, or one that only this run has.
+  workflow: string | Workflow
   project: string
   ago: number
   // How many steps have completed.
@@ -120,7 +122,7 @@ interface Seed {
 // Completes the first steps of a run, a few seconds each.
 function seed({ id, workflow: workflowId, project: projectId, ago, done }: Seed): [Run, number] {
   let at = Date.now() - ago * MINUTE
-  const chosen = workflows.find(item => item.id === workflowId)!
+  const chosen = typeof workflowId === 'string' ? workflows.find(item => item.id === workflowId)! : workflowId
   const inputs: Record<string, string> = chosen.definition.Inputs?.task ? { task: 'Fix cache expiry' } : {}
   const run = newRun(id, chosen, world.projects.find(item => item.id === projectId)!, at, inputs)
   for (const step of run.detail.steps!.slice(0, done)) {
@@ -144,6 +146,17 @@ function attempt(run: Run, at: number, status: Status, reason?: string, lines?: 
   startAttempt(run, currentStep(run)!, at, lines)
   if (status !== Status.Running) endAttempt(run, currentStep(run)!, status, at + 30_000, reason)
   run.detail.status = status
+}
+
+// The current step stops at a usage limit. A protected one fails; any other pauses the run.
+function reachUsageLimit(run: Run, at: number, reason: string, limit: Partial<UsageLimit> = {}, protectedStep = false) {
+  const step = currentStep(run)!
+  attempt(run, at, Status.Failed, reason)
+  if (!protectedStep) {
+    step.status = Status.Pending
+    run.detail.status = Status.Paused
+  }
+  run.detail.usageLimit = { stepId: step.stepId, agent: step.agent!, kind: LimitKind.LimitUsage, changedWorkspace: false, ...limit }
 }
 
 // A command of 4 KiB, to check that all of it can be read before answering.
@@ -222,6 +235,21 @@ export function seedWorld(longLogLines: number) {
   attempt(run, Date.now() - MINUTE, Status.Running)
   ask(run, currentStep(run)!, 'go mod download')
   ask(run, currentStep(run)!, 'go build ./...')
+
+  ;[run, at] = seed({ id: 'b7e21f04a5', workflow: 'feature-review', project: 'atlas', ago: 35, done: 1 })
+  reachUsageLimit(run, at, 'Agent: You have hit your weekly limit for this plan. It resets later today. Until then new turns are refused. '
+    + 'See https://example.com/account/usage/weekly-limits-and-how-they-are-counted-for-every-model',
+  { resetsMs: Date.now() + 3 * 60 * MINUTE, changedWorkspace: true })
+  ;[run, at] = seed({ id: 'd04c6a9e13', workflow: 'feature-review', project: 'beacon', ago: 55, done: 1 })
+  reachUsageLimit(run, at, 'Usage limit reached', { kind: LimitKind.LimitCredits })
+  // Its agent step is behind an approval, which the library's workflows do not have.
+  const guarded = workflow('guarded-release', { Name: 'Guarded release', Inputs: null, Steps: [
+    step('draft', StepType.Agent, { Profile: 'Reviewer', Prompt: 'Draft the release notes.' }),
+    step('confirm', StepType.Approval, { Action: 'Publish the notes', Target: 'publish', Reason: 'Check them first.' }),
+    step('publish', StepType.Agent, { Agent: 'codex', Profile: 'Builder', Prompt: 'Publish the notes.' }),
+  ] })
+  ;[run, at] = seed({ id: 'e9a3507bc2', workflow: guarded, project: 'atlas', ago: 65, done: 2 })
+  reachUsageLimit(run, at, 'Agent: Weekly limit reached', { resetsMs: Date.now() + 26 * 60 * MINUTE }, true)
 
   // Log lines are 40 ms apart, so the attempt starts that long ago.
   const logSpan = longLogLines * 40
