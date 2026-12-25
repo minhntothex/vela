@@ -1,6 +1,7 @@
 // The invented projects, profiles, workflows and runs.
 import type { Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
 import { LimitKind } from '../src/bindings/github.com/minhntothex/vela/internal/executor/models'
+import { LineOp } from '../src/bindings/github.com/minhntothex/vela/internal/gitrepo/models'
 import { ConditionOutcome, Status, type CommitIdentity, type Profile, type Project, type UsageLimit } from '../src/bindings/github.com/minhntothex/vela/internal/storage/models'
 import { OutputSource, StepType, type Definition, type Output, type Step } from '../src/bindings/github.com/minhntothex/vela/internal/workflow/models'
 import { newStep } from '../src/features/workflows/definition'
@@ -211,6 +212,186 @@ export function seedWorld(longLogLines: number) {
     folder: '/Users/demo/Library/Application Support/Vela/worktrees/a7c4e91f20',
     branch: 'vela/feature-review-a7c4e91f',
     base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+  }
+  run.change = {
+    unchanged: false,
+    parent: 'b1c2d3e4f5a678901234567890abcdef12345678',
+    tree: '9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b',
+    files: [
+      { path: 'internal/cache/expiry.go', kind: 'modified', oldMode: '100644', newMode: '100644', added: 5, removed: 2 },
+      { path: 'internal/cache/expiry_test.go', kind: 'added', oldMode: '000000', newMode: '100644', added: 4, removed: 0 },
+      { path: 'internal/cache/legacy.go', kind: 'deleted', oldMode: '100644', newMode: '000000', added: 0, removed: 3 },
+      { path: 'docs/cache-expiry.md', oldPath: 'docs/cache.md', kind: 'renamed', oldMode: '100644', newMode: '100644', added: 1, removed: 1 },
+      { path: 'assets/diagram.png', kind: 'modified', oldMode: '100644', newMode: '100644', binary: true, oldSize: 4096, newSize: 5120 },
+      { path: 'scripts/check.sh', kind: 'modified', oldMode: '100644', newMode: '100755', added: 0, removed: 0 },
+      { path: 'internal/cache/generated.go', kind: 'modified', oldMode: '100644', newMode: '100644', added: 2, removed: 1 },
+      { path: 'services/platform/shared/infrastructure/configuration/environments/production/cache-expiry-policy.yaml', kind: 'modified', oldMode: '100644', newMode: '100644', added: 1, removed: 1 },
+    ],
+    diffs: {
+      'internal/cache/expiry.go': {
+        binary: false,
+        hidden: 0,
+        hunks: [
+          {
+            oldStart: 12,
+            newStart: 12,
+            blocks: [
+              { op: LineOp.LineSame, lines: ['func (c *Cache) Expired(key string, now time.Time) bool {\n'] },
+              { op: LineOp.LineRemoved, lines: ['\treturn now.After(c.items[key].until)\n'] },
+              { op: LineOp.LineAdded, lines: ['\titem, ok := c.items[key]\n', '\treturn !ok || !now.Before(item.until)\n'] },
+              { op: LineOp.LineSame, lines: ['}\n'] },
+            ],
+          },
+          {
+            oldStart: 40,
+            newStart: 41,
+            blocks: [
+              { op: LineOp.LineSame, lines: ['func (c *Cache) Refresh(key string, ttl time.Duration) {\n'] },
+              { op: LineOp.LineRemoved, lines: ['\tc.items[key].until = time.Now().Add(ttl)\n'] },
+              { op: LineOp.LineAdded, lines: ['\titem := c.items[key]\n', '\titem.until = c.clock().Add(ttl)\n', '\tc.items[key] = item\n'] },
+              { op: LineOp.LineSame, lines: ['}\n'] },
+            ],
+          },
+        ],
+      },
+      'internal/cache/expiry_test.go': {
+        binary: false,
+        hidden: 0,
+        hunks: [{
+          oldStart: 0,
+          newStart: 1,
+          blocks: [{ op: LineOp.LineAdded, lines: ['package cache\n', '\n', 'func TestExpiryBoundary(t *testing.T) {}\n', '// covers equal timestamp\n'] }],
+        }],
+      },
+      'internal/cache/legacy.go': {
+        binary: false,
+        hidden: 0,
+        hunks: [{
+          oldStart: 1,
+          newStart: 0,
+          blocks: [{ op: LineOp.LineRemoved, lines: ['package cache\n', '\n', '// legacy expiry helper\n'] }],
+        }],
+      },
+      'docs/cache-expiry.md': {
+        binary: false,
+        hidden: 0,
+        hunks: [{
+          oldStart: 1,
+          newStart: 1,
+          blocks: [
+            { op: LineOp.LineRemoved, lines: ['# Cache\n'] },
+            { op: LineOp.LineAdded, lines: ['# Cache expiry\n'] },
+          ],
+        }],
+      },
+      'scripts/check.sh': { binary: false, hidden: 0, hunks: [] },
+      'internal/cache/generated.go': {
+        binary: false,
+        hidden: 42,
+        hunks: [{
+          oldStart: 1,
+          newStart: 1,
+          blocks: [
+            { op: LineOp.LineRemoved, lines: ['// version 1\n'] },
+            { op: LineOp.LineAdded, lines: ['// version 2\n', '// regenerated\n'] },
+          ],
+        }],
+      },
+      'services/platform/shared/infrastructure/configuration/environments/production/cache-expiry-policy.yaml': {
+        binary: false,
+        hidden: 0,
+        hunks: [{
+          oldStart: 4,
+          newStart: 4,
+          blocks: [
+            { op: LineOp.LineRemoved, lines: ['ttlSeconds: 300\n'] },
+            { op: LineOp.LineAdded, lines: ['ttlSeconds: 600\n'] },
+          ],
+        }],
+      },
+    },
+    commits: [
+      { hash: 'b1c2d3e4f5a678901234567890abcdef12345678', subject: 'Add cache expiry helper', name: 'Alex Rivera', email: 'alex@example.com' },
+    ],
+    commitsTotal: 1,
+    hooks: ['pre-commit'],
+    remotes: [
+      {
+        name: 'origin',
+        url: 'git@example.com:team/atlas.git',
+        canPush: true,
+        unpushedBeforeBase: 2,
+        unpushedCommits: [
+          { hash: '7766554433221100fedcba9876543210abcdef01', subject: 'Prepare cache package', name: 'Alex Rivera', email: 'alex@example.com' },
+          { hash: '66554433221100ffedcba9876543210abcdef02', subject: 'Update test fixtures', name: 'Alex Rivera', email: 'alex@example.com' },
+        ],
+      },
+      {
+        name: 'mirror',
+        url: 'https://mirror.example.com/team/atlas.git',
+        canPush: false,
+        pushReason: 'This remote has more than one push URL.',
+      },
+    ],
+  }
+
+  ;[run] = seed({ id: 'c1e2a3b4d5', workflow: 'feature-review', project: 'atlas', ago: 20, done: 99 })
+  run.detail.worktree = {
+    folder: '/Users/demo/Library/Application Support/Vela/worktrees/c1e2a3b4d5',
+    branch: 'vela/feature-review-c1e2a3b4',
+    base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+  }
+  run.change = {
+    unchanged: true,
+    parent: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+    tree: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+    files: [],
+    diffs: {},
+    commits: [],
+    commitsTotal: 0,
+    remotes: [{ name: 'origin', url: 'git@example.com:team/atlas.git', canPush: true }],
+  }
+
+  ;[run, at] = seed({ id: 'f2a9c8d7e6', workflow: 'feature-review', project: 'atlas', ago: 15, done: 99 })
+  run.detail.worktree = {
+    folder: '/Users/demo/Library/Application Support/Vela/worktrees/f2a9c8d7e6',
+    branch: 'vela/feature-review-f2a9c8d7',
+    base: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+  }
+  run.detail.commits = [{
+    commitHash: 'd4e5f60718293a4b5c6d7e8f90123456789abcde',
+    parentHash: 'a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a',
+    treeHash: '1234567890abcdef1234567890abcdef12345678',
+    branch: 'vela/feature-review-f2a9c8d7',
+    name: 'Alex Rivera (Work)',
+    email: 'alex.work@example.com',
+    message: 'Fix cache expiry boundary',
+    createdAt: new Date(at + 5000).toISOString(),
+  }]
+  run.detail.pushes = [{
+    commitHash: 'd4e5f60718293a4b5c6d7e8f90123456789abcde',
+    branch: 'vela/feature-review-f2a9c8d7',
+    remote: 'origin',
+    url: 'git@example.com:team/atlas.git',
+    result: 'failed',
+    failureKind: 'unreachable',
+    createdAt: new Date(at + 9000).toISOString(),
+  }]
+  run.change = {
+    unchanged: true,
+    parent: 'd4e5f60718293a4b5c6d7e8f90123456789abcde',
+    tree: '1234567890abcdef1234567890abcdef12345678',
+    files: [],
+    diffs: {},
+    commits: [{
+      hash: 'd4e5f60718293a4b5c6d7e8f90123456789abcde',
+      subject: 'Fix cache expiry boundary',
+      name: 'Alex Rivera (Work)',
+      email: 'alex.work@example.com',
+    }],
+    commitsTotal: 1,
+    remotes: [{ name: 'origin', url: 'git@example.com:team/atlas.git', canPush: true }],
+    failPush: true,
   }
 
   // Its announce step had no input to announce, so the condition skipped it.

@@ -65,6 +65,9 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
   },
   completed: () => screen.findByText('Condition not met'),
   worktree: () => screen.findByRole('button', { name: 'vela/feature-review-a7c4e91f' }),
+  review: () => screen.findByRole('button', { name: /internal\/cache\/expiry\.go/ }),
+  'review-empty': () => screen.findByText('There is nothing to commit.'),
+  'review-push-failed': () => screen.findByRole('button', { name: 'Push…' }),
   compare: () => screen.findByRole('button', { name: /^write/ }),
   overview: () => screen.findByText(/exit status 1: TestCacheExpiry/),
   library: () => screen.findByText('Release notes'),
@@ -210,4 +213,14 @@ test('a saved profile stays, and what is not simulated says so', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Workflow YAML' }), { target: { value: 'version: 1' } })
   await press('Import copy')
   await waitFor(() => expect(notice).toHaveBeenCalledWith('The preview does not simulate importing YAML.'))
+})
+
+test('returning from Review changes puts focus back on the Review changes button', async () => {
+  open('worktree')
+  await press('vela/feature-review-a7c4e91f')
+  await press('Review changes')
+  await screen.findByRole('heading', { name: 'Review changes' })
+  await press('← Run')
+  const reviewBtn = await screen.findByRole('button', { name: 'Review changes' })
+  await waitFor(() => expect(document.activeElement).toBe(reviewBtn))
 })

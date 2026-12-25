@@ -21,6 +21,18 @@ export function useFocusNext() {
   }, [])
 }
 
+// A button that is disabled while its work runs loses the focus. Call the result with the button
+// before the work starts, and it takes the focus again when the work is done and it is still there.
+export function useFocusBack(busy: boolean) {
+  const button = useRef<Element>(null)
+  useLayoutEffect(() => {
+    if (busy) return
+    if (document.activeElement === document.body && button.current?.isConnected) (button.current as HTMLElement).focus()
+    button.current = null
+  }, [busy])
+  return useCallback((from: Element | null) => { button.current = from }, [])
+}
+
 export function moveSelection(event: KeyboardEvent, index: number, count: number) {
   const destinations: Record<string, number> = {
     ArrowDown: (index + 1) % count,

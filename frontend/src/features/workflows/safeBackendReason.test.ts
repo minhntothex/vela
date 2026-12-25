@@ -72,4 +72,60 @@ describe('safeBackendReason', () => {
       expect(safeBackendReason(new Error(rejected))).toBeNull()
     }
   })
+
+  it('allows publish reasons, relative paths, and bounded push detail lines only', () => {
+    for (const reason of [
+      'This review is out of date. Refresh it.',
+      "A step's outcome is unknown and its process may still be writing. Inspect the workspace before reviewing changes.",
+      'Another worktree action is already in progress for this worktree.',
+      'Commit and push confirmation is not available.',
+      'The commit identity changed or is no longer available. Refresh the review.',
+      "The project's commit identity changed. Refresh the review.",
+      'The chosen remote is not part of this review. Refresh it.',
+      'There are no commits beyond the base to push.',
+      'This change has files stored by Git LFS. Push this branch from a terminal so LFS uploads their content.',
+      'This remote has more than one push URL.',
+      "The worktree has a detached HEAD. Switch back to the run's branch first.",
+      "The worktree is on another branch. Switch back to the run's branch first.",
+      'The worktree has no commit yet.',
+      'The worktree is in the middle of a merge, rebase or similar Git operation.',
+      'The base commit is no longer part of the branch.',
+      'Sparse checkout is enabled in this worktree.',
+      'The worktree contains a nested repository or changed submodule.',
+      'Vela could not read a file while preparing the change.',
+      'Possible secret found in the change. Remove it before committing.',
+      'That file is not part of this review.',
+      'The worktree changed since this review was prepared. Refresh the review.',
+      'There is nothing to commit.',
+      'Enter a valid UTF-8 commit message without NUL characters.',
+      'The commit name or email is invalid.',
+      'The commit was made, but the worktree index was not updated.',
+      "The remote's push address changed since this review was prepared.",
+      'The remote branch has newer commits. Pull or push from a terminal.',
+      'The remote requires authentication. Push from a terminal or configure credentials.',
+      'Could not reach the remote repository.',
+      'The push was rejected by the remote.',
+      "Git output exceeded Vela's size limit.",
+      'Git could not complete the request.',
+      'Possible secret found in the commit message or identity. Remove it before committing.',
+      'The commit was made, but Vela could not record it in history.',
+      'The push was cancelled or timed out. It may have arrived on the remote; pushing again is safe.',
+      'The worktree contains a nested repository or changed submodule at vendor/sub.',
+      'Vela could not read docs/secret.txt while preparing the change.',
+      'Possible secret found in config/.env. Remove it before committing.',
+      'The remote requires authentication. Push from a terminal or configure credentials. Permission denied (publickey).',
+      'The push was rejected by the remote. remote: protected branch hook declined',
+    ]) {
+      expect(safeBackendReason(new Error(reason))).toBe(reason)
+    }
+    for (const rejected of [
+      'The worktree contains a nested repository or changed submodule at /etc/passwd.',
+      'Vela could not read ../secret.txt while preparing the change.',
+      'Possible secret found in a\nb. Remove it before committing.',
+      'The remote requires authentication. Push from a terminal or configure credentials. line1\nline2',
+      'The push was rejected by the remote. ' + 'x'.repeat(321),
+    ]) {
+      expect(safeBackendReason(new Error(rejected))).toBeNull()
+    }
+  })
 })

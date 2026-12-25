@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { go, goCompare, parseRoute } from './route'
+import { at, go, goCompare, goReview, parseRoute } from './route'
 
 test.each([
   ['', { screen: 'Workflows' }],
@@ -21,6 +21,13 @@ test.each([
   ['#/compare/a..b..c', { screen: 'Overview' }],
   ['#/compare/a..%', { screen: 'Overview' }],
   ['#/compare/a/b..c', { screen: 'Overview' }],
+  ['#/review/run-1', { screen: 'Executions', review: 'run-1' }],
+  ['#/review/a%20b%2Fc', { screen: 'Executions', review: 'a b/c' }],
+  ['#/review', { screen: 'Overview' }],
+  ['#/review/', { screen: 'Overview' }],
+  ['#/review/%20', { screen: 'Overview' }],
+  ['#/review/%', { screen: 'Overview' }],
+  ['#/review/a/b', { screen: 'Overview' }],
 ])('the address "%s" names its page', (hash, route) => {
   expect(parseRoute(hash)).toEqual(route)
 })
@@ -30,4 +37,12 @@ test('the address of a comparison keeps each run ID whole, and Executions leaves
   expect(parseRoute(window.location.hash)).toEqual({ screen: 'Executions', compare: ['a..b', 'c/d.'] })
   go('Executions')
   expect(window.location.hash).toBe('#/executions')
+})
+
+test('the address of a review belongs to Executions and leaves cleanly', () => {
+  goReview('run/1 a')
+  expect(parseRoute(window.location.hash)).toEqual({ screen: 'Executions', review: 'run/1 a' })
+  expect(at('Executions')).toBe(false)
+  go('Executions', 'run/1 a')
+  expect(parseRoute(window.location.hash)).toEqual({ screen: 'Executions', id: 'run/1 a' })
 })
