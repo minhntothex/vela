@@ -59,6 +59,12 @@ Repository hooks such as `pre-commit` do not run, because they could change the 
 
 The run page shows the worktree's folder with **Open in Finder** and **Remove worktree**. Removal needs an ended run and an unused lease. It names what would be lost: uncommitted changes, ignored files and commits that no remote has. The branch stays unless its commits are in the base. Vela removes nothing on its own. Settings shows how many worktrees there are and their size.
 
+- **One native question is the review.** It lists the losses, and Vela removes only if they are still the same when the user has answered. Vela holds the lease meanwhile.
+- **Every run in the worktree must have ended**, not only the one on the page, because linked reruns share it. Afterwards none of them can be continued or rerun from a step. Their history, logs and results stay.
+- **Commits stay with the branch**, so the question counts them as kept. Commits on a detached `HEAD` that no branch has are lost, and the question says so. So is the Git data of submodules that were checked out in the worktree.
+- **A folder that Vela cannot check is never deleted**, for example when the repository was moved or the folder was replaced. The user removes it in Finder.
+- **A crash during a start** can leave a worktree that no run knows. Settings counts these separately and opens the folder. Vela does not remove them, because it cannot say what they hold.
+
 ## Not included
 
 Pull requests, merging the branch, resolving conflicts, choosing single files or lines, amending, signing, creating or switching a branch without a worktree, and notes on diff lines.

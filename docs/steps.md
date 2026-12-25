@@ -282,12 +282,12 @@ For v3.0.0. [Design](design/worktrees.md).
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
 | G1 | C1 or C2 | Design | One package reads a repository, makes and removes a worktree, writes a change as a tree, compares it, commits an approved tree and pushes it. Tested with real Git repositories, hooks, filters and races. | Accepted in `4af8fc8` |
-| G2 | C1 or C2 | G1, Q4 | A run can start in its own worktree. Every way to continue a run uses it, a failed start leaves nothing behind, and runs without one are unchanged. | Active |
+| G2 | C1 or C2 | G1, Q4 | A run can start in its own worktree. Every way to continue a run uses it, a failed start leaves nothing behind, and runs without one are unchanged. | Accepted in `48491f9` |
 | G3 | C1 or C2 | G2, G6 | The backend prepares, approves, commits and pushes as designed, with the chosen identity, and refuses every changed state. | Planned |
 | G4 | C1 or C2 | G2, G7, R2 | Run dialog, a project switch for a worktree by default and worktree details on the run page. | Planned |
 | G5 | C1 or C2 | G3, G4 | The change review with its difference, commit and push works by keyboard, in both themes and at 640×520, and the guides match. | Planned |
 | G6 | C1 or C2 | G1 | Settings keeps name and email pairs, a project chooses one or uses what Git gives, and the project shows which that is. Independent of G2. | Accepted in `1ed23d7` |
-| G7 | C1 or C2 | G2 | The backend says what removing a worktree would lose, asks natively and removes exactly that. Settings can read how many worktrees there are and their size. | Planned |
+| G7 | C1 or C2 | G2 | The backend says what removing a worktree would lose, asks natively and removes exactly that. Settings can read how many worktrees there are and their size. | Active |
 
 ## Single step test
 
