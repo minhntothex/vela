@@ -177,4 +177,12 @@ describe('safeBackendReason', () => {
       expect(safeBackendReason(new Error(reason))).toBe(reason)
     }
   })
+
+  it('allows agent question reasons', () => {
+    expect(safeBackendReason(new Error('Remove credentials from the answer.'))).toBe('Remove credentials from the answer.')
+    expect(safeBackendReason(new Error('execution state changed; refresh before repeating this action')))
+      .toBe('Execution state changed; refresh before repeating this action.')
+    expect(safeBackendReason(new Error('interactive tool response is not supported or request is no longer active')))
+      .toBe('This question is no longer waiting for an answer.')
+  })
 })

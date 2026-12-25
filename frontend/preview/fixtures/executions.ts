@@ -36,6 +36,7 @@ function summary({ detail }: Run): RunSummary {
     usageLimit: Boolean(detail.usageLimit) || undefined,
     pendingApprovalId: detail.pendingApproval?.id,
     pendingPermissionCount: detail.pendingPermissions?.length,
+    pendingQuestionCount: detail.pendingQuestions?.length || undefined,
     testStep: detail.testStep || undefined,
   }
 }
@@ -48,7 +49,7 @@ export const ListRuns = serve((filter: HistoryFilter): HistoryPage => {
       && (!filter.statuses?.length || filter.statuses.includes(run.status))
       && (!filter.after || run.startedAt >= filter.after)
       && (!filter.before || run.startedAt <= filter.before)
-      && (!filter.pendingDecisionOnly || Boolean(run.pendingApprovalId || run.pendingPermissionCount))
+      && (!filter.pendingDecisionOnly || Boolean(run.pendingApprovalId || run.pendingPermissionCount || run.pendingQuestionCount))
       && (!filter.tests || (filter.tests === 'exclude' ? !run.testStep : filter.tests === 'only' ? Boolean(run.testStep) : true))
       && [run.runId, run.projectName, run.workflowName, run.testStep ? `Test of step ${run.testStep}` : '', run.failureReason].join(' ').toLowerCase().includes(query))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))

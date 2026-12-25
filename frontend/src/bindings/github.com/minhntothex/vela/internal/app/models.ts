@@ -861,6 +861,7 @@ export interface StepPreview {
     "args": string[] | null;
     "pending": string[] | null;
     "advisory"?: string;
+    "mayAsk"?: boolean;
 
     /**
      * Capabilities is set for a checked agent step.

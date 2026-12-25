@@ -1,18 +1,186 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
+  AnswerQuestion,
   DecideApproval,
   PermissionInteractions,
+  QuestionInteractions,
   ReopenApproval,
   RespondPermission,
 } from '../../bindings/github.com/minhntothex/vela/internal/app/runs'
-import type { PermissionInteraction } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { PermissionInteraction, QuestionInteraction } from '../../bindings/github.com/minhntothex/vela/internal/app/models'
 import { Status, type ApprovalSummary, type ArtifactSummary, type RunDetail } from '../../bindings/github.com/minhntothex/vela/internal/storage/models'
-import { useFocusNext } from '../../components/navigation'
+import { useFocusBack, useFocusNext } from '../../components/navigation'
 import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
+import { Textarea } from '../../components/ui/textarea'
+import { box } from '../shared'
 import { artifactKey } from './liveState'
 import { safeBackendReason } from './ExecutionControls'
 import { stepNameById } from './loopSteps'
+
+const MAX_ANSWER_BYTES = 4096
+const encoder = new TextEncoder()
+const byteLength = (text: string) => encoder.encode(text).length
+
+function formatTimeLeft(expiresMs: number, nowMs: number): string {
+  const sec = Math.ceil((expiresMs - nowMs) / 1000)
+  if (sec <= 0) return 'Expired'
+  if (sec < 60) return 'Less than 1 min left'
+  const min = Math.ceil(sec / 60)
+  return `${min} min left`
+}
+
+function AgentQuestionCard({
+  runId,
+  stepLabel,
+  item,
+  fill,
+  nowMs,
+  onRunChanged,
+  onAnswer,
+}: {
+  runId: string
+  stepLabel: string
+  item: QuestionInteraction
+  fill: string
+  nowMs: number
+  onRunChanged: () => void
+  onAnswer: () => void
+}) {
+  const qs = item.questions ?? []
+  const [selected, setSelected] = useState<string[][]>(() => qs.map(() => []))
+  const [typed, setTyped] = useState<string[]>(() => qs.map(() => ''))
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const hadFocus = useRef(false)
+  const focusBack = useFocusBack(submitting)
+
+  // If the question expires or is answered elsewhere while focus is inside, move focus out cleanly.
+  useLayoutEffect(() => () => {
+    if (!hadFocus.current) return
+    queueMicrotask(() => {
+      if (document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('.em-controls')?.focus()
+      }
+    })
+  }, [])
+
+  const composed = qs.map((q, i) => {
+    const picks = selected[i] ?? []
+    const own = (typed[i] ?? '').trim()
+    if (q.multiSelect) return [...picks, own].filter(Boolean).join(', ')
+    // A single choice is one option, or the own answer, which is stored as an empty pick.
+    return picks[0] || (picks.length || !q.options?.length ? own : '')
+  })
+  const byteCounts = composed.map(byteLength)
+  const tooLong = byteCounts.some(n => n > MAX_ANSWER_BYTES)
+  const ready = qs.length > 0 && composed.every(ans => ans.trim().length > 0) && !tooLong
+
+  async function submit() {
+    if (!ready || submitting || !item.interactive) return
+    focusBack(document.activeElement)
+    onAnswer()
+    setSubmitting(true)
+    setError('')
+    try {
+      await AnswerQuestion({ runId, questionId: item.id, answers: composed })
+      onRunChanged()
+    } catch (err) {
+      setError(safeBackendReason(err) ?? 'Could not send answer. Refresh the run state and try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return <section className={'em-decision-card text-[13px] ' + rowClass + fill} aria-label="Agent question"
+    onFocus={() => { hadFocus.current = true }}
+    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hadFocus.current = false }}>
+    <div className={askClass + ' max-[701px]:min-h-24'}>
+      <div className={headClass}>
+        <strong className="text-[15px]">The agent asks</strong>
+        <div className={metaClass}>
+          <small>Step {stepLabel}</small>
+          {qs.length > 1 && <small>{qs.length} questions</small>}
+          <small aria-live="off">{formatTimeLeft(item.expiresMs, nowMs)}</small>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        {qs.map((q, qi) => {
+          const opts = q.options ?? []
+          const picks = selected[qi] ?? []
+          const bytes = byteCounts[qi] ?? 0
+          const over = bytes > MAX_ANSWER_BYTES
+          const own = opts.length > 0 && !q.multiSelect && item.interactive
+          const pick = (value: string) => setSelected(prev => prev.map((cur, idx) => idx === qi ? [value] : cur))
+          return <fieldset key={qi} className="m-0 flex flex-col gap-1.5 border-0 p-0">
+            {q.header && <legend className="mb-0.5 text-xs font-medium text-muted-foreground">{q.header}</legend>}
+            <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{q.question}</p>
+            {opts.length > 0 && <div className="flex flex-col gap-1">
+              {opts.map((opt, oi) => {
+                const checked = picks.includes(opt.label)
+                return <label key={oi} className="flex items-start gap-2 font-normal">
+                  <input
+                    type={q.multiSelect ? 'checkbox' : 'radio'}
+                    name={`agent-q-${item.id}-${qi}`}
+                    className={box + ' mt-0.5'}
+                    disabled={!item.interactive || submitting}
+                    checked={checked}
+                    onChange={() => q.multiSelect
+                      ? setSelected(prev => prev.map((cur, idx) => idx !== qi ? cur
+                        : cur.includes(opt.label) ? cur.filter(v => v !== opt.label) : [...cur, opt.label]))
+                      : pick(opt.label)}
+                  />
+                  <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    <span className="font-medium">{opt.label}</span>
+                    {opt.description && <span className="block text-xs text-muted-foreground">{opt.description}</span>}
+                  </span>
+                </label>
+              })}
+              {own && <label className="flex items-start gap-2 font-normal">
+                <input type="radio" name={`agent-q-${item.id}-${qi}`} className={box + ' mt-0.5'} disabled={submitting}
+                  checked={picks[0] === ''} onChange={() => pick('')} />
+                <span className="font-medium">Own answer</span>
+              </label>}
+            </div>}
+            {item.interactive && <label className="flex flex-col gap-1">
+              {own ? null : <span className="text-xs text-muted-foreground">{opts.length > 0 ? 'Own answer (optional)' : 'Your answer'}</span>}
+              <Textarea
+                rows={2}
+                className="font-sans text-[13px]"
+                aria-label={opts.length > 0 ? `Own answer for ${q.question}` : q.question}
+                disabled={submitting}
+                value={typed[qi] ?? ''}
+                onChange={e => {
+                  setTyped(prev => prev.map((cur, idx) => idx === qi ? e.target.value : cur))
+                  if (own) pick('')
+                }}
+              />
+            </label>}
+            {item.interactive && over && (
+              <small className="text-destructive">Answer is {bytes.toLocaleString()} bytes; maximum is 4,096 bytes.</small>
+            )}
+          </fieldset>
+        })}
+      </div>
+    </div>
+
+    <div className={answerClass}>
+      {item.interactive ? <>
+        <small className="text-muted-foreground">The answer is sent to the provider and stored with the run. It approves nothing.</small>
+        {error && <Notice className="flex-none">{error}</Notice>}
+        <div className={actionsClass}>
+          <Button type="button" className="flex-1" disabled={!ready || submitting} aria-busy={submitting || undefined}
+            onClick={() => void submit()}>
+            Send answer
+          </Button>
+        </div>
+      </> : <small className="text-muted-foreground">
+        Vela restarted while this question was waiting. This run can no longer receive an answer.
+      </small>}
+    </div>
+  </section>
+}
 
 export interface DecisionPanelProps {
   detail: RunDetail
@@ -175,6 +343,8 @@ export function DecisionPanel({
   const [permError, setPermError] = useState('')
   // The last lookup failed: a request may be waiting that the run does not show.
   const [permUnknown, setPermUnknown] = useState(false)
+  const [questions, setQuestions] = useState<QuestionInteraction[]>([])
+  const [questionNowMs, setQuestionNowMs] = useState(() => Date.now())
   const focusNext = useFocusNext()
   // An answered request leaves. The toolbar is never an answer, so a repeated Enter allows nothing.
   const answered = () => focusNext('.em-controls')
@@ -185,11 +355,48 @@ export function DecisionPanel({
     ? (detail.steps ?? []).find(s => s.status === Status.AwaitingApproval)
     : undefined
   const pendingPermCount = detail.pendingPermissions?.length ?? 0
+  const pendingQuestionsKey = (detail.pendingQuestions ?? []).map(q => q.id).join(',')
   const runningClaude = detail.steps?.some(step => step.agent === 'claude' && step.status === Status.Running)
 
   useEffect(() => {
     setDecisionError('')
   }, [detail.runId, pendingApproval?.id])
+
+  useEffect(() => {
+    if (!pendingQuestionsKey) {
+      setQuestions([])
+      return
+    }
+    let cancelled = false
+    QuestionInteractions(detail.runId).then(
+      items => {
+        if (!cancelled) setQuestions(items ?? [])
+      },
+      () => {
+        if (!cancelled) {
+          setQuestions((detail.pendingQuestions ?? []).map(q => ({
+            id: q.id,
+            stepId: q.stepId,
+            attemptId: q.attemptId,
+            provider: q.provider,
+            requestId: q.requestId,
+            questions: q.questions ?? [],
+            expiresMs: q.expiresMs,
+            interactive: true, // The app refuses an answer that no one waits for.
+          })))
+        }
+      },
+    )
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.runId, pendingQuestionsKey])
+
+  useEffect(() => {
+    if (!questions.length) return
+    setQuestionNowMs(Date.now())
+    const timer = window.setInterval(() => setQuestionNowMs(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [questions.length])
 
   useEffect(() => {
     if (!pendingPermCount && !runningClaude) {
@@ -267,13 +474,13 @@ export function DecisionPanel({
 
   // With stored requests shown read only, they speak for themselves.
   const unchecked = permUnknown && permissions.length === 0
-  if (!pendingApproval && !awaitingStep && !latestRejected && permissions.length === 0 && !unchecked) {
+  if (!pendingApproval && !awaitingStep && !latestRejected && permissions.length === 0 && questions.length === 0 && !unchecked) {
     return null
   }
 
   // A request that waits alone takes the whole height, and only what is read in it
   // shrinks. Several keep their own height and the panel scrolls, so none overlaps.
-  const alone = permissions.length + [pendingApproval, awaitingStep, latestRejected].filter(Boolean).length === 1
+  const alone = permissions.length + questions.length + [pendingApproval, awaitingStep, latestRejected].filter(Boolean).length === 1
   const fill = alone ? ' min-h-0 flex-auto' : ' flex-none'
 
   return <div className="em-decisions flex min-h-0 flex-auto flex-col gap-3 overflow-auto overscroll-contain px-4 py-3 [scrollbar-width:thin] max-[701px]:py-2">
@@ -336,6 +543,17 @@ export function DecisionPanel({
     </section>}
 
     {unchecked && <Notice className="flex-none">Could not check for tool requests.</Notice>}
+
+    {questions.map(item => <AgentQuestionCard
+      key={`${detail.runId}:${item.id}`}
+      runId={detail.runId}
+      stepLabel={stepNameById(detail.steps, item.stepId)}
+      item={item}
+      fill={fill}
+      nowMs={questionNowMs}
+      onRunChanged={onRunChanged}
+      onAnswer={answered}
+    />)}
 
     {permissions.length > 0 && <section className={'em-tool-card flex flex-col gap-2.5 text-[13px]' + fill} aria-label="Agent tool requests">
       <div className={headClass}>

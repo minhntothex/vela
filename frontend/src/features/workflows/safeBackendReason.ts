@@ -234,6 +234,8 @@ const safeReasons = new Set([
   'Choose a step that uses the same agent to continue its session.',
   'A step can continue its own session only inside a loop.',
   'Choose an earlier step to continue a session.',
+  // Agent questions.
+  'Remove credentials from the answer.',
 ])
 
 function messageOf(err: unknown): string | null {
@@ -264,6 +266,8 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
     case 'check the workspace and project-relative paths': return 'Check the workspace folder and configured context files.'
     case 'review this workflow and project before starting': return 'Reopen and review the project, context files and workflow before starting.'
     case 'check required inputs and workspace prompt files': return 'Check that prompt files are readable and contain valid text and references.'
+    case 'execution state changed; refresh before repeating this action': return 'Execution state changed; refresh before repeating this action.'
+    case 'interactive tool response is not supported or request is no longer active': return 'This question is no longer waiting for an answer.'
   }
   if (/^Used by [^\r\n]+\. Choose another identity there first\.$/.test(text)) return text
   const relPath = '(?!\\/)(?!\\\\)(?!\\s)(?!(?:[^/\\r\\n]*\\/)*\\.\\.(?:\\/|$))[^\\x00-\\x1f\\x7f]*\\S'

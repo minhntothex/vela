@@ -79,7 +79,7 @@ func TestAppQuestionInteractionsSecretsAndRestart(t *testing.T) {
 	// Secret in answer is refused with the run-input credential sentence.
 	if err := r.AnswerQuestion(ctx, AnswerQuestionRequest{
 		RunID: "r-q1", QuestionID: items[0].ID, Answers: []string{"use opaque-private-marker"},
-	}); err == nil || err.Error() != "Remove credentials from run inputs." {
+	}); err == nil || err.Error() != "Remove credentials from the answer." {
 		t.Fatalf("secret answer err = %v", err)
 	}
 	// Blank or oversized answer refused.

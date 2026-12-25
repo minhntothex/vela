@@ -7,6 +7,7 @@ import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { Select } from '../../components/ui/select'
 import { Textarea } from '../../components/ui/textarea'
+import { box, explanation, toggle } from '../shared'
 import { OutputSource, StepType, uniqueID, validID, type Definition, type Step, type Output } from './definition'
 import { PromptField } from './PromptField'
 import { Conditions } from './Conditions'
@@ -191,6 +192,15 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
       {step.Type === StepType.Approval && <Label>Target step ID<Input value={step.Target}
         onChange={e => patch({ Target: e.target.value })} /></Label>}
     </div>
+    {agent && <div>
+      <Label className={toggle}>
+        <input type="checkbox" className={box} checked={Boolean(step.Questions)}
+          aria-describedby="step-questions-note"
+          onChange={e => patch({ Questions: e.target.checked ? true : undefined })} />
+        May ask you questions
+      </Label>
+      <small id="step-questions-note" className={explanation}>The run waits for your answer, up to 30 minutes.</small>
+    </div>}
     <div ref={when} className="flex flex-col gap-1 border-y border-border py-4">
       <Conditions conditions={step.When} references={currentChoices?.refs ?? [...new Set(step.When?.map(c => c.Ref).filter(Boolean) ?? [])]}
         approval={step.Type === StepType.Approval} onChange={When => patch({ When })} />

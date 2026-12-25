@@ -35,6 +35,14 @@ type RunDescriptor struct {
 	LimitReached  bool
 	// UsageLimit is set when a usage limit has just paused the run.
 	UsageLimit *UsageLimit
+	// PendingQuestion is set when an agent question request is waiting for an answer.
+	PendingQuestion *PendingQuestion
+}
+
+// PendingQuestion identifies one open agent question request without its text.
+type PendingQuestion struct {
+	ID     string
+	StepID string
 }
 
 // UsageLimit describes the subscription limit that paused a run.
@@ -82,21 +90,22 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 		if ev.StepID != "" {
 			continue
 		}
-		if _, _, ok := classifyNotification(ev.Status); ok || ev.Status == "paused" {
+		if _, _, ok := classifyNotification(ev.Status); ok || ev.Status == "paused" || ev.Status == "running" {
 			candidate = ev
 		}
 	}
 
 	var desc RunDescriptor
 	var hasDesc bool
-	// If a slow-consumer gap dropped a non-terminal awaiting_approval transition,
+	// If a slow-consumer gap dropped a non-terminal awaiting_approval or question transition,
 	// consult the current snapshot so pending decisions still notify.
 	if batch.Gap && batch.LastSequence > 0 && n.cfg.Describe != nil {
 		desc, hasDesc = n.cfg.Describe(ctx, batch.RunID)
 		if hasDesc {
 			_, _, notify := classifyNotification(desc.Status)
 			atLimit := desc.Status == "paused" && (desc.LimitReached || desc.UsageLimit != nil)
-			if atLimit || candidate == nil && notify {
+			asking := desc.Status == "running" && desc.PendingQuestion != nil && desc.PendingQuestion.ID != ""
+			if atLimit || asking || (candidate == nil || candidate.Status == "running") && notify {
 				ev := events.RunEvent{
 					RunID:    batch.RunID,
 					Sequence: batch.LastSequence,
@@ -113,7 +122,9 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 		desc, hasDesc = n.cfg.Describe(ctx, candidate.RunID)
 	}
 	kind, title, ok := classifyNotification(candidate.Status)
-	if candidate.Status == "paused" {
+	stepID := desc.CurrentStepID
+	switch candidate.Status {
+	case "paused":
 		if !hasDesc || desc.Status != "paused" {
 			return
 		}
@@ -124,6 +135,14 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 			kind, title, ok = "loop_limit", "Loop limit reached", true
 		default:
 			return
+		}
+	case "running":
+		if !hasDesc || desc.Status != "running" || desc.PendingQuestion == nil || desc.PendingQuestion.ID == "" {
+			return
+		}
+		kind, title, ok = "agent_question", "Question from agent", true
+		if desc.PendingQuestion.StepID != "" {
+			stepID = desc.PendingQuestion.StepID
 		}
 	}
 	if !ok || n.cfg.Enabled != nil && !n.cfg.Enabled(ctx) {
@@ -137,6 +156,9 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 	case "usage_limit":
 		// A batch with a gap ends at another sequence than the pause.
 		seenID = fmt.Sprintf("usage:%s:%d", candidate.RunID, desc.UsageLimit.Sequence)
+	case "agent_question":
+		seenID = "question:" + candidate.RunID + ":" + desc.PendingQuestion.ID
+		id = seenID
 	}
 	if !n.markSeen(seenID) {
 		return
@@ -144,7 +166,7 @@ func (n *Notifier) HandleBatch(ctx context.Context, batch events.Batch) {
 	note := Notification{
 		ID:       id,
 		RunID:    candidate.RunID,
-		StepID:   desc.CurrentStepID,
+		StepID:   stepID,
 		Kind:     kind,
 		Title:    title,
 		Body:     formatNotificationBody(kind, candidate.RunID, desc),
@@ -273,6 +295,19 @@ func formatNotificationBody(kind, runID string, desc RunDescriptor) string {
 		parts = append(parts, agent, reset)
 	case "loop_limit":
 		parts = append(parts, "Continue with the last result or cancel the run")
+	case "agent_question":
+		step := ""
+		if desc.PendingQuestion != nil {
+			step = strings.TrimSpace(desc.PendingQuestion.StepID)
+		}
+		if step == "" {
+			step = strings.TrimSpace(desc.CurrentStepID)
+		}
+		if step != "" {
+			parts = append(parts, "Step "+step+" asks a question · Waiting for your answer")
+		} else {
+			parts = append(parts, "Asks a question · Waiting for your answer")
+		}
 	case "awaiting_approval":
 		if step := strings.TrimSpace(desc.CurrentStepID); step != "" {
 			parts = append(parts, "Pending decision at "+step)

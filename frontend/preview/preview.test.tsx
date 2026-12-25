@@ -41,6 +41,16 @@ const shows: Record<CaseID, () => Promise<unknown>> = {
     const box = await screen.findByLabelText('claude request for step review')
     expect(box.textContent).toHaveLength(4096)
   },
+  'agent-question': async () => {
+    await screen.findByLabelText('Agent question')
+    screen.getByText('The agent asks')
+    screen.getByText('Which environment should the migration target first?')
+    screen.getByText('Which extra checks should be added to the test plan?')
+  },
+  'agent-question-text': async () => {
+    await screen.findByLabelText('Agent question')
+    screen.getByText('Which API endpoints must stay backwards-compatible for this release?')
+  },
   failed: () => screen.findByRole('button', { name: 'Retry test' }),
   'loop-limit': async () => {
     await screen.findByText('Loop fix_rounds used all 2 rounds')
@@ -163,6 +173,15 @@ test('a rejected run reruns to a new approval that keeps the earlier evidence', 
 test('allowing a tool lets the run reach its approval', async () => {
   open('question')
   await press('Allow tool')
+  await screen.findByLabelText('Workflow approval')
+})
+
+test('answering agent questions lets the run continue', async () => {
+  open('agent-question')
+  await screen.findByLabelText('Agent question')
+  fireEvent.click(screen.getByRole('radio', { name: /Staging/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /Race detector/ }))
+  await press('Send answer')
   await screen.findByLabelText('Workflow approval')
 })
 

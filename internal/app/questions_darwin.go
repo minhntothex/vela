@@ -191,7 +191,7 @@ func (r *Runs) AnswerQuestion(ctx context.Context, req AnswerQuestionRequest) er
 			return errInvalid
 		}
 		if !r.m.public(ans) {
-			return errors.New("Remove credentials from run inputs.")
+			return errors.New("Remove credentials from the answer.")
 		}
 	}
 

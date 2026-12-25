@@ -54,6 +54,7 @@ type StepPreview struct {
 	Args       []string `json:"args"`
 	Pending    []string `json:"pending"`
 	Advisory   string   `json:"advisory,omitempty"`
+	MayAsk     bool     `json:"mayAsk,omitempty"`
 	// Capabilities is set for a checked agent step.
 	Capabilities *StepCapabilities `json:"capabilities,omitempty"`
 	Continues    string            `json:"continues,omitempty"`
@@ -99,6 +100,7 @@ const editsUnasked = "Claude edits files without asking. Later command steps run
 const (
 	autoResumeMax    = 3
 	autoResumeNotice = "If a usage limit stops a read-only step, Vela resumes the run by itself after the reset, at most 3 times."
+	mayAskNote       = "A step that may ask waits up to 30 minutes for an answer, and its timeout goes on meanwhile."
 )
 
 type launchPlan struct {
@@ -222,6 +224,11 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 	row.Policy = row.Capabilities.words() + " · Model: " + cmp.Or(profile.Model, "CLI default") + " · Effort: " + cmp.Or(profile.Effort, "CLI default")
 	if chosen {
 		row.Policy += " · chosen for this run"
+	}
+	if s.Questions {
+		row.MayAsk = true
+		row.Policy += " · may ask you questions"
+		row.Capabilities.Notes = append(row.Capabilities.Notes, mayAskNote)
 	}
 	if unasked {
 		row.Policy += ". " + editsUnasked

@@ -15,6 +15,8 @@ interface Case {
 export const cases = {
   approval: { title: 'Approval waiting, with evidence and artifacts', run: 'a1f4c09e2b' },
   question: { title: 'Agent question with a 4 KiB command', run: '9c21be77d4' },
+  'agent-question': { title: 'Agent question with choices', run: 'q1a2b3c4d5' },
+  'agent-question-text': { title: 'Agent question, text only', run: 'q2e3f4a5b6' },
   failed: { title: 'Failed run with a retry', run: 'e5607d18aa' },
   'loop-limit': { title: 'Loop at its limit', run: '5b8e0a7c31' },
   'usage-limit': { title: 'Paused at a usage limit, with changed files', run: 'b7e21f04a5' },

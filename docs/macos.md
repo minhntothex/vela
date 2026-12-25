@@ -40,7 +40,7 @@ quit Vela and open it again.
 
 Use a disposable folder for the first project. Vela runs as your user.
 macOS may ask for access to protected folders or for notification permission.
-Grant only the access needed for your workspace. Notifications are optional.
+Grant only the access needed for your workspace. Notifications are optional; a notification for a waiting agent question names the step without including the question text.
 Review commands and agent permissions before starting a workflow. Commands
 can modify files, and agents can send prompts to external services. When you
 approve a push from the change review page, Git pushes the reviewed branch to
@@ -65,7 +65,8 @@ Vela and copy that Vela directory before you install 2.0.0.
 
 For a full history reset, quit every copy and back up that Vela directory
 before moving it to the Trash. This removes local settings, profiles, workflow
-definitions, history, stored outputs, session IDs recorded on attempts, saved
+definitions, history, stored outputs, agent questions with their answers
+(redacted as in logs), session IDs recorded on attempts, saved
 commit identities, and recorded publication history (author name and email,
 commit message, branch, and remote address), including data shared with
 development builds. When a workflow uses session continuity, the agent CLI keeps

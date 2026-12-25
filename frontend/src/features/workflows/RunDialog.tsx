@@ -64,6 +64,7 @@ function ConditionLine({ item, later }: { item: StepCondition; later?: boolean }
 function LoopSummary({ preview }: { preview: RunPreview }) {
   const untimed = preview.untimedSteps ?? []
   const longest = longestTime(preview.longestSeconds ?? 0)
+  const codexMayAsk = Boolean(preview.steps?.some(step => step.mayAsk && step.capabilities?.agent === 'codex'))
   return <section aria-label="Loops" className={row}>
     {preview.loops!.map(loop => <div key={loop.id}>
       <strong>Loop {loop.id}</strong> · {loop.first} to {loop.last} · up to {loop.rounds} rounds
@@ -71,7 +72,7 @@ function LoopSummary({ preview }: { preview: RunPreview }) {
     <p className={note + ' mt-2'}>A loop stops at the first round that passes. If its rounds are used up, the run pauses for you to continue with the last result or cancel.</p>
     <p className={note}>Upper bounds. Pauses and manual retries are not counted.</p>
     <dl className={facts + ' pt-2.5 pb-5'}>
-      <dt className="text-muted-foreground">Agent turns</dt><dd>At most {preview.maxAgentTurns ?? 0}</dd>
+      <dt className="text-muted-foreground">Agent turns</dt><dd>At most {preview.maxAgentTurns ?? 0}{codexMayAsk && ' (a Codex step with questions can use more than one turn)'}</dd>
       <dt className="text-muted-foreground">Longest time</dt><dd>{untimed.length
         ? `No fixed maximum. No timeout on ${untimed.join(', ')}; the rest takes at most ${longest}.`
         : `At most ${longest}`}</dd>
@@ -215,6 +216,7 @@ function Preview({ preview, acknowledged, onAcknowledge }:
           ? 'Continues its own session from round 2 on'
           : `Continues the session of ${step.continues}`}
       </div>}
+      {step.mayAsk && <div>May ask you questions</div>}
       {condition && <ConditionLine item={condition} later={(step.round ?? 0) > 1} />}
       {step.advisory && <div className="condition-line mt-1.5 font-medium text-warning">Note: {step.advisory}</div>}
       {/* A step that was not checked has no executable. */}
