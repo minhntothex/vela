@@ -49,6 +49,10 @@ export function ImportWorkflow(source: string): $CancellablePromise<$models.Work
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ImportWorkflow", source);
 }
 
+export function ListCommitIdentities(): $CancellablePromise<storage$0.CommitIdentity[] | null> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ListCommitIdentities");
+}
+
 export function ListProfiles(): $CancellablePromise<storage$0.Profile[] | null> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ListProfiles");
 }
@@ -59,6 +63,10 @@ export function ListProjects(): $CancellablePromise<storage$0.Project[] | null> 
 
 export function ListWorkflows(): $CancellablePromise<$models.WorkflowSummary[] | null> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ListWorkflows");
+}
+
+export function ProjectGitIdentity(projectID: string): $CancellablePromise<$models.GitIdentity> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.ProjectGitIdentity", projectID);
 }
 
 /**
@@ -75,6 +83,10 @@ export function ProjectLogo(id: string): $CancellablePromise<string> {
  */
 export function PromptReferences(d: workflow$0.Definition, index: number, workflowID: string): $CancellablePromise<string[] | null> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.PromptReferences", d, index, workflowID);
+}
+
+export function RemoveCommitIdentity(id: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.RemoveCommitIdentity", id);
 }
 
 export function RemoveProfile(id: string): $CancellablePromise<void> {
@@ -95,6 +107,10 @@ export function ReviewWorkflow(projectID: string, id: string): $CancellablePromi
 
 export function RevokeWorkflow(projectID: string, versionID: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.RevokeWorkflow", projectID, versionID);
+}
+
+export function SaveCommitIdentity(id: storage$0.CommitIdentity): $CancellablePromise<storage$0.CommitIdentity> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Management.SaveCommitIdentity", id);
 }
 
 export function SaveProfile(p: storage$0.Profile): $CancellablePromise<storage$0.Profile> {

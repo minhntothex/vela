@@ -7,8 +7,19 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
+
+// ValidIdentity reports whether who can be passed to Git as a commit identity.
+func ValidIdentity(who Identity) bool {
+	for _, part := range []string{who.Name, who.Email} {
+		if strings.TrimSpace(part) == "" || !utf8.ValidString(part) || strings.ContainsAny(part, "<>") || strings.IndexFunc(part, unicode.IsControl) >= 0 {
+			return false
+		}
+	}
+	return true
+}
 
 // Approval is what the user approved of a Change.
 type Approval struct{ Base, Parent, Branch, Tree string }
@@ -20,10 +31,8 @@ func Commit(ctx context.Context, wt Worktree, approved Approval, message string,
 	if strings.TrimSpace(message) == "" || strings.ContainsRune(message, 0) || !utf8.ValidString(message) {
 		return "", &Error{Kind: ErrMessage}
 	}
-	for _, part := range []string{who.Name, who.Email} {
-		if strings.TrimSpace(part) == "" || strings.ContainsAny(part, "\x00\r\n<>") || !utf8.ValidString(part) {
-			return "", &Error{Kind: ErrIdentity}
-		}
+	if !ValidIdentity(who) {
+		return "", &Error{Kind: ErrIdentity}
 	}
 	// What the user types is pushed with the files.
 	for _, secret := range secrets {

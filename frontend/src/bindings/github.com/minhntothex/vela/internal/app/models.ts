@@ -348,6 +348,15 @@ export interface FileSaveResult {
 }
 
 /**
+ * GitIdentity is the commit identity Git would use in a project's working folder.
+ */
+export interface GitIdentity {
+    "name": string;
+    "email": string;
+    "found": boolean;
+}
+
+/**
  * LineBlock is a run of lines. Each line keeps its terminator, so that a CRLF or
  * a missing final newline is a visible difference.
  */

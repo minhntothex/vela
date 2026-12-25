@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import * as api from '../bindings/github.com/minhntothex/vela/internal/app/management'
-import type { Profile, Project } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
+import type { GitIdentity } from '../bindings/github.com/minhntothex/vela/internal/app/models'
+import type { CommitIdentity, Profile, Project } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Icon } from '../components/Icon'
 import { LoadFailed, LoadState, useLoad } from '../components/LoadState'
 import { useFocusNext } from '../components/navigation'
@@ -34,9 +35,33 @@ export function RecentProjects({ projects, open }: { projects: Project[]; open: 
 
 const blankProject: Project = { id: '', name: '', root: '', workingDirectory: '.', defaultProfileId: '', environmentRefs: [], contextFiles: {} }
 
-function ProjectForm({ project, profiles, close }: { project: Project; profiles: Profile[]; close: () => void }) {
+type IdentityList = { items: CommitIdentity[]; failed: boolean }
+type GitLookup = { status: 'loading' } | { status: 'ok'; value: GitIdentity } | { status: 'error' }
+
+function ProjectForm({ project, profiles, identities, close }: {
+  project: Project
+  profiles: Profile[]
+  identities: IdentityList
+  close: () => void
+}) {
   const [root, setRoot] = useState(project.root)
+  const [identityId, setIdentityId] = useState(project.commitIdentityId ?? '')
+  const [gitLookup, setGitLookup] = useState<GitLookup>({ status: 'loading' })
   const { busy, run, notice } = useAction()
+
+  useEffect(() => {
+    if (!project.id || identityId !== '') return
+    let cancelled = false
+    setGitLookup({ status: 'loading' })
+    api.ProjectGitIdentity(project.id).then(
+      value => { if (!cancelled) setGitLookup({ status: 'ok', value }) },
+      () => { if (!cancelled) setGitLookup({ status: 'error' }) },
+    )
+    return () => { cancelled = true }
+  }, [project.id, identityId])
+
+  const missingChosen = Boolean(identityId) && !identities.items.some(item => item.id === identityId)
+
   return <form className={firstTitle} onSubmit={event => {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
@@ -49,7 +74,7 @@ function ProjectForm({ project, profiles, close }: { project: Project; profiles:
       const contextFiles = Object.fromEntries(entries)
       if (Object.keys(contextFiles).length !== entries.length) throw Error()
       await api.SaveProject({ ...project, root, name: data.name.trim(), workingDirectory: data.dir,
-        defaultProfileId: data.profile, environmentRefs: refs(data.env), contextFiles })
+        defaultProfileId: data.profile, commitIdentityId: identityId || undefined, environmentRefs: refs(data.env), contextFiles })
       window.dispatchEvent(new Event(PROJECTS_CHANGED))
       close()
     }, 'Check the name, folder, relative paths, context entries and variable names.')
@@ -64,6 +89,19 @@ function ProjectForm({ project, profiles, close }: { project: Project; profiles:
       <Label>Default profile<Select name="profile" defaultValue={project.defaultProfileId}>
         <option value="">No default</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </Select></Label>
+      <Label className="col-span-full">Commit identity<Select name="identity" value={identityId} onChange={e => setIdentityId(e.target.value)}>
+        <option value="">What Git uses</option>
+        {missingChosen && <option value={identityId}>{identities.failed ? 'Current identity (list unavailable)' : 'Current identity'}</option>}
+        {identities.items.map(item => <option key={item.id} value={item.id}>{`${item.name} <${item.email}>`}</option>)}
+      </Select>
+      {identities.failed && <small>Could not load commit identities.</small>}
+      {project.id && identityId === '' && gitLookup.status === 'ok' && <small>
+        {gitLookup.value.found
+          ? `Git uses ${gitLookup.value.name} <${gitLookup.value.email}> here.`
+          : 'Git has no name and email here. Set them in Git or choose an identity.'}
+      </small>}
+      {project.id && identityId === '' && gitLookup.status === 'error' && <small>Could not read Git&apos;s name and email.</small>}
+      </Label>
       <hr className={seam} />
       <Label className="col-span-full">Context files<Textarea name="context" rows={3} placeholder="rules=docs/rules.md"
         defaultValue={Object.entries(project.contextFiles ?? {}).map(([k, v]) => k + '=' + v).join('\n')} />
@@ -96,8 +134,16 @@ function ProjectRow({ project, removing }: { project: Project; removing: () => v
 }
 
 async function projectData() {
-  const [list, profiles, prefs] = await Promise.all([projects(), api.ListProfiles(), api.Settings()])
-  return { list, profiles: profiles ?? [], defaultRoot: prefs.defaultWorkspace }
+  const [list, profiles, prefs, identities] = await Promise.all([
+    projects(),
+    api.ListProfiles(),
+    api.Settings(),
+    api.ListCommitIdentities().then(
+      items => ({ items: items ?? [], failed: false }),
+      () => ({ items: [] as CommitIdentity[], failed: true }),
+    ),
+  ])
+  return { list, profiles: profiles ?? [], defaultRoot: prefs.defaultWorkspace, identities }
 }
 
 // The list, or at `#/projects/new` and `#/projects/:id` the form of one project.
@@ -114,7 +160,7 @@ export function Projects() {
       {data => {
         const project = id === 'new' ? { ...blankProject, root: data.defaultRoot } : data.list.find(p => p.id === id)
         if (!project) return <LoadFailed name="the project" refresh={query.refresh} back={back} />
-        return <ProjectForm key={id} project={project} profiles={data.profiles} close={close} />
+        return <ProjectForm key={id} project={project} profiles={data.profiles} identities={data.identities} close={close} />
       }}
     </LoadState>
   </div>

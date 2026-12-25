@@ -1,6 +1,6 @@
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Profile, Project, Preferences } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
+import type { CommitIdentity, Profile, Project, Preferences } from '../bindings/github.com/minhntothex/vela/internal/storage/models'
 import { Vela } from '../Vela'
 import { safeBackendReason } from './workflows/safeBackendReason'
 
@@ -10,12 +10,13 @@ vi.mock('@wailsio/runtime', () => ({ Call: { ByName: invoke } }))
 // The default second is too short when the whole suite runs on a busy machine.
 configure({ asyncUtilTimeout: 10_000 })
 
-let projects: Project[], profiles: Profile[], settings: Preferences
+let projects: Project[], profiles: Profile[], identities: CommitIdentity[], settings: Preferences
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/')
   projects = []
   profiles = []
+  identities = []
   settings = { theme: 'dark', notifications: false, defaultWorkspace: '', shell: '', retentionDays: 0,
     maxAttempts: 1, maxConcurrentRuns: 1, timeoutSeconds: 0 }
   invoke.mockReset().mockImplementation(async (method: string, value: unknown) => {
@@ -23,13 +24,24 @@ beforeEach(() => {
       case 'ListProjects': return projects
       case 'PickWorkspace': return '/demo'
       case 'SaveProject': {
-        const p = { ...value as Project, id: 'p1' }
+        const p = { ...value as Project, id: (value as Project).id || 'p1' }
         projects = [p]
         return p
       }
       case 'RemoveProject': projects = []; return
       case 'ListProfiles': return profiles
       case 'SaveProfile': profiles = [{ ...value as Profile, id: 'c1' }]; return profiles[0]
+      case 'ListCommitIdentities': return identities
+      case 'SaveCommitIdentity': {
+        const item = value as CommitIdentity
+        const saved = { id: item.id || 'id-' + (identities.length + 1), name: item.name.trim(), email: item.email.trim() }
+        const index = identities.findIndex(other => other.id === saved.id)
+        if (index < 0) identities = [...identities, saved]
+        else identities = identities.map(other => other.id === saved.id ? saved : other)
+        return saved
+      }
+      case 'RemoveCommitIdentity': identities = identities.filter(item => item.id !== value); return
+      case 'ProjectGitIdentity': return { name: 'Example Person', email: 'person@example.com', found: true }
       case 'DetectProfile': return { profileIds: [value], path: '/demo/codex', version: '0.177.3', authentication: 'Unknown' }
       case 'MCPServerNames': return { names: ['browser', 'tickets'], unreadable: [] }
       case 'Settings': return settings
@@ -616,4 +628,127 @@ test('an address without its record offers the way back to the list', async () =
   await screen.findByText('Could not load the profile.')
   await click('Back to agents')
   expect(window.location.hash).toBe('#/agents')
+})
+
+test('Settings manages commit identities: add, edit, cancel, Escape, focus, errors and remove', async () => {
+  await start('Settings')
+  await screen.findByText('No identities yet. Commits use what Git gives them.')
+  screen.getByText('Vela uses these only for commits that you approve in Vela. It never changes your Git configuration.')
+
+  // Add form opens with focus on Name, Escape cancels and returns focus to Add identity.
+  await press('Add identity')
+  const nameInput = screen.getByLabelText('Name') as HTMLInputElement
+  expect(document.activeElement).toBe(nameInput)
+  fireEvent.keyDown(nameInput, { key: 'Escape' })
+  await focused('Add identity')
+  expect(screen.queryByLabelText('Name')).toBeNull()
+
+  // Failed save shows error and keeps typed values.
+  await press('Add identity')
+  change('Name', 'Alex Rivera')
+  change('Email', 'bad-email')
+  invoke.mockRejectedValueOnce(new Error('Enter an email address containing @.'))
+  await press('Save identity')
+  await screen.findByText('Enter an email address containing @.')
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Alex Rivera')
+  expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('bad-email')
+
+  // Save succeeds and returns focus to Add identity.
+  change('Email', 'alex@example.com')
+  await press('Save identity')
+  await screen.findByText('alex@example.com')
+  await focused('Add identity')
+
+  // Edit opens in place, Cancel returns focus to Edit button, Save updates and returns focus.
+  await press('Edit Alex Rivera')
+  expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  await press('Cancel')
+  await focused('Edit Alex Rivera')
+
+  await press('Edit Alex Rivera')
+  change('Name', 'Alex Updated')
+  await press('Save identity')
+  await screen.findByText('Alex Updated')
+  await focused('Edit Alex Updated')
+
+  // Refused removal shows the backend sentence; confirmed removal removes it.
+  invoke.mockRejectedValueOnce(new Error('Used by atlas and beacon. Choose another identity there first.'))
+  await press('Remove Alex Updated')
+  await press('Confirm removal')
+  await screen.findByText('Used by atlas and beacon. Choose another identity there first.')
+  expect(identities).toHaveLength(1)
+
+  await press('Confirm removal')
+  await screen.findByText('No identities yet. Commits use what Git gives them.')
+  expect(identities).toHaveLength(0)
+})
+
+test('failed commit identities load shows retry and keeps other Settings sections', async () => {
+  on('ListCommitIdentities', () => Promise.reject(new Error('database busy')))
+  await start('Settings')
+  await screen.findByText('Could not load commit identities.')
+  screen.getByRole('button', { name: 'Try again' })
+  screen.getByText('Run defaults')
+  screen.getByText('Local storage')
+  screen.getByText('Keyboard shortcuts')
+})
+
+test('Project form selects commit identity, shows Git identity lines and does not block on slow lookup', async () => {
+  identities = [
+    { id: 'id-1', name: 'Alex Rivera', email: 'alex@example.com' },
+    { id: 'id-2', name: 'Work Name', email: 'work@example.com' },
+  ]
+  // 1. New project shows no Git identity line and saves a chosen identity.
+  await start('Projects')
+  await click('Add project')
+  change('Project name', 'Atlas')
+  await click('Choose folder…')
+  await screen.findByDisplayValue('/demo')
+  expect(calls('ProjectGitIdentity')).toHaveLength(0)
+  expect(screen.queryByText(/^Git uses |^Git has no|^Could not read Git/)).toBeNull()
+  change('Commit identity', 'id-1')
+  await click('Save project')
+  await screen.findByRole('button', { name: 'Atlas' })
+  expect(projects[0].commitIdentityId).toBe('id-1')
+
+  // 2. Saved project with What Git uses shows each of the three lines.
+  projects = [{ ...demo, commitIdentityId: '' }]
+  cleanup()
+  await start('Projects')
+  await click('Demo')
+  await screen.findByText('Git uses Example Person <person@example.com> here.')
+
+  cleanup()
+  on('ProjectGitIdentity', () => ({ name: '', email: '', found: false }))
+  await start('Projects')
+  await click('Demo')
+  await screen.findByText('Git has no name and email here. Set them in Git or choose an identity.')
+
+  cleanup()
+  on('ProjectGitIdentity', () => Promise.reject(new Error("Could not read Git's name and email.")))
+  await start('Projects')
+  await click('Demo')
+  await screen.findByText("Could not read Git's name and email.")
+
+  // 3. Slow lookup does not delay the form or block saving.
+  cleanup()
+  on('ProjectGitIdentity', () => new Promise(() => {}))
+  await start('Projects')
+  await click('Demo')
+  await screen.findByDisplayValue('/demo')
+  change('Commit identity', 'id-2')
+  await click('Save project')
+  await screen.findByRole('button', { name: 'Demo' })
+  expect(projects[0].commitIdentityId).toBe('id-2')
+
+  // 4. Failed identity list load preserves the chosen identity on save.
+  cleanup()
+  projects = [{ ...demo, commitIdentityId: 'id-2' }]
+  on('ListCommitIdentities', () => Promise.reject(new Error('load failed')))
+  await start('Projects')
+  await click('Demo')
+  await screen.findByText('Could not load commit identities.')
+  await click('Save project')
+  await screen.findByRole('button', { name: 'Demo' })
+  expect(projects[0].commitIdentityId).toBe('id-2')
 })

@@ -13,8 +13,10 @@ import (
 	"github.com/minhntothex/vela/internal/workspace"
 )
 
-// dropLimitColumns undoes the newest migration, for tests that rewind the schema.
-const dropLimitColumns = `ALTER TABLE step_attempts DROP COLUMN limit_kind;
+// dropLimitColumns undoes the newest migrations, for tests that rewind the schema.
+const dropLimitColumns = `ALTER TABLE projects DROP COLUMN identity_id;
+	DROP TABLE commit_identities;
+	ALTER TABLE step_attempts DROP COLUMN limit_kind;
 	ALTER TABLE step_attempts DROP COLUMN limit_resets_ms;
 	ALTER TABLE step_attempts DROP COLUMN limit_changed_workspace;
 	ALTER TABLE workflow_runs DROP COLUMN auto_resumes;`

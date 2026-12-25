@@ -143,6 +143,14 @@ const safeReasons = new Set([
   'Choose two different runs.',
   'Choose two runs of the same workflow.',
   'That step or attempt is not in this comparison.',
+  // Commit identities in Settings and Projects.
+  'Enter both a name and an email.',
+  'Shorten the name and email to 200 bytes or fewer.',
+  'Use single-line UTF-8 text without angle brackets or control characters.',
+  'Enter an email address containing @.',
+  'This identity no longer exists. Reopen Settings.',
+  'This name and email are already in the list.',
+  "Could not read Git's name and email.",
 ])
 
 function messageOf(err: unknown): string | null {
@@ -174,6 +182,7 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
     case 'review this workflow and project before starting': return 'Reopen and review the project, context files and workflow before starting.'
     case 'check required inputs and workspace prompt files': return 'Check that prompt files are readable and contain valid text and references.'
   }
+  if (/^Used by [^\r\n]+\. Choose another identity there first\.$/.test(text)) return text
   const step = /^step ([\w-]+): /.exec(text)
   const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
   if (!safeReasons.has(reason)) return null

@@ -74,7 +74,7 @@ On restart, mark abandoned running attempts as interrupted. Preserve completed c
 
 | Records | Responsibility |
 |---|---|
-| `projects`, `agent_profiles`, `settings` | Local configuration and secret references |
+| `projects`, `agent_profiles`, `commit_identities`, `settings` | Local configuration, saved commit identities, and secret references |
 | `workflows`, `workflow_versions` | Editable definition and immutable versions |
 | `workflow_runs`, `step_runs`, `step_attempts` | Snapshot references, parent run, execution status, timings, and checkpoints |
 | `artifacts`, `approvals`, `run_events` | File metadata and hashes, scoped decisions, ordered durable events |

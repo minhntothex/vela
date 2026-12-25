@@ -1,12 +1,13 @@
 // The invented state, held in memory, and what moves a run forward. It is just
 // believable enough to click through: no engine and no validation.
-import type { AutoResumeStatus, RunRequest, Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
+import type { AutoResumeStatus, GitIdentity, RunRequest, Workflow } from '../src/bindings/github.com/minhntothex/vela/internal/app/models'
 import type { LogEntry } from '../src/bindings/github.com/minhntothex/vela/internal/artifacts/models'
 import type { RunEvent } from '../src/bindings/github.com/minhntothex/vela/internal/events/models'
 import {
   Status,
   type ApprovalSummary,
   type ArtifactSummary,
+  type CommitIdentity,
   type Preferences,
   type Profile,
   type Project,
@@ -41,6 +42,8 @@ function empty() {
     started: false,
     projects: [] as Project[],
     profiles: [] as Profile[],
+    commitIdentities: [] as CommitIdentity[],
+    gitIdentities: new Map<string, GitIdentity>(),
     workflows: [] as Workflow[],
     trusted: new Set<string>(),
     settings: { theme: 'system', defaultWorkspace: '~/code', shell: '/bin/zsh', timeoutSeconds: 600,
