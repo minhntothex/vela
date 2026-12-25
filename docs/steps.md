@@ -273,7 +273,7 @@ For v3.0.0. [Design](design/run-comparison.md).
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
 | R1 | C2 | Design | The backend matches steps, decides equality and compares lines as designed. Missing, redacted, shortened and binary content is never reported as the same. The monitor's resolved inputs are unchanged. | Accepted in `e6333fa` |
-| R2 | C2 | R1 | The page opens from a run, works by keyboard, in both themes and at 640×520, and the guides match. | Active |
+| R2 | C2 | R1 | The page opens from a run, works by keyboard, in both themes and at 640×520, and the guides match. | Accepted in `57cfdef` |
 
 ## Worktrees and approved commits
 
@@ -281,7 +281,7 @@ For v3.0.0. [Design](design/worktrees.md).
 
 | Step | Owner | After | Acceptance | Status |
 |---|---|---|---|---|
-| G1 | C1 or C2 | Design | One package reads a repository, makes and removes a worktree, writes a change as a tree, compares it, commits an approved tree and pushes it. Tested with real Git repositories, hooks, filters and races. | Planned |
+| G1 | C1 or C2 | Design | One package reads a repository, makes and removes a worktree, writes a change as a tree, compares it, commits an approved tree and pushes it. Tested with real Git repositories, hooks, filters and races. | Active |
 | G2 | C1 or C2 | G1, Q4 | A run can start in its own worktree. Every way to continue a run uses it, a failed start leaves nothing behind, and runs without one are unchanged. | Planned |
 | G3 | C1 or C2 | G2 | The backend prepares, approves, commits and pushes as designed, with the chosen identity, and refuses every changed state. | Planned |
 | G4 | C1 or C2 | G2, R2 | Run dialog, project setting, identities in Settings and worktree details on the run page. | Planned |
