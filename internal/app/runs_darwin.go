@@ -43,8 +43,10 @@ type Runs struct {
 	onAutoResumeDrop   func(runID string, sequence int64, reason string)
 	worktreesDir       string
 	confirmWorktree    func(context.Context, WorktreeConfirm) bool
+	confirmPublish     func(context.Context, PublishConfirm) bool
 	openFolder         func(path string) error
 	removing           map[string]context.CancelFunc
+	changeReview       *storedChangeReview
 	closing            bool
 	wg                 sync.WaitGroup
 }
@@ -589,6 +591,7 @@ func ShutdownRuns(r *Runs) {
 	r.mu.Lock()
 	r.closing = true
 	r.pending = nil
+	r.changeReview = nil
 	clear(r.confirmed)
 	clear(r.autoResume)
 	active := maps.Clone(r.active)

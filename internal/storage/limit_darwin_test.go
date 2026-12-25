@@ -18,6 +18,8 @@ const dropLimitColumns = `DROP TRIGGER close_attempt_questions;
 	DROP TRIGGER close_run_questions;
 	DROP TRIGGER close_requested_questions;
 	DROP TABLE agent_questions;
+	DROP TABLE run_pushes;
+	DROP TABLE run_commits;
 	ALTER TABLE step_attempts DROP COLUMN session_id;
 	ALTER TABLE step_attempts DROP COLUMN continued_run_id;
 	ALTER TABLE step_attempts DROP COLUMN continued_step_id;

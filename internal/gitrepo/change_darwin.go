@@ -34,6 +34,7 @@ type Change struct {
 	FilesTotal   int
 	Commits      []CommitInfo // Between the base and HEAD, newest first.
 	CommitsTotal int
+	HasLFS       bool // True when any changed path or new blob uses Git LFS.
 }
 
 // File is one file that differs between the base and the tree.
@@ -99,6 +100,9 @@ func Prepare(ctx context.Context, wt Worktree, secrets []string) (Change, error)
 	}
 	change.Unchanged = parentTree == change.Tree
 	if change.Commits, change.CommitsTotal, err = c.commits(ctx, wt.Base, state.Head); err != nil {
+		return Change{}, err
+	}
+	if change.HasLFS, err = c.hasLFS(ctx, wt.Base, state.Head, change.Tree); err != nil {
 		return Change{}, err
 	}
 	return change, nil

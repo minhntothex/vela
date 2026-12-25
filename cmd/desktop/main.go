@@ -188,18 +188,26 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 	return strings.Join(lines, "\n")
 }
 
+func sanitizeLine(s string, limit int) string {
+	// A line break or invisible character in user/Git text could spoof a line of the question.
+	s = strings.ToValidUTF8(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s), "")
+	if limit > 3 && len(s) > limit {
+		return strings.ToValidUTF8(s[:limit-3], "") + "..."
+	}
+	return s
+}
+
 func boundedNames(names []string, total int) string {
 	const limit = 200
 	var out strings.Builder
 	shown := 0
 	for _, name := range names {
-		// A line break in a name would read as a line of the question.
-		name = strings.ToValidUTF8(strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
-				return unicode.ReplacementChar
-			}
-			return r
-		}, name), "")
+		name = sanitizeLine(name, limit)
 		sep := ""
 		if shown > 0 {
 			sep = ", "
@@ -208,11 +216,7 @@ func boundedNames(names []string, total int) string {
 			break
 		}
 		out.WriteString(sep)
-		if len(name) > limit {
-			out.WriteString(strings.ToValidUTF8(name[:limit-3], "") + "...")
-		} else {
-			out.WriteString(name)
-		}
+		out.WriteString(name)
 		shown++
 	}
 	if total > shown {
@@ -284,6 +288,94 @@ func confirmRemoveWorktree(ctx context.Context, c app.WorktreeConfirm) bool {
 	response := make(chan bool, 1)
 	dialog := application.Get().Dialog.Question().SetTitle("Remove this worktree?").SetMessage(message)
 	dialog.AddButton("Remove worktree").OnClick(func() { response <- true })
+	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault().OnClick(func() { response <- false })
+	dialog.Show()
+	select {
+	case ok := <-response:
+		return ok
+	case <-ctx.Done():
+		return false
+	case <-time.After(2 * time.Minute):
+		return false
+	}
+}
+
+func shortHash(h string) string {
+	if len(h) > 7 {
+		return h[:7]
+	}
+	return h
+}
+
+// publishConfirmMessage builds the native confirmation text for CommitChange and PushChange.
+func publishConfirmMessage(c app.PublishConfirm) string {
+	var lines []string
+	lines = append(lines, "Branch · "+sanitizeLine(c.Branch, 200))
+	if c.PushOnly {
+		lines = append(lines, "Base "+shortHash(c.Base)+" · Tip "+shortHash(c.Parent))
+		if c.UncommittedFiles == 1 {
+			lines = append(lines, "1 uncommitted file is not included in this push.")
+		} else if c.UncommittedFiles > 1 {
+			lines = append(lines, strconv.Itoa(c.UncommittedFiles)+" uncommitted files are not included in this push.")
+		}
+	} else {
+		lines = append(lines, "Base "+shortHash(c.Base)+" · Parent "+shortHash(c.Parent)+" · Tree "+shortHash(c.Tree))
+		fileWord := "files"
+		if c.Files == 1 {
+			fileWord = "file"
+		}
+		count := strconv.Itoa(c.Files) + " " + fileWord + " (+" + strconv.Itoa(c.Added) + " -" + strconv.Itoa(c.Removed) + ")"
+		if c.FilesHidden > 0 {
+			count += ", " + strconv.Itoa(c.FilesHidden) + " of them neither listed in the review nor in the line counts"
+		}
+		lines = append(lines, count)
+		msgLine := "Message · " + sanitizeLine(c.MessageFirstLine, 200)
+		if c.MessageExtraLines == 1 {
+			msgLine += " (+1 more line)"
+		} else if c.MessageExtraLines > 1 {
+			msgLine += " (+" + strconv.Itoa(c.MessageExtraLines) + " more lines)"
+		}
+		lines = append(lines, msgLine)
+		lines = append(lines, "Author · "+sanitizeLine(c.AuthorName, 200)+" <"+sanitizeLine(c.AuthorEmail, 200)+">")
+	}
+	if c.CommitsTotal > 0 {
+		label := "Earlier commits on this branch: " + strconv.Itoa(c.CommitsTotal)
+		lines = append(lines, label)
+		shown := min(len(c.Commits), 5)
+		for i := 0; i < shown; i++ {
+			cm := c.Commits[i]
+			lines = append(lines, "  "+shortHash(cm.Hash)+" "+sanitizeLine(cm.Subject, 120)+" ("+sanitizeLine(cm.Name, 80)+")")
+		}
+		if c.CommitsTotal > shown {
+			lines = append(lines, "  (+"+strconv.Itoa(c.CommitsTotal-shown)+" more)")
+		}
+	}
+	if c.Remote != "" {
+		lines = append(lines, "Push · "+sanitizeLine(c.Remote, 100)+" ("+sanitizeLine(c.RemoteURL, 200)+") → "+sanitizeLine(c.Branch, 200))
+		if c.UnpushedBeforeBase == 1 {
+			lines = append(lines, "Also pushes 1 earlier commit before base that Vela did not check.")
+		} else if c.UnpushedBeforeBase > 1 {
+			lines = append(lines, "Also pushes "+strconv.Itoa(c.UnpushedBeforeBase)+" earlier commits before base that Vela did not check.")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func confirmPublish(ctx context.Context, c app.PublishConfirm) bool {
+	message := publishConfirmMessage(c)
+	if len(message) > 8192 {
+		app.ConfirmationTooLong(ctx)
+		return false
+	}
+	title, button := "Commit this change?", "Commit"
+	if c.PushOnly {
+		title, button = "Push this branch?", "Push"
+	} else if c.Remote != "" {
+		title, button = "Commit and push this change?", "Commit and push"
+	}
+	response := make(chan bool, 1)
+	dialog := application.Get().Dialog.Question().SetTitle(title).SetMessage(message)
+	dialog.AddButton(button).OnClick(func() { response <- true })
 	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault().OnClick(func() { response <- false })
 	dialog.Show()
 	select {
@@ -409,6 +501,7 @@ func main() {
 	runs := app.NewRuns(management, store, confirmRun)
 	app.AttachWorktreesDir(runs, filepath.Join(base, "Vela", "worktrees"))
 	app.AttachWorktreeConfirm(runs, confirmRemoveWorktree)
+	app.AttachPublishConfirm(runs, confirmPublish)
 	executions := app.NewExecutions(management, store, nil)
 	app.AttachExecutionHub(runs, executions)
 	app.AttachSaveDialog(executions, saveFileDialog)
