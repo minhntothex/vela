@@ -33,6 +33,7 @@ The backlog holds work that V1 does not include. The groups below show how the i
 ## Integrations and analytics
 
 - [Git and PR integrations](git-and-pr-integrations.md): bind decisions to the exact change published.
+- [Commit identity](commit-identity.md): which name and email a commit carries, without editing git config.
 - [Usage analytics](usage-analytics.md): cost, tokens, and performance, where providers supply trustworthy data.
 - [Run comparison](run-comparison.md): two runs side by side, without cost figures.
 
@@ -49,4 +50,5 @@ The backlog holds work that V1 does not include. The groups below show how the i
 - Scheduling and remote execution both need the standalone runner.
 - Bounded loops and multi-agent review build on dependency graphs.
 - Git and PR integrations build on the V1 workspace ownership checks.
+- Commit identity applies to the commits that Git and PR integrations add.
 - The workflow canvas depends on the editing model from M5.4.

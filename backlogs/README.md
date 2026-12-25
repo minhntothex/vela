@@ -20,6 +20,7 @@ These ideas are outside v1.0.0. The [roadmap](roadmap.md) assigns some of them t
 | [Plugins](plugins.md) | Installable data-only packs of workflows, prompts and agent profiles |
 | [Single step test](single-step-test.md) | Run one step alone with sample inputs |
 | [Git and PR integrations](git-and-pr-integrations.md) | Git worktrees, diff viewer, issue tracker and pull request integrations |
+| [Commit identity](commit-identity.md) | Name and email for the commits Vela makes, with a default per project |
 | [Multi-agent review](multi-agent-review.md) | Agent messaging, multi-agent review, and consensus |
 | [Usage limit handling](usage-limit-handling.md) | Pause at a quota or rate limit, show the reset time, and resume |
 | [Run comparison](run-comparison.md) | Compare two runs of a workflow side by side |

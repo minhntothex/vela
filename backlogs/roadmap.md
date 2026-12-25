@@ -56,6 +56,18 @@ Fixes only. See the [steps](../docs/steps.md#long-codex-messages-and-steady-inte
 
 - [AGY adapter](agy-adapter.md). Trials come first, when the account has quota again. They decide whether it can move ahead of v2.0.0.
 
+## v4.0.0
+
+One release, not split into minor versions, in this order.
+
+- [Usage limit handling](usage-limit-handling.md)
+- [Single step test](single-step-test.md)
+- [Run comparison](run-comparison.md)
+- [Worktrees and approved commits](git-and-pr-integrations.md#worktrees-and-approved-commits): a worktree per run, and commit and push only after an approval bound to the exact diff. The rest of Git and PR integrations stays in Next.
+- [Commit identity](commit-identity.md)
+- [Session continuity](session-continuity.md)
+- [Agent questions](agent-questions.md)
+
 
 ## Next
 
@@ -63,22 +75,17 @@ Not assigned to a version.
 
 - [OpenCode adapter](opencode-adapter.md)
 - [Team workflow parity](team-workflow-parity.md)
-- [Session continuity](session-continuity.md)
-- [Agent questions](agent-questions.md)
 - [Cloud sync](cloud-sync.md)
 - [Dependency graphs](dependency-graphs.md), except its Conditions section, which is in v1.2.0
-- [Git and PR integrations](git-and-pr-integrations.md)
+- [Git and PR integrations](git-and-pr-integrations.md), except its Worktrees and approved commits section, which is in v4.0.0
 - [Interactive terminal](interactive-terminal.md)
 - [Multi-agent review](multi-agent-review.md)
 - [Plugins](plugins.md)
 - [Prompt library and templates](prompt-library-templates.md)
 - [Remote execution](remote-execution.md)
-- [Run comparison](run-comparison.md)
 - [Scheduling and triggers](scheduling-and-triggers.md)
-- [Single step test](single-step-test.md)
 - [Standalone runner and API](standalone-runner-and-api.md)
 - [Usage analytics](usage-analytics.md)
-- [Usage limit handling](usage-limit-handling.md)
 - VoiceOver check of every screen, by a person at the Mac: names, order, announcements and dialogs
 - [Workflow canvas](workflow-canvas.md)
 
