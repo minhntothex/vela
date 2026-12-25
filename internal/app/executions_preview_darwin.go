@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -419,7 +418,7 @@ func (e *Executions) PreviewArtifact(ctx context.Context, req ArtifactPreviewReq
 		Path:      e.redact(verifiedPath),
 	}
 
-	if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+	if binaryContent(raw) {
 		preview.Binary = true
 		preview.Format = "binary"
 		return preview, nil
@@ -476,17 +475,7 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 		out.Feedback = e.redact(snap.Feedback)
 	}
 
-	// A step skipped by hand keeps a "run" outcome, or none.
-	skipped := make(map[string]storage.ConditionOutcome)
-	for _, step := range detail.Steps {
-		if step.Status == storage.Skipped && step.SkipReason == "loop_passed" {
-			skipped[step.StepID] = storage.ConditionOwnFalse
-		}
-		if d := step.ConditionDecision; d != nil && d.Outcome != storage.ConditionRun && step.Status == storage.Skipped {
-			skipped[step.StepID] = d.Outcome
-		}
-	}
-	if _, ok := skipped[stepID]; ok {
+	if _, ok := conditionSkips(detail)[stepID]; ok {
 		out.SkippedByCondition = true
 		return out, nil
 	}
@@ -495,59 +484,29 @@ func (e *Executions) GetResolvedStepInputs(ctx context.Context, runID, stepID st
 		return out, nil
 	}
 
-	accepted := acceptedArtifactsByStep(detail)
 	var pending []string
 	truncated := false
-	ran, unsettled := resolutionProgress(detail.Steps, stepID)
-	resolved, err := workflow.ResolveStep(snap.Version.Definition, snap.Frozen, stepID, workflow.ResolveOptions{
-		Ran: ran,
-		ReadOutput: func(ref workflow.OutputReference) (string, error) {
-			name := outputName(snap.Version.Definition, detail.Steps, ref, unsettled)
-			if unsettled {
-				pending = append(pending, name)
-				return "[Pending output " + name + "]", nil
-			}
-			if skipped[ref.StepID] == storage.ConditionOwnFalse {
-				if ref.Path {
-					return "[Unavailable output " + name + "]", nil
-				}
-				return "", nil
-			}
-			stepArts := accepted[ref.StepID]
-			summary, ok := stepArts[ref.Name]
-			if !ok {
-				pending = append(pending, name)
-				return "[Pending output " + name + "]", nil
-			}
-			meta, mErr := artifactMetaFromSummary(summary)
-			if mErr != nil {
-				pending = append(pending, name)
-				return "[Unavailable output " + name + "]", nil
-			}
-			if ref.Path {
-				p, pErr := e.store.Path(meta)
-				if pErr != nil {
-					pending = append(pending, name)
-					return "[Unavailable output " + name + "]", nil
-				}
-				return e.redact(p), nil
-			}
-			data, rErr := e.store.Read(meta)
-			if rErr != nil {
-				pending = append(pending, name)
-				return "[Unavailable output " + name + "]", nil
-			}
-			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-				return "[Binary output " + name + "]", nil
-			}
-			redacted := e.redact(string(data))
-			capped, wasTruncated := truncateUTF8(redacted, defaultArtifactPreviewMaxBytes)
-			if wasTruncated {
-				truncated = true
-			}
-			return capped, nil
-		},
-		AllowPath: func(string, string) bool { return true },
+	resolved, err := e.resolveRecorded(snap, detail, stepID, func(ref workflow.OutputReference, o recordedOutput) (string, error) {
+		switch o.gap {
+		case gapPending:
+			pending = append(pending, o.name)
+			return "[Pending output " + o.name + "]", nil
+		case gapUnavailable:
+			pending = append(pending, o.name)
+			return "[Unavailable output " + o.name + "]", nil
+		case gapSkippedPath:
+			return "[Unavailable output " + o.name + "]", nil
+		case gapBinary:
+			return "[Binary output " + o.name + "]", nil
+		}
+		if ref.Path {
+			return e.redact(o.path), nil
+		}
+		capped, wasTruncated := truncateUTF8(e.redact(string(o.data)), defaultArtifactPreviewMaxBytes)
+		if wasTruncated {
+			truncated = true
+		}
+		return capped, nil
 	})
 	if blankPrompt(err) {
 		problem, _ := resolveProblem(err)

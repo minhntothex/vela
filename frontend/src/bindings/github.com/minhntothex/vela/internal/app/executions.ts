@@ -22,6 +22,20 @@ import * as storage$0 from "../storage/models.js";
 import * as $models from "./models.js";
 
 /**
+ * CompareRuns matches the steps of two runs of one workflow. It only reads.
+ */
+export function CompareRuns(earlierRunID: string, laterRunID: string): $CancellablePromise<$models.RunComparison> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.CompareRuns", earlierRunID, laterRunID);
+}
+
+/**
+ * CompareStep compares the prompt, the command and the outputs of one row.
+ */
+export function CompareStep(req: $models.CompareStepRequest): $CancellablePromise<$models.StepComparison> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Executions.CompareStep", req);
+}
+
+/**
  * ExportAttemptLogs returns a bounded, redacted log export for a persisted attempt.
  */
 export function ExportAttemptLogs(req: $models.LogExportRequest): $CancellablePromise<$models.LogExport> {
