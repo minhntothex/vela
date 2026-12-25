@@ -2,6 +2,34 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v3.0.0 (2026-12-25)
+
+- A usage or credit limit of Claude Code or Codex pauses the run at its step instead of failing it. The run page and the notification name the limit and, when the agent reports it, the reset time. A limit does not use up a retry. A step that an approval protects still fails.
+- **Resume by itself after a usage limit** is a new choice in the Run dialog, off by default. Vela then resumes a run after the reset, at most 3 times, if the limited step only reads, uses no MCP servers and changed no files. Vela has to stay open.
+- **Compare** on a run page shows two runs of one workflow side by side: status, settings, prompts, commands and outputs. What cannot be compared is never shown as the same.
+- A run can work in its own Git worktree on a new branch, so several runs of one project can write at the same time. It is a choice for each run, and a project can turn it on by default.
+- **Review changes** on a finished run with a worktree shows everything it changed. After your approval, Vela commits exactly that and, if you choose a remote, pushes it. Vela never force-pushes, and a change after the review refuses the approval.
+- Settings keeps name and email pairs for these commits, and a project can choose one. Vela does not edit your Git configuration.
+- **Remove worktree** names what would be lost before it removes anything. Settings shows how many worktrees there are and their size.
+- **Test…** in the step editor runs one step of a workflow with sample values, which you type or copy from an earlier run. A test is a real run: an agent uses quota, and a step that can write changes files. Tests are labelled, and Executions can show only tests or only real runs.
+- An agent step can continue the session of an earlier step with `continue`, so a step that fixes findings remembers the work before it. In a loop a step can continue its own session of the round before.
+- An agent step can ask you a question while it runs, with `questions: true`. The question and your answer are on the run page. A question waits 30 minutes. Steps without the setting get no question.
+
+The local database is updated to number 17, and v2.0.0 and earlier refuse to open it. Before you update, quit Vela and copy `~/Library/Application Support/Vela`. A workflow YAML with `continue` or `questions` is also refused by v2.0.0 and earlier.
+
+Known limits:
+
+- Files that Git ignores, such as installed dependencies or `.env`, are not in a new worktree. The preview counts them.
+- Repository hooks such as `pre-commit` and `pre-push` do not run for a commit or push by Vela.
+- Vela does not push a change with files stored in Git LFS. Push that branch from a terminal.
+- A push that needs a password fails. The commit stays and you can push again.
+- After Vela commits, a rerun from a step of that run is refused.
+- A continued step knows everything the earlier session has read, whatever its own permissions are.
+- The CLI keeps the transcript of a session that a later step continues, under its own cleanup rules. If it is gone, the step fails and says so.
+- A Codex step with questions can use more than one turn.
+- Pausing at a limit was checked with recorded messages, not with a real limit in the app.
+- Continuing a session that uses MCP servers was not checked.
+
 ## v2.0.0 (2026-12-25)
 
 - Vela has a new look, in light and dark. Amber marks what waits for you and blue marks what is running, and lists name each state with an icon and a word. The fonts ship with the app, and paths, commands, logs and times are set in a fixed-width type.

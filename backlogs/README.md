@@ -9,19 +9,13 @@ These ideas were outside v1.0.0. The candidates are not fully released, and [Shi
 | [AGY adapter](agy-adapter.md) | Antigravity (`agy`) agent adapter |
 | [OpenCode adapter](opencode-adapter.md) | OpenCode agent adapter |
 | [Team workflow parity](team-workflow-parity.md) | Map from a multi-role team chain to the items that make it runnable |
-| [Session continuity](session-continuity.md) | Resume an earlier agent session in a later step |
-| [Agent questions](agent-questions.md) | Let an agent ask the user a question mid-step |
 | [Dependency graphs](dependency-graphs.md) | Dependency graphs, conditions, parallel steps, and transforms. Conditions shipped in v1.2.0 |
 | [Bounded loops](bounded-loops.md) | Bounded review and fix loops, reusable sub-workflows. Loops shipped in v1.3.0 |
 | [Workflow canvas](workflow-canvas.md) | Visual workflow canvas, YAML editing mode, undo and redo. YAML editing shipped in v1.1.0 |
 | [Prompt library and templates](prompt-library-templates.md) | Prompt library, workflow templates, version browsing, and cross-run artifact reuse |
 | [Plugins](plugins.md) | Installable data-only packs of workflows, prompts and agent profiles |
-| [Single step test](single-step-test.md) | Run one step alone with sample inputs |
-| [Git and PR integrations](git-and-pr-integrations.md) | Git worktrees, diff viewer, issue tracker and pull request integrations |
-| [Commit identity](commit-identity.md) | Name and email for the commits Vela makes, with a default per project |
+| [Git and PR integrations](git-and-pr-integrations.md) | Git worktrees, diff viewer, issue tracker and pull request integrations. Worktrees and approved commits shipped in v3.0.0 |
 | [Multi-agent review](multi-agent-review.md) | Agent messaging, multi-agent review, and consensus |
-| [Usage limit handling](usage-limit-handling.md) | Pause at a quota or rate limit, show the reset time, and resume |
-| [Run comparison](run-comparison.md) | Compare two runs of a workflow side by side |
 | [Usage analytics](usage-analytics.md) | Cost, token usage, and performance analytics |
 | [Interactive terminal](interactive-terminal.md) | Interactive terminal and PTY support |
 | [Standalone runner and API](standalone-runner-and-api.md) | Standalone CLI, persistent background runner, and local API |
@@ -41,3 +35,9 @@ Fully released items. The [changelog](../CHANGELOG.md) describes each release.
 | [Insert variable menu](insert-variable-menu.md) | v1.1.0 | Prompt editor menu that inserts valid template references |
 | [Agent capability profiles](agent-capability-profiles.md) | v1.4.0 | Per-profile permission levels, skills, project instructions, MCP and shell access |
 | [UI redesign](ui-redesign.md) | v2.0.0 | New design with Tailwind CSS and shadcn/ui on the existing React app |
+| [Usage limit handling](usage-limit-handling.md) | v3.0.0 | Pause at a usage limit, show the reset time, and resume |
+| [Run comparison](run-comparison.md) | v3.0.0 | Compare two runs of a workflow side by side |
+| [Commit identity](commit-identity.md) | v3.0.0 | Name and email for the commits Vela makes, with a choice per project |
+| [Single step test](single-step-test.md) | v3.0.0 | Run one step alone with sample values |
+| [Session continuity](session-continuity.md) | v3.0.0 | Resume an earlier agent session in a later step |
+| [Agent questions](agent-questions.md) | v3.0.0 | Let an agent ask the user a question mid-step |

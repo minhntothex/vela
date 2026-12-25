@@ -59,9 +59,9 @@ location of the copied bundle selects this path, so existing user data does not
 need to be moved. System preferences, permission grants and WebKit caches may be
 associated with the bundle identifier separately.
 
-Version 2.0.0 updates the database to number 12 when it first opens it, and
-v1.4.3 and earlier refuse to open it afterwards. If you may want to return, quit
-Vela and copy that Vela directory before you install 2.0.0.
+Version 3.0.0 updates the database to number 17 when it first opens it, and
+v2.0.0 and earlier refuse to open it afterwards. If you may want to return, quit
+Vela and copy that Vela directory before you install 3.0.0.
 
 For a full history reset, quit every copy and back up that Vela directory
 before moving it to the Trash. This removes local settings, profiles, workflow
