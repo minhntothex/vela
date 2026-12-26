@@ -26,7 +26,7 @@ Only the selected prompt source appears in YAML. The form keeps an inactive prom
 - `name` identifies the workflow for display. `inputs` declares named values and required flags. The run dialog supplies those values.
 - `description` is optional text of at most 500 characters, shown in the workflow list and header. Vela v1.4.3 and earlier refuse a YAML file that has it.
 - `steps` is an ordered list. IDs must be unique and usable as references. Reject references to later, missing, or disabled steps and unknown output names.
-- `type` is `agent`, `command`, or `approval`. An agent step selects `codex` or `claude`, may override a project profile, may set `continue` to continue an earlier agent step's session, and may set `questions: true` (**May ask you questions**, off by default) to let the agent ask during the attempt. A command declares an executable and separate arguments. An approval identifies the next protected step.
+- `type` is `agent`, `command`, or `approval`. An agent step selects `codex`, `claude`, or `agy` (Antigravity, v4.0.0), may override a project profile, may set `continue` to continue an earlier agent step's session, and may set `questions: true` (**May ask you questions**, off by default) to let the agent ask during the attempt. A command declares an executable and separate arguments. An approval identifies the next protected step.
 - A prompt uses either inline text or a Markdown file. Resolve file references relative to the approved project root. Capture the exact text for each run.
 - A missing required output fails the step. Do not substitute an empty string, the previous attempt's file, or raw diagnostic logs.
 
@@ -174,12 +174,12 @@ In **Agents**, each profile has a permission level and a few switches. The run p
 
 ### Levels
 
-| Level | Claude Code | Codex |
-|---|---|---|
-| **Read-only** | No built-in tools. Claude cannot open, change or run anything on its own. | Reads files and runs commands that change nothing, inside its read-only sandbox. |
-| **Read files** | Reads and searches files in the workspace without asking. | Not offered. |
-| **Workspace write** | Also edits and writes files in the workspace, and asks before each one. | Also edits files in the workspace, inside its sandbox, without network access and without asking. |
-| **Run commands** | Also runs commands. **They have no sandbox and use your account's access.** Vela asks before every command. | Not offered. Codex already runs commands inside its sandbox. |
+| Level | Claude Code | Codex | Antigravity (v4.0.0) |
+|---|---|---|---|
+| **Read-only** | No built-in tools. Claude cannot open, change or run anything on its own. | Reads files and runs commands that change nothing, inside its read-only sandbox. | Reads files in the workspace. Vela gives it the list of file names, because it has no search tool. Cannot edit files or run commands. |
+| **Read files** | Reads and searches files in the workspace without asking. | Not offered. | Not offered. |
+| **Workspace write** | Also edits and writes files in the workspace, and asks before each one. | Also edits files in the workspace, inside its sandbox, without network access and without asking. | Reads files in the workspace without asking. Edits and writes files in the workspace, asking before each one. Cannot run commands. |
+| **Run commands** | Also runs commands. **They have no sandbox and use your account's access.** Vela asks before every command. | Not offered. Codex already runs commands inside its sandbox. | Also runs commands inside Antigravity's sandbox, without network access or your home folder. Vela asks before every command and refuses one that asks to leave the sandbox. **At this level its file tools change files in the workspace without asking.** |
 
 A command that you allow Claude to run starts in a shell that first loads your own shell setup. An alias or function defined there can change what the command does.
 
@@ -187,11 +187,13 @@ A command that you allow Claude to run starts in a shell that first loads your o
 
 A new profile starts with every switch on except **MCP servers**, at any level. A profile that you saved earlier keeps its switches. With the defaults, the agent therefore reads the instructions of a folder, and Codex also its skills, from the first run, so that folder can steer the agent. Turn the switches off before you run in a folder you do not trust.
 
-| Switch | Claude Code | Codex |
-|---|---|---|
-| **Project instructions** | Claude is given `CLAUDE.md` from the workspace, or `AGENTS.md` if there is none. | Codex loads the project's `AGENTS.md` files. |
-| **MCP servers** | The servers in the project's `.mcp.json`. Vela asks before every call. | The servers, plugins and apps of your Codex configuration. **Calls do not ask and run outside the sandbox.** |
-| **Skills** | Not offered. | Your own skills and the project's skills. |
+| Switch | Claude Code | Codex | Antigravity (v4.0.0) |
+|---|---|---|---|
+| **Project instructions** | Claude is given `CLAUDE.md` from the workspace, or `AGENTS.md` if there is none. | Codex loads the project's `AGENTS.md` files. | Vela adds the `AGENTS.md` at the top of the workspace to the prompt; other instruction files do not load. |
+| **MCP servers** | The servers in the project's `.mcp.json`. Vela asks before every call. | The servers, plugins and apps of your Codex configuration. **Calls do not ask and run outside the sandbox.** | Not offered. |
+| **Skills** | Not offered. | Your own skills and the project's skills. | Not offered. |
+
+- An Antigravity step needs a profile with a chosen model and effort. Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load.
 
 - A profile can name its MCP servers, and a step then uses only those. Claude Code takes them from the project's `.mcp.json`. Codex takes them from the `mcp_servers` table of your configuration, with plugins, apps, computer use and browser use off, so their servers cannot be named one by one. A named server that is not there is left out, and Vela says so. A profile with no list uses every server.
 - Your personal `~/.codex/AGENTS.md` always applies to Codex, with **Project instructions** on or off.

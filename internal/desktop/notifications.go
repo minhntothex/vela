@@ -287,6 +287,8 @@ func formatNotificationBody(kind, runID string, desc RunDescriptor) string {
 			agent = "Claude Code"
 		case "codex":
 			agent = "Codex"
+		case "agy":
+			agent = "Antigravity"
 		}
 		reset := "reset time unknown"
 		if at := desc.UsageLimit.ResetsAt; !at.IsZero() {

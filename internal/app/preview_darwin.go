@@ -15,6 +15,7 @@ import (
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
 	"github.com/minhntothex/vela/internal/engine"
+	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/gitrepo"
 	"github.com/minhntothex/vela/internal/process"
 	"github.com/minhntothex/vela/internal/storage"
@@ -105,7 +106,7 @@ const (
 
 type launchPlan struct {
 	prepared
-	ask claude.AskPermission
+	askPermission func(ctx context.Context, key executor.AttemptKey, provider, id, description string) bool
 	// secrets are the values a question may not be asked about.
 	secrets []string
 	// protected lists the prompt and context files that always ask.
@@ -121,12 +122,18 @@ type launchPlan struct {
 func profileFor(s workflow.Step, p storage.Project, profiles []storage.Profile) (storage.Profile, error) {
 	fallback := storage.Profile{Agent: s.Agent, Permission: "read-only"}
 	if s.Profile == "" && p.DefaultProfileID == "" {
+		if s.Agent == "agy" {
+			return storage.Profile{}, errAGYProfile
+		}
 		return fallback, nil
 	}
 	var matches []storage.Profile
 	for _, profile := range profiles {
 		if s.Profile == "" && profile.ID == p.DefaultProfileID {
 			if profile.Agent != s.Agent {
+				if s.Agent == "agy" {
+					return storage.Profile{}, errAGYProfile
+				}
 				return fallback, nil
 			}
 			matches = append(matches, profile)
@@ -136,6 +143,9 @@ func profileFor(s workflow.Step, p storage.Project, profiles []storage.Profile) 
 	}
 	switch {
 	case len(matches) == 0:
+		if s.Profile == "" && s.Agent == "agy" {
+			return storage.Profile{}, errAGYProfile
+		}
 		return storage.Profile{}, errors.New("Profile not found. Select an existing profile or use the CLI default.")
 	case len(matches) > 1:
 		return storage.Profile{}, errors.New("More than one profile matches. Rename the conflicting profile.")
@@ -195,7 +205,10 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 			Secrets: l.secrets,
 		}
 		if level == claude.WorkspaceWrite || level == claude.RunCommands || a.MCP {
-			a.Ask = l.ask
+			ask := l.askPermission
+			a.Ask = func(ctx context.Context, key executor.AttemptKey, id, description string) bool {
+				return ask(ctx, key, "claude", id, description)
+			}
 		}
 		if unasked {
 			a.AutoEdit = &claude.AutoEdit{Protected: l.protected}
@@ -211,6 +224,8 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 			ProjectInstructions: profile.ProjectInstructions, MCPServers: profile.MCPServers, Skills: profile.Skills,
 			Servers: profile.MCPServerNames,
 		}
+	case "agy":
+		return row, errAGYUnavailable
 	default:
 		row.Policy = "Local command · may modify files"
 		return row, nil
@@ -398,7 +413,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 	v.frozen.UIStart = true
 	projectWorkspace := v.frozen.Workspace
 	l := &launchPlan{prepared: v, settings: settings, adapters: make(stepAdapters), binaries: make(map[string]os.FileInfo)}
-	l.ask, l.secrets = r.askClaude, m.secrets
+	l.askPermission, l.secrets = r.askPermission, m.secrets
 	l.preview.Workspace = projectWorkspace
 	l.mcpWorkspace = projectWorkspace
 	if prior.frozen != nil && prior.frozen.Worktree != nil {

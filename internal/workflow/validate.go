@@ -152,7 +152,7 @@ func (d Definition) validateStep(step Step, index int, steps map[string]int) err
 		if commandFields || approvalFields {
 			return errors.New("agent step cannot declare command or approval fields")
 		}
-		if step.Agent != "codex" && step.Agent != "claude" {
+		if step.Agent != "codex" && step.Agent != "claude" && step.Agent != "agy" {
 			return fmt.Errorf("unknown agent %q", step.Agent)
 		}
 		if step.PromptFile != "" {

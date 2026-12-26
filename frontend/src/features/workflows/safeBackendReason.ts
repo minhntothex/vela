@@ -84,7 +84,7 @@ const safeReasons = new Set([
   'Steps protected by an approval cannot be retried, even when a condition skipped that approval. Start a linked rerun.',
   'Enable an agent or command step before running.',
   'Enter a single-line profile name of up to 200 bytes.',
-  'Choose Claude Code or Codex.',
+  'Choose Claude Code, Codex or Antigravity.',
   'Enter an absolute executable path or leave it blank to search PATH.',
   'This profile no longer exists. Reopen Agents.',
   'That profile name is already in use. Choose another name.',
@@ -236,6 +236,12 @@ const safeReasons = new Set([
   'Choose an earlier step to continue a session.',
   // Agent questions.
   'Remove credentials from the answer.',
+  // Antigravity.
+  'AGY steps are not available yet.',
+  'MCP servers cannot be turned on for Antigravity.',
+  'Choose a model for Antigravity.',
+  'Choose an effort for Antigravity.',
+  'Choose an Antigravity profile for this step.',
 ])
 
 function messageOf(err: unknown): string | null {

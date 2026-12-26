@@ -33,6 +33,12 @@ const profiles: Profile[] = [
     permission: 'read-only', projectInstructions: true, mcpServers: true, skills: true, environmentRefs: [] },
   { id: 'triage', name: 'Triage', agent: 'claude', executable: '', model: 'haiku', effort: 'medium', permission: 'read-only',
     projectInstructions: true, mcpServers: true, mcpServerNames: ['browser', 'retired-search'], environmentRefs: [] },
+  { id: 'agy-reader', name: 'AGY Reader', agent: 'agy', executable: '', model: 'gemini-4-hydrogen', effort: 'low', permission: 'read-only',
+    projectInstructions: true, environmentRefs: [] },
+  { id: 'agy-writer', name: 'AGY Writer', agent: 'agy', executable: '', model: 'gemini-4-carbon', effort: 'medium', permission: 'workspace-write',
+    projectInstructions: true, environmentRefs: [] },
+  { id: 'agy-runner', name: 'AGY Runner', agent: 'agy', executable: '', model: 'gemini-4-neon', effort: 'high', permission: 'run-commands',
+    environmentRefs: [] },
 ]
 
 const file = (Source: OutputSource, Filename: string, Values?: string[]): Output =>
@@ -93,6 +99,8 @@ const workflows = [
     ] }),
   workflow('quick-look', { Name: 'Quick look', Inputs: null,
     Steps: [step('look', StepType.Agent, { Profile: 'Scout', Prompt: 'Describe this project in three lines.' })] }),
+  workflow('agy-audit', { Name: 'Antigravity check', Description: 'Inspect a project with Antigravity.', Inputs: null,
+    Steps: [step('inspect', StepType.Agent, { Agent: 'agy', Profile: 'AGY Reader', Prompt: 'Inspect the repository and summarize its layout.' })] }),
   // One prompt is a file, so a rename says that the file is not changed.
   workflow('project-tour', { Name: 'Project tour', Inputs: null,
     Steps: [

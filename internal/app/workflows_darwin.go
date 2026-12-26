@@ -92,7 +92,7 @@ func workflowProblem(err error, editing bool) error {
 		{"duplicate step ID", "Give each step a unique ID."},
 		{"timeout cannot", "Use a nonnegative timeout and at least one attempt."},
 		{"agent step cannot", "Remove command and approval fields from the agent step."},
-		{"unknown agent", "Choose Claude Code or Codex."},
+		{"unknown agent", "Choose Claude Code, Codex or Antigravity."},
 		{"prompt_file must", "Use a relative prompt file path and remove the inline prompt."},
 		{"agent requires", "Add a prompt or prompt file."},
 		{"command step cannot", "Remove agent and approval fields from the command step."},

@@ -114,6 +114,9 @@ function ProfileField({ agent, value, change }: { agent: string; value: string; 
       {options.map(p => <option key={p.id} value={p.id === value ? p.id : p.name}>{p.name}</option>)}
       {value && !stored && <option value={value}>{value}{profiles.data && ' (not found)'}</option>}
     </Select></Label>
+    {agent === 'agy' && (!value || (profiles.data !== undefined && !stored)) && (
+      <small className="text-warning">Choose an Antigravity profile for this step.</small>
+    )}
     {profiles.error !== undefined && <LoadFailed {...profiles} name="the agent profiles"
       refresh={() => { select.current?.focus(); profiles.refresh() }} />}
   </div>
@@ -182,7 +185,7 @@ export function Fields({ definition, index, step, patch, file, switchSource, act
     <div className={grid}>
       {agent && <>
         <Label>Agent<Select value={step.Agent} onChange={e => patch({ Agent: e.target.value })}>
-          <option value="claude">Claude Code</option><option value="codex">Codex</option>
+          <option value="claude">Claude Code</option><option value="codex">Codex</option><option value="agy">Antigravity</option>
         </Select></Label>
         <ProfileField agent={step.Agent} value={step.Profile} change={Profile => patch({ Profile })} />
         <SessionField definition={definition} index={index} step={step} change={Continue => patch({ Continue })} />

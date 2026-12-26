@@ -16,6 +16,13 @@ export const MCPServerNames = serve((agent: string, _executable: string): Server
 export const DetectProfile = serve((id: string): Detection => {
   const profile = world.profiles.find(item => item.id === id)!
   if (id === 'operator') throw new Error('Enter an absolute executable path or leave it blank to search PATH.')
+  if (profile.agent === 'agy') {
+    return {
+      profileIds: [id], path: profile.executable || '/usr/local/bin/agy',
+      version: '1.6.4', authentication: 'Unknown',
+      interrupt: 'Available', permissions: 'Available', questions: 'Available',
+    }
+  }
   const codex = profile.agent === 'codex'
   return {
     profileIds: [id], path: profile.executable || `/usr/local/bin/${profile.agent}`,

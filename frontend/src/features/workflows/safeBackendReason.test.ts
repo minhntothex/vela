@@ -185,4 +185,17 @@ describe('safeBackendReason', () => {
     expect(safeBackendReason(new Error('interactive tool response is not supported or request is no longer active')))
       .toBe('This question is no longer waiting for an answer.')
   })
+
+  it('allows Antigravity validation and availability reasons', () => {
+    for (const reason of [
+      'Choose Claude Code, Codex or Antigravity.',
+      'AGY steps are not available yet.',
+      'MCP servers cannot be turned on for Antigravity.',
+      'Choose a model for Antigravity.',
+      'Choose an effort for Antigravity.',
+      'Choose an Antigravity profile for this step.',
+    ]) {
+      expect(safeBackendReason(new Error(reason))).toBe(reason)
+    }
+  })
 })

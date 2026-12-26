@@ -13,7 +13,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/redact"
 	"github.com/minhntothex/vela/internal/storage"
 )
@@ -216,8 +215,8 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 		return storage.Profile{}, errors.New("Enter a single-line profile name of up to 200 bytes.")
 	case !m.public(p):
 		return storage.Profile{}, errInvalid
-	case !slices.Contains([]string{"codex", "claude"}, p.Agent):
-		return storage.Profile{}, errors.New("Choose Claude Code or Codex.")
+	case !slices.Contains([]string{"codex", "claude", "agy"}, p.Agent):
+		return storage.Profile{}, errors.New("Choose Claude Code, Codex or Antigravity.")
 	case !validExecutable(p.Executable):
 		return storage.Profile{}, errExecutable
 	}
@@ -227,7 +226,7 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 	if p.EditWithoutAsking && !editsUnaskedBy(p.Agent, p) {
 		return storage.Profile{}, errAutoEdit
 	}
-	if err := adapters.ValidateOptions(p.Agent, p.Model, p.Effort); err != nil {
+	if err := validateAgentOptions(p.Agent, p.Model, p.Effort); err != nil {
 		return storage.Profile{}, err
 	}
 	if !p.MCPServers {
