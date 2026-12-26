@@ -19,6 +19,41 @@ const (
 	settle = 2 * time.Second
 )
 
+// Options configures grace periods, environment changes, and descendant
+// tracking for one process. Zero values keep the defaults used by Run and
+// OpenStdio (250 ms input grace, 250 ms SIGTERM grace, no descendant tracking).
+type Options struct {
+	// InputGrace is how long Stdio.Close waits after closing stdin before
+	// signalling the child. Zero uses 250 ms.
+	InputGrace time.Duration
+	// TermGrace is how long the runner waits between SIGTERM and SIGKILL
+	// when stopping the child's process group (including on cancellation).
+	// Zero uses 250 ms.
+	TermGrace time.Duration
+	// TrackDescendants records descendants of the child across process groups
+	// and reports ErrCleanup if any outlives the child.
+	TrackDescendants bool
+	// DropEnv names environment variables the child does not inherit.
+	DropEnv []string
+	// ExtraEnv adds or overrides KEY=VALUE entries in the child's environment
+	// after DropEnv is applied.
+	ExtraEnv []string
+}
+
+func (o Options) inputGrace() time.Duration {
+	if o.InputGrace > 0 {
+		return o.InputGrace
+	}
+	return grace
+}
+
+func (o Options) termGrace() time.Duration {
+	if o.TermGrace > 0 {
+		return o.TermGrace
+	}
+	return grace
+}
+
 // Run owns an unstarted exec.Command with nonblocking output writers.
 // Normal exit codes, including nonzero codes, are left to the caller.
 // Cancellation and deadline errors take precedence over an exit code.
@@ -27,10 +62,18 @@ func Run(ctx context.Context, cmd *exec.Cmd) error {
 	if err := waitPath(ctx); err != nil {
 		return err
 	}
-	return run(ctx, cmd, func() {})
+	return run(ctx, cmd, Options{}, func() {})
 }
 
-func run(ctx context.Context, cmd *exec.Cmd, started func()) error {
+// RunWithOptions is like Run with per-process grace and tracking options.
+func RunWithOptions(ctx context.Context, cmd *exec.Cmd, opts Options) error {
+	if err := waitPath(ctx); err != nil {
+		return err
+	}
+	return run(ctx, cmd, opts, func() {})
+}
+
+func run(ctx context.Context, cmd *exec.Cmd, opts Options, started func()) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -69,11 +112,19 @@ func run(ctx context.Context, cmd *exec.Cmd, started func()) error {
 	}
 	started()
 	pid := cmd.Process.Pid
-	outcome := observe(ctx, queue, pid)
+	var tracker *descendantTracker
+	if opts.TrackDescendants {
+		tracker = newDescendantTracker(pid)
+	}
+	outcome := observe(ctx, queue, pid, tracker)
 
 	// Keep the leader unreaped until the last group signal so its numeric
 	// ID cannot be reused. Also clean up descendants of a normal exit.
-	stopErr := terminate(pid)
+	stopErr := terminate(pid, opts.termGrace(), tracker)
+	// Look once more before reaping while the child still holds its PID and group.
+	if tracker != nil {
+		tracker.scan()
+	}
 	reaped := make(chan error, 1)
 	go func() { reaped <- cmd.Wait() }()
 	var waitErr error
@@ -92,8 +143,13 @@ func run(ctx context.Context, cmd *exec.Cmd, started func()) error {
 	}
 	// Darwin can report EPERM for a group containing only zombies.
 	// Confirm disappearance after reaping, even when signaling failed.
-	if err := groupGone(pid, settle, true); err != nil {
+	if err := groupGone(pid, settle, true, nil); err != nil {
 		cleanup = errors.Join(cleanup, stopErr, err)
+	}
+	if tracker != nil {
+		if err := tracker.waitGone(settle); err != nil {
+			cleanup = errors.Join(cleanup, err)
+		}
 	}
 	if outcome == nil {
 		outcome = ctx.Err()
@@ -142,10 +198,16 @@ func (w *writeTracker) failure(stream string) error {
 
 // Wait for the leader independently of pipe EOF. A descendant may still
 // hold both streams open. Use a short kevent timeout to observe cancellation.
-func observe(ctx context.Context, queue, pid int) error {
+func observe(ctx context.Context, queue, pid int, tracker *descendantTracker) error {
+	flags := uint16(syscall.EV_ADD | syscall.EV_ONESHOT)
+	fflags := uint32(syscall.NOTE_EXIT)
+	if tracker != nil {
+		flags = syscall.EV_ADD | syscall.EV_CLEAR
+		fflags = syscall.NOTE_EXIT | syscall.NOTE_FORK
+	}
 	changes := []syscall.Kevent_t{{
 		Ident: uint64(pid), Filter: syscall.EVFILT_PROC,
-		Flags: syscall.EV_ADD | syscall.EV_ONESHOT, Fflags: syscall.NOTE_EXIT,
+		Flags: flags, Fflags: fflags,
 	}}
 	var events [1]syscall.Kevent_t
 	for ctx.Err() == nil {
@@ -158,25 +220,40 @@ func observe(ctx context.Context, queue, pid int) error {
 			err = syscall.Errno(events[0].Data)
 		}
 		if err == syscall.ESRCH {
+			if tracker != nil {
+				tracker.scan()
+			}
 			return nil // The child exited before registration.
 		}
 		if err != nil {
 			return fmt.Errorf("observe exit: %w", err)
 		}
-		if n > 0 {
-			return nil
-		}
 		changes = nil
+		if n > 0 {
+			if tracker != nil && events[0].Fflags&syscall.NOTE_FORK != 0 {
+				tracker.scan()
+			}
+			if events[0].Fflags&syscall.NOTE_EXIT != 0 {
+				if tracker != nil {
+					tracker.scan()
+				}
+				return nil
+			}
+		}
+		tracker.look()
+	}
+	if tracker != nil {
+		tracker.scan()
 	}
 	return ctx.Err()
 }
 
-func terminate(pid int) error {
+func terminate(pid int, termGrace time.Duration, tracker *descendantTracker) error {
 	err := syscall.Kill(-pid, syscall.SIGTERM)
 	if err == syscall.ESRCH {
 		return nil
 	}
-	if err == nil && groupGone(pid, grace, false) == nil {
+	if err == nil && groupGone(pid, termGrace, false, tracker) == nil {
 		return nil
 	}
 	if killErr := syscall.Kill(-pid, syscall.SIGKILL); killErr != nil && killErr != syscall.ESRCH {
@@ -185,7 +262,7 @@ func terminate(pid int) error {
 	return err
 }
 
-func groupGone(pid int, limit time.Duration, reaped bool) error {
+func groupGone(pid int, limit time.Duration, reaped bool, tracker *descendantTracker) error {
 	deadline := time.Now().Add(limit)
 	for {
 		switch err := syscall.Kill(-pid, 0); err {
@@ -198,6 +275,7 @@ func groupGone(pid int, limit time.Duration, reaped bool) error {
 			if time.Now().After(deadline) {
 				return errors.Join(errors.New("process group still exists"), err)
 			}
+			tracker.look()
 			time.Sleep(10 * time.Millisecond)
 		default:
 			return fmt.Errorf("check process group: %w", err)

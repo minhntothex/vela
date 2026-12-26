@@ -78,7 +78,7 @@ func shellPath(ctx context.Context, current []string) (string, error) {
 	// Without a controlling terminal, an interactive shell cannot stop itself
 	// or take over the terminal Vela was started from.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := run(ctx, cmd, func() {}); err != nil {
+	if err := run(ctx, cmd, Options{}, func() {}); err != nil {
 		return "", err
 	}
 	if !cmd.ProcessState.Success() {
