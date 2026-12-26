@@ -67,7 +67,7 @@ The attempt is completed only if all of this holds:
 ## Features
 
 - **Questions.** `elicitation/create` maps to an inquiry. A form that Vela cannot show fails the attempt. With `questions` off, Vela declines and fails the attempt with the existing sentence.
-- **Session continuity.** `session/fork` in a new process with the folder of the earlier attempt. That folder is kept only if a later step continues the session. The level is a file in the folder, so Vela copies the folder for the continuing attempt and writes its own rules into the copy.
+- **Session continuity.** `session/fork` in a new process with the folder of the earlier attempt. That folder is kept only if a later step continues the session. The level is a file in the folder, so Vela copies the folder for the continuing attempt and writes its own rules into the copy. The session ID that Vela stores is the ID of the earlier attempt, which names its folder. AGY's own session ID stays in that folder.
 - **Usage limits.** When a prompt fails, Vela runs `agy usage --json` once, limited to 45 seconds, because it took up to 37 in trials. If a window of the model's group has nothing left, the failure is a usage limit with the latest `reset_time` of the empty windows. The text of the error is shown and never parsed. Automatic resume follows the existing rules.
 - **Log and tokens.** Tool calls become activity. The usage in the reply is logged like that of the other agents.
 
