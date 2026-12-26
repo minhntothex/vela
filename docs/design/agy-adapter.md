@@ -62,13 +62,13 @@ The attempt is completed only if all of this holds:
 
 **Stopping.** `session/cancel`, wait up to 5 seconds for the reply, close stdin, wait up to 15 seconds for the exit, then SIGTERM, wait 5 seconds, then SIGKILL. The process runner needs these times as options. Its present 250 ms stay the default for all others.
 
-**Leftover commands.** Commands lead their own process groups, so the check of the runner does not see them. While the attempt runs, Vela records the descendants of AGY with their start times. After the end none of them may be alive. If one is, or if AGY was killed or crashed while a command ran, the attempt is uncertain and the workspace stays locked, as after any failed cleanup. Vela does not signal a recorded process, because its ID may have been reused.
+**Leftover commands.** AGY keeps a prompt open while a command that it started still runs, so such a step goes on until the command ends, its time limit passes or the user stops it. Commands lead their own process groups, so the check of the runner does not see them. While the attempt runs, Vela records the descendants of AGY with their start times. After the end none of them may be alive. If one is, or if AGY was killed or crashed while a command ran, the attempt is uncertain and the workspace stays locked, as after any failed cleanup. Vela does not signal a recorded process, because its ID may have been reused.
 
 ## Features
 
 - **Questions.** `elicitation/create` maps to an inquiry. A form that Vela cannot show fails the attempt. With `questions` off, Vela declines and fails the attempt with the existing sentence.
 - **Session continuity.** `session/fork` in a new process with the folder of the earlier attempt. That folder is kept only if a later step continues the session. The level is a file in the folder, so Vela copies the folder for the continuing attempt and writes its own rules into the copy.
-- **Usage limits.** When a prompt fails, Vela runs `agy usage --json` once, limited to 45 seconds, because it took up to 37 in trials. If a window of the model's group has nothing left, the failure is a usage limit with the latest `reset_time` of the empty windows. The text of the error is shown and never parsed. Automatic resume follows the existing rules.
+- **Usage limits.** When a prompt fails, Vela runs `agy usage --json` once, limited to 90 seconds, because it took up to 37 in trials. If a window of the model's group has nothing left, the failure is a usage limit with the latest `reset_time` of the empty windows. The text of the error is shown and never parsed. Automatic resume follows the existing rules.
 - **Log and tokens.** Tool calls become activity. The usage in the reply is logged like that of the other agents.
 
 ## Storage

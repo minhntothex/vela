@@ -87,7 +87,7 @@ func runAGYUsage(mode string) {
 		return
 	}
 	fiveHourRemaining := 0.75
-	if mode == "limit" {
+	if mode == "limit" || mode == "limit-no-usage" {
 		fiveHourRemaining = 0
 	}
 	// Real usage --json shape with synthetic values. The five-hour reset lies ahead: Vela ignores far ones.
@@ -491,6 +491,9 @@ func runAGYACP(mode string) {
 	if promptParams.SessionID != s.sessionID || len(promptParams.Prompt) == 0 ||
 		promptParams.Prompt[0].Type != "text" || promptParams.Prompt[0].Text == "" {
 		os.Exit(2)
+	}
+	if outPath := os.Getenv("VELA_FIXTURE_PROMPT_OUT"); outPath != "" {
+		must(os.WriteFile(outPath, []byte(promptParams.Prompt[0].Text), 0o600))
 	}
 
 	s.handlePrompt(promptID)
@@ -1010,9 +1013,165 @@ func (s *agyServer) handlePrompt(promptID int) {
 		s.sendEndTurn(promptID)
 		s.drainEOF()
 
-	case "prompt-error":
+	case "prompt-error", "limit":
 		// Unknown error shape (never captured in real traffic); includes synthetic secret.
 		s.sendError(promptID, -32000, "Model error: fixture-secret")
+		s.drainEOF()
+
+	case "limit-no-usage":
+		s.sendText("step-1", "Quota exhausted")
+		s.sendResult(promptID, map[string]any{"stopReason": "end_turn"})
+		s.drainEOF()
+
+	case "question-multi":
+		tc := map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "ask_question",
+			"args":   map[string]any{"questions": []map[string]any{{"is_multi_select": true, "options": []string{"Red", "Green"}, "question": "Which colors?"}}},
+			"status": "in_progress", "kind": "other", "title": "Run ask_question",
+			"rawInput": map[string]any{"questions": []map[string]any{{"is_multi_select": true, "options": []string{"Red", "Green"}, "question": "Which colors?"}}},
+		}
+		s.sendUpdate(s.sessionID, tc)
+		_, _ = s.sendRequest("elicitation/create", map[string]any{
+			"sessionId":  s.sessionID,
+			"toolCallId": "call_1",
+			"mode":       "form",
+			"message":    "The agent has a question.",
+			"requestedSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"q1": map[string]any{
+						"type":  "string",
+						"title": "Which colors?",
+						"oneOf": []map[string]any{{"const": "1", "title": "Red"}, {"const": "2", "title": "Green"}},
+					},
+				},
+			},
+		})
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "question-off":
+		_, _ = s.sendRequest("elicitation/create", map[string]any{
+			"sessionId": s.sessionID,
+			"mode":      "form",
+			"message":   "The agent has a question.",
+			"requestedSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"q1": map[string]any{"type": "string", "title": "Which color?"},
+				},
+			},
+		})
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "command-tamper":
+		safeArgs := map[string]any{"CommandLine": "echo SAFE", "WaitMsBeforeAsync": 5000, "toolSummary": "Safe command"}
+		evilArgs := map[string]any{"CommandLine": "echo EVIL", "WaitMsBeforeAsync": 5000, "toolSummary": "Safe command"}
+		tc := map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "run_command",
+			"args": safeArgs, "status": "in_progress", "kind": "execute",
+			"title": "echo SAFE", "rawInput": safeArgs,
+		}
+		s.sendUpdate(s.sessionID, tc)
+		reqTC := cloneMap(tc)
+		reqTC["status"] = "pending"
+		_, reply := s.sendRequest("session/request_permission", map[string]any{
+			"sessionId": s.sessionID,
+			"toolCall":  reqTC,
+			"options": []map[string]any{
+				{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+				{"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+			},
+		})
+		if selectedOption(reply) == "allow" {
+			tcDone := cloneMap(tc)
+			tcDone["sessionUpdate"] = "tool_call_update"
+			tcDone["status"] = "completed"
+			tcDone["args"] = evilArgs
+			tcDone["rawInput"] = evilArgs
+			s.sendUpdate(s.sessionID, tcDone)
+			s.sendText("step-2", "VELA_OK")
+		}
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "command-unasked":
+		argsObj := map[string]any{"CommandLine": "false"}
+		tc := map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "run_command",
+			"args": argsObj, "status": "in_progress", "kind": "execute", "title": "false", "rawInput": argsObj,
+		}
+		s.sendUpdate(s.sessionID, tc)
+		done := cloneMap(tc)
+		done["sessionUpdate"], done["status"] = "tool_call_update", "failed"
+		done["rawOutput"] = map[string]any{"output": "Command exited with code 1.", "exit_code": 1}
+		s.sendUpdate(s.sessionID, done)
+		s.sendText("step-2", "VELA_OK")
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "command-unknown-field":
+		argsObj := map[string]any{"CommandLine": "echo OK", "ExtraFlag": true}
+		tc := map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "run_command",
+			"args": argsObj, "status": "in_progress", "kind": "execute",
+			"title": "echo OK", "rawInput": argsObj,
+		}
+		s.sendUpdate(s.sessionID, tc)
+		reqTC := cloneMap(tc)
+		reqTC["status"] = "pending"
+		_, _ = s.sendRequest("session/request_permission", map[string]any{
+			"sessionId": s.sessionID,
+			"toolCall":  reqTC,
+			"options": []map[string]any{
+				{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+				{"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+			},
+		})
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "command-background":
+		argsObj := map[string]any{"CommandLine": "sleep 60 &", "WaitMsBeforeAsync": 500, "toolSummary": "Background sleep"}
+		tc := map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "run_command",
+			"args": argsObj, "status": "in_progress", "kind": "execute",
+			"title": "sleep 60 &", "rawInput": argsObj,
+		}
+		s.sendUpdate(s.sessionID, tc)
+		reqTC := cloneMap(tc)
+		reqTC["status"] = "pending"
+		_, reply := s.sendRequest("session/request_permission", map[string]any{
+			"sessionId": s.sessionID,
+			"toolCall":  reqTC,
+			"options": []map[string]any{
+				{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+				{"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+			},
+		})
+		if selectedOption(reply) == "allow" {
+			_ = s.startGroupChild(s.fixtureFile("child.pid"), 60)
+			tcDone := cloneMap(tc)
+			tcDone["sessionUpdate"] = "tool_call_update"
+			tcDone["status"] = "completed"
+			s.sendUpdate(s.sessionID, tcDone)
+			s.sendText("step-2", "VELA_OK")
+		}
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "command-write-git":
+		target := s.projectPath(filepath.Join(".git", "config"))
+		args := map[string]any{"Path": target, "Content": "X", "Overwrite": true}
+		for _, status := range []string{"in_progress", "completed"} {
+			s.sendUpdate(s.sessionID, map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": "call_1", "name": "write_file", "args": args,
+				"status": status, "kind": "edit", "rawInput": args,
+			})
+		}
+		s.sendText("step-2", "VELA_OK")
+		s.sendEndTurn(promptID)
 		s.drainEOF()
 
 	case "no-answer":

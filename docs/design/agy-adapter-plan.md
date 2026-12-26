@@ -2,7 +2,7 @@
 
 For v4.0.0. [Design](agy-adapter.md) · [Research](../research/agy-adapter.md)..
 
-The estimate is the time of an implementer run, without review and waiting. It rests on two earlier single-turn runs, which took 22 and 19 minutes. Live turns use Gemini Hydrogen at low effort. Of the 24 agreed turns 15 are used: A1 took 10 and the trial of A4 took 5. The remaining 9 are for A5 and A7.
+The estimate is the time of an implementer run, without review and waiting. It rests on two earlier single-turn runs, which took 22 and 19 minutes. Live turns use Gemini Hydrogen at low effort. Of the 24 agreed turns 18 are used: A1 took 10, the trial of A4 took 5 and that of A5 took 3. The remaining 6 are for A7.
 
 | Step | After | Acceptance | Estimate | AGY turns |
 |---|---|---|---|---|

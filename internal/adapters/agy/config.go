@@ -17,7 +17,8 @@ const (
 	// MaxLineBytes bounds a single JSON-RPC line read from AGY stdout.
 	MaxLineBytes = 8 << 20
 
-	defaultStartTimeout  = 15 * time.Second
+	// AGY asks its service while it opens a session, seen to take 33 seconds.
+	defaultStartTimeout  = 90 * time.Second
 	defaultCancelTimeout = 5 * time.Second
 	defaultInputGrace    = 15 * time.Second
 	defaultTermGrace     = 5 * time.Second
@@ -32,6 +33,7 @@ type Level string
 const (
 	ReadOnly       Level = "read-only"
 	WorkspaceWrite Level = "workspace-write"
+	RunCommands    Level = "run-commands"
 )
 
 // A name that AGY does not know fails every prompt. It knows list_dir, grep_search
@@ -39,6 +41,7 @@ const (
 var levelTools = map[Level][]string{
 	ReadOnly:       {"read_file"},
 	WorkspaceWrite: {"read_file", "write_file", "edit_file"},
+	RunCommands:    {"read_file", "write_file", "edit_file", "run_command"},
 }
 
 var knownCommands = map[string]bool{
@@ -47,13 +50,6 @@ var knownCommands = map[string]bool{
 	"grill-me": true,
 	"learn":    true,
 	"usage":    true,
-}
-
-// ProjectPromptPrefix returns the sentence prepended to every AGY prompt so the
-// session (which runs in a neutral working directory) uses absolute paths in
-// the project folder.
-func ProjectPromptPrefix(workspace string) string {
-	return "The project folder is " + workspace + ". Use absolute paths inside it."
 }
 
 func validateWorkspace(workspace string) error {
@@ -103,12 +99,17 @@ type agySettings struct {
 }
 
 func settingsForLevel(workspace string, level Level) (agySettings, error) {
-	deny := []string{"command(*)", "mcp(*)", "read_url(*)", "execute_url(*)"}
+	allow := []string{"read_file(" + workspace + ")"}
+	deny := []string{"mcp(*)", "read_url(*)", "execute_url(*)"}
 	switch level {
 	case ReadOnly:
-		deny = append([]string{"write_file(*)"}, deny...)
+		deny = append([]string{"write_file(*)", "command(*)"}, deny...)
 	case WorkspaceWrite:
 		// Leave write_file(*) out of deny so AGY asks permission for writes.
+		deny = append([]string{"command(*)"}, deny...)
+	case RunCommands:
+		// Allow workspace writes directly and let AGY ask permission for commands.
+		allow = append(allow, "write_file("+workspace+")")
 	default:
 		return agySettings{}, errors.New("Unknown AGY permission level")
 	}
@@ -119,16 +120,20 @@ func settingsForLevel(workspace string, level Level) (agySettings, error) {
 		UseG1Credits:            false,
 		ToolPermission:          "request-review",
 		Permissions: agyPermissions{
-			Allow: []string{"read_file(" + workspace + ")"},
+			Allow: allow,
 			Deny:  deny,
 		},
 	}, nil
 }
 
-func agentDefinitionForLevel(level Level) (string, error) {
+func agentDefinitionForLevel(level Level, allowQuestions bool) (string, error) {
 	tools, ok := levelTools[level]
 	if !ok {
 		return "", errors.New("Unknown AGY permission level")
+	}
+	allTools := slices.Clone(tools)
+	if allowQuestions {
+		allTools = append(allTools, "ask_question")
 	}
 	var b strings.Builder
 	b.WriteString("---\n")
@@ -136,7 +141,7 @@ func agentDefinitionForLevel(level Level) (string, error) {
 	b.WriteString("description: Vela step\n")
 	b.WriteString("excludeDefaultComponents: true\n")
 	b.WriteString("tools:\n")
-	for _, tool := range tools {
+	for _, tool := range allTools {
 		b.WriteString("  - ")
 		b.WriteString(tool)
 		b.WriteByte('\n')
@@ -149,7 +154,7 @@ func agentDefinitionForLevel(level Level) (string, error) {
 // preparePrivateDir creates <baseDir>/<attemptID> (0700) with private
 // antigravity-cli/settings.json, config/agents/vela.md (0600), and an empty
 // neutral cwd directory. It fails if the attempt directory already exists.
-func preparePrivateDir(baseDir, attemptID, workspace string, level Level) (dir, cwd string, err error) {
+func preparePrivateDir(baseDir, attemptID, workspace string, level Level, allowQuestions bool) (dir, cwd string, err error) {
 	if baseDir == "" || !filepath.IsAbs(baseDir) {
 		return "", "", errors.New("AGY requires an explicit private directory")
 	}
@@ -164,7 +169,7 @@ func preparePrivateDir(baseDir, attemptID, workspace string, level Level) (dir, 
 	if err != nil {
 		return "", "", errPrivateDir
 	}
-	agentData, err := agentDefinitionForLevel(level)
+	agentData, err := agentDefinitionForLevel(level, allowQuestions)
 	if err != nil {
 		return "", "", err
 	}
@@ -199,6 +204,22 @@ func preparePrivateDir(baseDir, attemptID, workspace string, level Level) (dir, 
 }
 
 // toolAllowed also knows manage_task, which AGY adds by itself.
-func toolAllowed(level Level, name string) bool {
-	return name == "manage_task" || slices.Contains(levelTools[level], name)
+func toolAllowed(level Level, allowQuestions bool, name string) bool {
+	if name == "manage_task" {
+		return true
+	}
+	if name == "ask_question" {
+		return allowQuestions
+	}
+	return slices.Contains(levelTools[level], name)
+}
+
+// ProjectPromptPrefix is the start of every prompt. The session runs in a
+// neutral folder, so the project has to be named.
+func ProjectPromptPrefix(level Level, workspace string) string {
+	text := "The project folder is " + workspace + ". Use absolute paths inside it."
+	if level == RunCommands {
+		text += " Commands start in another, empty folder, so change to the project folder first in each command."
+	}
+	return text
 }

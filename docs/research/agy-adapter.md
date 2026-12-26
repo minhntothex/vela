@@ -113,6 +113,15 @@ The adapter ran on 2026-12-26 with AGY 1.6.4 and Gemini Hydrogen at low effort: 
 - Model and effort must be set after every `session/new` and `session/fork`. Both start with another model at high effort, and a `model` key in the private settings did not change that. The reply confirms the values. **[tested]**
 - `--gemini-dir` may change without notice, so the adapter needs a list of tested versions and a check at start.
 
+
+## Trial of the adapter: questions and commands
+
+Checked on 2026-12-26 with the adapter itself, AGY 1.6.4 and Gemini Hydrogen at low effort: turns 5 to 7 of `TestLiveAGY`. The private folder had the long path with a space that the app uses.
+
+- **Commands. [tested]** In a small Go module without dependencies the agent ran `pwd`, `go test ./...` and a command that wrote a file. Vela was asked for each of the three. The build worked in the sandbox with the usual build cache, and the file was in the project. The agent wrote `cd PROJECT &&` before each command, as the prompt says. No request had a field for a folder.
+- **Questions. [tested]** A question with two options reached Vela, and the second option came back in the answer. The agent also named a file that only the list in the prompt could tell it.
+- **A command that goes on. [tested]** The agent started `sleep` for 300 seconds with `WaitMsBeforeAsync` 500 and was told not to wait. AGY kept the prompt open as long as the command ran. The step therefore goes on until such a command ends, the time limit of the step passes or the user stops it. After the stop no process was left.
+- **Slow start. [tested]** Opening a session once took 33 seconds, and the first limit of 15 seconds stopped an attempt before its prompt. The limit is now 90 seconds for each start request, and for `agy usage`.
 ## 5. Features of v3
 
 | Feature | Answer | Evidence |
