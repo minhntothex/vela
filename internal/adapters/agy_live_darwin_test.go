@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -336,6 +337,89 @@ func TestLiveAGY(t *testing.T) {
 		t.Logf("still running=%v", left)
 		if len(asked) == 0 || left && !errors.Is(err, executor.ErrCleanup) || err == nil && result.Status == executor.Completed && left {
 			t.Fatal("a command was left behind without a notice")
+		}
+	})
+
+	// Turns 8 & 9: keep a session at workspace-write, then continue it at read-only
+	// in a base folder with a space in its path.
+	t.Run("turn8_turn9_session_continuity", func(t *testing.T) {
+		proj, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		spacePrivBase := filepath.Join(privBase, "kept sessions")
+		if err := os.MkdirAll(spacePrivBase, 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		// Turn 8: keep.
+		adapter8 := agy.Adapter{
+			Level:      agy.WorkspaceWrite,
+			Model:      "gemini-4-hydrogen",
+			Effort:     "low",
+			PrivateDir: spacePrivBase,
+			Transport:  transport,
+			Ask: func(context.Context, executor.AttemptKey, string, string) bool {
+				return true
+			},
+		}
+		var res8 executor.Result
+		err = executor.RunAdapter(ctx, adapter8, executor.Attempt{
+			Key:       executor.AttemptKey{RunID: "live", StepID: "t8", AttemptID: "t8"},
+			Workspace: proj,
+			Prompt:    "Remember the code word SPRUCE_91 for the next turn, and reply with only OK.",
+			Session:   executor.Session{Keep: true},
+		}, func(e executor.Event) {
+			if e.Kind == executor.Terminal {
+				res8 = e.Result
+			}
+		})
+		t.Logf("turn 8 err=%v status=%s reason=%q session=%q response=%q", err, res8.Status, res8.Reason, res8.Session, res8.FinalResponse)
+		if err != nil || res8.Status != executor.Completed || res8.Session != "t8" {
+			t.Fatalf("turn 8 failed: err=%v res=%+v", err, res8)
+		}
+
+		// Log names (not contents) and total size of the kept folder.
+		keptDir := filepath.Join(spacePrivBase, res8.Session)
+		var fileNames []string
+		var totalSize int64
+		_ = filepath.WalkDir(keptDir, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil || d.IsDir() {
+				return nil
+			}
+			rel, relErr := filepath.Rel(keptDir, path)
+			if relErr == nil {
+				fileNames = append(fileNames, rel)
+			}
+			if info, infoErr := d.Info(); infoErr == nil {
+				totalSize += info.Size()
+			}
+			return nil
+		})
+		t.Logf("turn 8 kept folder files (%d bytes): %v", totalSize, fileNames)
+
+		// Turn 9: continue at read-only.
+		adapter9 := agy.Adapter{
+			Level:      agy.ReadOnly,
+			Model:      "gemini-4-hydrogen",
+			Effort:     "low",
+			PrivateDir: spacePrivBase,
+			Transport:  transport,
+		}
+		var res9 executor.Result
+		err = executor.RunAdapter(ctx, adapter9, executor.Attempt{
+			Key:       executor.AttemptKey{RunID: "live", StepID: "t9", AttemptID: "t9"},
+			Workspace: proj,
+			Prompt:    "What was the exact code word from the earlier turn? Reply with only that code word.",
+			Session:   executor.Session{From: res8.Session},
+		}, func(e executor.Event) {
+			if e.Kind == executor.Terminal {
+				res9 = e.Result
+			}
+		})
+		t.Logf("turn 9 err=%v status=%s reason=%q response=%q", err, res9.Status, res9.Reason, res9.FinalResponse)
+		if err != nil || res9.Status != executor.Completed || !strings.Contains(res9.FinalResponse, "SPRUCE_91") {
+			t.Fatalf("turn 9 failed: err=%v res=%+v", err, res9)
 		}
 	})
 }

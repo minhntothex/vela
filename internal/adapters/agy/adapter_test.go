@@ -247,16 +247,16 @@ func TestPreStartRefusalsAndValidateOptions(t *testing.T) {
 	a.Level = RunCommands
 	runRefusal(a, att)
 
-	// Session continuity refused before starting a process.
-	attKeep := att
-	attKeep.Session = executor.Session{Keep: true}
-	if r := runRefusal(base, attKeep); !strings.Contains(strings.ToLower(r), "session") {
-		t.Fatalf("Session.Keep refusal = %q", r)
+	// Invalid Session.From (traversal or self) refused before starting a process.
+	attTrav := att
+	attTrav.Session = executor.Session{From: "../other"}
+	if r := runRefusal(base, attTrav); r != executor.SessionUnavailable {
+		t.Fatalf("Session.From traversal refusal = %q, want %q", r, executor.SessionUnavailable)
 	}
-	attFrom := att
-	attFrom.Session = executor.Session{From: "prev-session"}
-	if r := runRefusal(base, attFrom); !strings.Contains(strings.ToLower(r), "session") {
-		t.Fatalf("Session.From refusal = %q", r)
+	attSelf := att
+	attSelf.Session = executor.Session{From: att.Key.AttemptID}
+	if r := runRefusal(base, attSelf); r != executor.SessionUnavailable {
+		t.Fatalf("Session.From self refusal = %q, want %q", r, executor.SessionUnavailable)
 	}
 
 	// Unknown level.

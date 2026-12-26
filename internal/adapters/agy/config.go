@@ -159,55 +159,67 @@ func agentDefinitionForLevel(level Level, allowQuestions bool) (string, error) {
 	return b.String(), nil
 }
 
-// preparePrivateDir creates <baseDir>/<attemptID> (0700) with private
-// antigravity-cli/settings.json, config/agents/vela.md (0600), and an empty
-// neutral cwd directory. It fails if the attempt directory already exists.
-func preparePrivateDir(baseDir, attemptID, workspace string, level Level, allowQuestions bool) (dir, cwd string, err error) {
+// createPrivateDir creates <baseDir>/<attemptID> (0700) and fails if it already exists.
+func createPrivateDir(baseDir, attemptID string) (string, error) {
 	if baseDir == "" || !filepath.IsAbs(baseDir) {
-		return "", "", errors.New("AGY requires an explicit private directory")
+		return "", errors.New("AGY requires an explicit private directory")
 	}
 	if !validAttemptDirName(attemptID) {
-		return "", "", errors.New("AGY requires a plain attempt ID")
+		return "", errors.New("AGY requires a plain attempt ID")
 	}
+	dir := filepath.Join(baseDir, attemptID)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", errPrivateDir
+	}
+	return dir, nil
+}
+
+// writePrivateConfig writes antigravity-cli/settings.json, config/agents/vela.md
+// (0600), and creates the empty cwd and tmp directories (0700) inside dir.
+func writePrivateConfig(dir, workspace string, level Level, allowQuestions bool) (cwd string, err error) {
 	settings, err := settingsForLevel(workspace, level)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	settingsData, err := json.Marshal(settings)
 	if err != nil {
-		return "", "", errPrivateDir
+		return "", errPrivateDir
 	}
 	agentData, err := agentDefinitionForLevel(level, allowQuestions)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-
-	dir = filepath.Join(baseDir, attemptID)
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		return "", "", errPrivateDir
-	}
-	cleanupOnErr := true
-	defer func() {
-		if cleanupOnErr {
-			_ = os.RemoveAll(dir)
-		}
-	}()
 
 	cfgDir := filepath.Join(dir, "antigravity-cli")
 	agentsDir := filepath.Join(dir, "config", "agents")
 	cwd = filepath.Join(dir, "cwd")
 	for _, d := range []string{cfgDir, filepath.Join(dir, "config"), agentsDir, cwd, filepath.Join(dir, "tmp")} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			return "", "", errPrivateDir
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return "", errPrivateDir
 		}
 	}
 	if err := os.WriteFile(filepath.Join(cfgDir, "settings.json"), settingsData, 0o600); err != nil {
-		return "", "", errPrivateDir
+		return "", errPrivateDir
 	}
 	if err := os.WriteFile(filepath.Join(agentsDir, "vela.md"), []byte(agentData), 0o600); err != nil {
-		return "", "", errPrivateDir
+		return "", errPrivateDir
 	}
-	cleanupOnErr = false
+	return cwd, nil
+}
+
+// preparePrivateDir creates <baseDir>/<attemptID> (0700) with private
+// antigravity-cli/settings.json, config/agents/vela.md (0600), and an empty
+// neutral cwd directory. It fails if the attempt directory already exists.
+func preparePrivateDir(baseDir, attemptID, workspace string, level Level, allowQuestions bool) (dir, cwd string, err error) {
+	dir, err = createPrivateDir(baseDir, attemptID)
+	if err != nil {
+		return "", "", err
+	}
+	cwd, err = writePrivateConfig(dir, workspace, level, allowQuestions)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return "", "", err
+	}
 	return dir, cwd, nil
 }
 
