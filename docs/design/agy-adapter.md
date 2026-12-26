@@ -32,7 +32,7 @@ A prompt that starts with `/` is refused, because ACP would run it as a command.
 | Level | Tools | Rules | Requests |
 |---|---|---|---|
 | `read-only` | `read_file`, `list_dir` | Allow reading the project. Deny writing, commands, MCP and web pages | Refused, for example reading outside the project |
-| `workspace-write` | Also `write_file`, `edit_file` | Allow reading the project. Deny commands, MCP and web pages | Vela asks for each write, with the checks it has for Claude: inside the project, no `.git`, no links that lead out. It resolves links itself, because the request names the unresolved path |
+| `workspace-write` | Also `write_file`, `edit_file` | Allow reading the project. Deny commands, MCP and web pages | Vela asks for each write, with the checks it has for Claude: inside the project, no `.git`, no links that lead out. It resolves links itself: the arguments and the difference in the request name the path with the link, and only the title and the locations name the target |
 | `run-commands` | Also `run_command` | As above without the rule against commands, and allow writing in the project, because the sandbox refuses it to commands otherwise | Vela asks before every command and shows it completely |
 
 `ask_question` is in the list only when questions are on for the step.

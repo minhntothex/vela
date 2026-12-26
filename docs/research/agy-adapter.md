@@ -65,7 +65,7 @@ What this means for the levels of Vela:
 | Does a schedule outlive the turn? | In the trial `end_turn` came after the timer had fired. **[tested]** |
 | Can these tools be turned off? | **Yes, by an agent definition.** With `--agent`, `excludeDefaultComponents: true` and a `tools` list, the agent reported no web search, image, schedule, subagent or command tool, and called only `read_file`. A second definition with commands reported no web search or subagent. **[tested]** The list in `init` of print mode does not change and proves nothing. |
 | Is there a second way? | A `PreToolUse` hook in the private folder refused `search_web`, `schedule`, `invoke_subagent` and `run_command` by name. **[tested]** It lets the tool through when the hook itself fails **[documented]**. |
-| Does a link inside the project lead a write outside? | No. A write through a link asked for permission, although writing in the project was allowed. The request names the path with the link, not its target. **[tested]** |
+| Does a link inside the project lead a write outside? | No. A write through a link asked for permission, although writing in the project was allowed. The arguments and the difference in the request name the path with the link; the title and the locations name the target. **[tested]** |
 | What can a command in the sandbox reach? | It wrote in the project and in the system's temporary folders. It could not write or read in the home folder and had no network. **[tested]** |
 | Can a command outside the sandbox be recognized? | Yes, by `BypassSandbox: true` in the request. **[tested]** |
 | Exit code of ACP | 0 after a cancelled turn and a closed stdin, and also 0 after SIGTERM during a command. It proves nothing. **[tested]** |
@@ -74,6 +74,7 @@ What this means for the levels of Vela:
 **Open:**
 - `grep_search` was not available to the restricted agent although it was listed. The tools with a documented name are `read_file`, `write_file`, `edit_file`, `run_command`, `ask_question` and those above. So there may be no search tool at read-only.
 - A wrong name in the `tools` list can make a turn hang, according to the documentation. `grep_search` did not.
+- Only `read_file` and `run_command` were called by a restricted agent. `list_dir`, `write_file`, `edit_file` and `ask_question` were listed for one but not tried. A name that does not exist is silently missing.
 - The restricted agent was not tried with a question or a fork.
 - All trial projects were in temporary folders. Whether builds of a real project work inside the sandbox is not known.
 
