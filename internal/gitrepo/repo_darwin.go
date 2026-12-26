@@ -283,3 +283,17 @@ func Remotes(ctx context.Context, folder string) ([]Remote, error) {
 	}
 	return remotes, nil
 }
+
+// Files calls do with the path, relative to folder, of every file in it that is
+// tracked or new. Ignored files are left out; deleted ones may still be named.
+func Files(ctx context.Context, folder string, do func(string)) error {
+	c := call{dir: folder}
+	inside, err := c.line(ctx, "rev-parse", "--is-inside-work-tree")
+	if err != nil && strings.Contains(detail(err), "not a git repository") || err == nil && inside != "true" {
+		return &Error{Kind: ErrNotRepository}
+	}
+	if err != nil {
+		return err
+	}
+	return c.each(ctx, do, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+}

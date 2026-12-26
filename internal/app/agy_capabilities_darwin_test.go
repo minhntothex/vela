@@ -325,7 +325,7 @@ func TestAGYPreviewPrefixAndRefusals(t *testing.T) {
 		Steps: []workflow.Step{{ID: "scan", Type: workflow.Agent, Agent: "agy", Profile: "AGY Reader", Prompt: "Inspect."}},
 	}, nil)
 	check(t, err)
-	wantPrefix := agy.ProjectPromptPrefix(ws)
+	wantPrefix := agy.ProjectPromptPrefix(agy.ReadOnly, ws)
 	if !strings.HasPrefix(prev.Steps[0].Prompt, wantPrefix+"\n\nInspect.") {
 		t.Fatalf("preview prompt = %q, want prefix %q", prev.Steps[0].Prompt, wantPrefix)
 	}

@@ -7,11 +7,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/executor"
 )
+
+// maxCommandQuestion bounds the command approval text shown to the user.
+const maxCommandQuestion = 4 << 10
 
 type rpcError struct {
 	Code    int    `json:"code"`
@@ -330,7 +334,8 @@ func evaluatePermission(
 	sessionID string,
 	rawID json.RawMessage,
 	params permissionParams,
-) (reply map[string]any, foreign bool, denied bool, denyReason string, unknownTool string) {
+	allowQuestions bool,
+) (reply map[string]any, foreign bool, denied bool, denyReason string, unknownTool string, approvedCmd string) {
 	allowOpt, rejectOpt := findPermissionOptions(params.Options)
 	denyReply := func() map[string]any {
 		if rejectOpt != "" {
@@ -339,25 +344,25 @@ func evaluatePermission(
 		return permissionReplyCancelled()
 	}
 	if params.SessionID != sessionID {
-		return denyReply(), true, false, "", ""
+		return denyReply(), true, false, "", "", ""
 	}
 	tool := params.ToolCall.Name
-	if !toolAllowed(a.Level, tool) {
-		return denyReply(), false, true, "", named(tool)
+	if !toolAllowed(a.Level, allowQuestions, tool) {
+		return denyReply(), false, true, "", named(tool), ""
 	}
 	switch tool {
 	case "read_file":
-		return denyReply(), false, true, "Vela refused " + tool + " outside the project folder", ""
+		return denyReply(), false, true, "Vela refused " + tool + " outside the project folder", "", ""
 	case "write_file", "edit_file":
-		if a.Level != WorkspaceWrite || a.Ask == nil {
-			return denyReply(), false, true, "Vela refused " + tool + " at level " + string(a.Level), ""
+		if (a.Level != WorkspaceWrite && a.Level != RunCommands) || a.Ask == nil {
+			return denyReply(), false, true, "Vela refused " + tool + " at level " + string(a.Level), "", ""
 		}
 		if allowOpt == "" {
-			return permissionReplyCancelled(), false, true, "AGY offered no single-use allow option for " + tool, ""
+			return permissionReplyCancelled(), false, true, "AGY offered no single-use allow option for " + tool, "", ""
 		}
 		path, ok := checkWriteOrEditInput(tool, params.ToolCall.Args, params.ToolCall.RawInput)
 		if !ok {
-			return denyReply(), false, true, "Vela refused " + tool + " with unrecognized or mismatched input", ""
+			return denyReply(), false, true, "Vela refused " + tool + " with unrecognized or mismatched input", "", ""
 		}
 		access := adapters.AccessCreate
 		if tool == "edit_file" {
@@ -365,7 +370,7 @@ func evaluatePermission(
 		}
 		rel, safe := adapters.Target(attempt.Workspace, path, access)
 		if !safe {
-			return denyReply(), false, true, "Vela refused " + tool + " outside the project folder or through a link", ""
+			return denyReply(), false, true, "Vela refused " + tool + " outside the project folder or through a link", "", ""
 		}
 		verb := "Write "
 		if tool == "edit_file" {
@@ -373,33 +378,139 @@ func evaluatePermission(
 		}
 		allowed := a.Ask(ctx, attempt.Key, requestIDString(rawID), verb+rel)
 		if ctx.Err() != nil {
-			return permissionReplyCancelled(), false, true, "Cancelled while awaiting approval", ""
+			return permissionReplyCancelled(), false, true, "Cancelled while awaiting approval", "", ""
 		}
 		if !allowed {
-			return denyReply(), false, true, "User denied " + tool + " " + rel, ""
+			return denyReply(), false, true, "User denied " + tool + " " + rel, "", ""
 		}
 		// Re-check after the user answers in case a file was swapped for a link.
 		relAfter, safeAfter := adapters.Target(attempt.Workspace, path, access)
 		if !safeAfter || relAfter != rel {
-			return denyReply(), false, true, "Vela refused " + tool + " because the target changed before approval completed", ""
+			return denyReply(), false, true, "Vela refused " + tool + " because the target changed before approval completed", "", ""
 		}
-		return permissionReplySelected(allowOpt), false, false, "", ""
+		return permissionReplySelected(allowOpt), false, false, "", "", ""
+	case "run_command":
+		if a.Level != RunCommands || a.Ask == nil {
+			return denyReply(), false, true, "Vela refused run_command at level " + string(a.Level), "", ""
+		}
+		if allowOpt == "" {
+			return permissionReplyCancelled(), false, true, "AGY offered no single-use allow option for run_command", "", ""
+		}
+		cmdLine, promptText, why := checkRunCommandInput(params.ToolCall.Args, params.ToolCall.RawInput)
+		if why != "" {
+			return denyReply(), false, true, why, "", ""
+		}
+		allowed := a.Ask(ctx, attempt.Key, requestIDString(rawID), promptText)
+		if ctx.Err() != nil {
+			return permissionReplyCancelled(), false, true, "Cancelled while awaiting approval", "", ""
+		}
+		if !allowed {
+			return denyReply(), false, true, "User denied run_command", "", ""
+		}
+		return permissionReplySelected(allowOpt), false, false, "", "", cmdLine
 	default:
-		return denyReply(), false, true, "Vela refused " + tool, ""
+		return denyReply(), false, true, "Vela refused " + tool, "", ""
 	}
+}
+
+func checkRunCommandInput(argsRaw, inputRaw json.RawMessage) (cmdLine, promptText, why string) {
+	if !deepEqualJSON(argsRaw, inputRaw) {
+		return "", "", "Vela refused run_command with unrecognized or mismatched input"
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(argsRaw, &fields) != nil || fields == nil {
+		return "", "", "Vela refused run_command with unreadable input"
+	}
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		v := fields[k]
+		switch k {
+		case "CommandLine":
+			if json.Unmarshal(v, &cmdLine) != nil {
+				return "", "", "Vela refused run_command with unreadable input"
+			}
+		case "WaitMsBeforeAsync", "NotificationTimeoutSeconds":
+			var n float64
+			if json.Unmarshal(v, &n) != nil {
+				return "", "", "Vela refused run_command with unreadable input"
+			}
+		case "toolSummary":
+			var s string
+			if json.Unmarshal(v, &s) != nil {
+				return "", "", "Vela refused run_command with unreadable input"
+			}
+		case "BypassSandbox":
+			if string(v) != "false" {
+				return "", "", "Vela refused run_command because BypassSandbox is not allowed"
+			}
+		default:
+			return "", "", "Vela refused run_command with unknown field: " + named(k)
+		}
+	}
+	if cmdLine == "" {
+		return "", "", "Vela refused run_command with unreadable input"
+	}
+	promptText = "Run command:\n" + adapters.Visible(cmdLine)
+	if len(promptText) > maxCommandQuestion {
+		return "", "", "Vela refused run_command because the command is too long to show"
+	}
+	return cmdLine, promptText, ""
+}
+
+func checkCommandArgsMatch(args json.RawMessage, approvedCmd string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(args, &fields) != nil || fields == nil {
+		return "AGY ran a command with unreadable input"
+	}
+	if rawBypass, ok := fields["BypassSandbox"]; ok {
+		if string(rawBypass) != "false" {
+			return "AGY ran a command with BypassSandbox"
+		}
+	}
+	if rawCmd, ok := fields["CommandLine"]; ok {
+		var cmdLine string
+		if json.Unmarshal(rawCmd, &cmdLine) != nil || cmdLine != approvedCmd {
+			return "AGY ran a different command than approved"
+		}
+	}
+	return ""
 }
 
 // unasked names what a finished call did that Vela should have been asked for.
 // AGY's own rules allow more than those that Vela writes, for example its
 // temporary folder.
-func unasked(tool, started string, approved bool, args json.RawMessage, workspace, privateDir string) string {
+func unasked(level Level, tool, started string, approved bool, approvedCmd string, args json.RawMessage, workspace, privateDir string) string {
 	if tool == "" {
 		tool = started
 	}
 	switch tool {
 	case "write_file", "edit_file":
+		if level == RunCommands {
+			var input struct{ Path string }
+			if json.Unmarshal(args, &input) != nil {
+				return "AGY changed a file outside the project folder or through a link"
+			}
+			if _, safe := adapters.Target(workspace, input.Path, adapters.AccessCreate); !safe {
+				return "AGY changed a file outside the project folder or through a link"
+			}
+			return ""
+		}
 		if !approved {
 			return "AGY changed a file without asking Vela"
+		}
+	case "run_command":
+		if !approved {
+			return "AGY ran a command without asking Vela"
+		}
+		if msg := checkCommandArgsMatch(args, approvedCmd); msg != "" {
+			return msg
 		}
 	case "read_file":
 		var input struct{ Path string }
@@ -413,4 +524,12 @@ func unasked(tool, started string, approved bool, args json.RawMessage, workspac
 func within(dir, path string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && filepath.IsLocal(rel)
+}
+
+// commandRan tells a command that ended badly from one that never started.
+func commandRan(output json.RawMessage) bool {
+	var result struct {
+		ExitCode *int `json:"exit_code"`
+	}
+	return json.Unmarshal(output, &result) == nil && result.ExitCode != nil
 }

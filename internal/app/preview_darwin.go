@@ -598,7 +598,7 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			}
 			row.Prompt, row.Args, row.Pending = resolved.Prompt, resolved.Args, pending
 			if problem == nil && s.Type == workflow.Agent && s.Agent == "agy" && row.Advisory == "" {
-				row.Prompt = agy.ProjectPromptPrefix(l.frozen.Workspace) + "\n\n" + row.Prompt
+				row.Prompt = agy.ProjectPromptPrefix(agy.Level(profile.Permission), l.frozen.Workspace) + "\n\n" + row.Prompt
 			}
 		}
 		if problem != nil {

@@ -39,6 +39,7 @@ type Adapter struct {
 	cancelTimeout time.Duration
 	inputGrace    time.Duration
 	termGrace     time.Duration
+	usageTimeout  time.Duration
 }
 
 var _ executor.Adapter = Adapter{}
@@ -128,10 +129,13 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if err := adapters.ValidateOptions("agy", a.Model, a.Effort); err != nil {
 		return refuse(err.Error())
 	}
+	if attempt.Session.Keep || attempt.Session.From != "" {
+		return refuse("Session continuity is not yet supported for AGY")
+	}
 	if _, ok := levelTools[a.Level]; !ok {
 		return refuse("Unknown AGY permission level")
 	}
-	if a.Level == WorkspaceWrite && a.Ask == nil {
+	if (a.Level == WorkspaceWrite || a.Level == RunCommands) && a.Ask == nil {
 		return refuse("AGY approvals are unavailable")
 	}
 	if strings.HasPrefix(strings.TrimSpace(attempt.Prompt), "/") {
@@ -139,6 +143,26 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	if err := validateWorkspace(attempt.Workspace); err != nil {
 		return refuse(err.Error())
+	}
+
+	var fileListText string
+	if a.Level == ReadOnly || a.Level == WorkspaceWrite {
+		listText, shown, err := projectFileList(ctx, attempt.Workspace)
+		if errors.Is(err, executor.ErrCleanup) {
+			return executor.ErrCleanup
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			return refuse(err.Error())
+		}
+		fileListText = listText
+		if shown == 1 {
+			note("Project file list: 1 file")
+		} else {
+			note(fmt.Sprintf("Project file list: %d files", shown))
+		}
 	}
 
 	var instructionsText string
@@ -155,7 +179,8 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		}
 	}
 
-	privateDir, cwd, err := preparePrivateDir(a.PrivateDir, key.AttemptID, attempt.Workspace, a.Level)
+	allowQuestions := attempt.Ask != nil
+	privateDir, cwd, err := preparePrivateDir(a.PrivateDir, key.AttemptID, attempt.Workspace, a.Level, allowQuestions)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -421,7 +446,10 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 
 	// 6. session/prompt
 	var promptParts []string
-	promptParts = append(promptParts, ProjectPromptPrefix(attempt.Workspace))
+	promptParts = append(promptParts, ProjectPromptPrefix(a.Level, attempt.Workspace))
+	if fileListText != "" {
+		promptParts = append(promptParts, fileListText)
+	}
 	if instructionsText != "" {
 		promptParts = append(promptParts, instructionsText)
 	}
@@ -443,6 +471,10 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	runningTools := map[string]string{}
 	seenTools := map[string]bool{}
 	approved := map[string]bool{}
+	approvedCommand := map[string]string{}
+	askQuestionCalls := map[string]*askQuestionToolArgs{}
+	inquiries := 0
+	questionFail := ""
 	breach := ""
 	var lastMessageID string
 	var lastMessageText strings.Builder
@@ -451,11 +483,30 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	denyReason := ""
 	unknownTool := ""
 	protocolReason := ""
+	promptFailed := false
 	stopReason := ""
 	promptDone := false
 	cancelling := false
 
 	readCtx := ctx
+
+	var cancelDeadline context.CancelFunc
+	defer func() {
+		if cancelDeadline != nil {
+			cancelDeadline()
+		}
+	}()
+
+	enterCancel := func() {
+		if cancelling {
+			return
+		}
+		cancelling = true
+		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), a.effCancelTimeout())
+		cancelDeadline = ccancel
+		readCtx = cctx
+		_ = sendNotification(cctx, conn, "session/cancel", map[string]any{"sessionId": sessionID})
+	}
 
 	for !promptDone {
 		line, err := conn.Receive(readCtx)
@@ -464,11 +515,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 				break
 			}
 			if !cancelling && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-				cancelling = true
-				cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), a.effCancelTimeout())
-				defer ccancel()
-				readCtx = cctx
-				_ = sendNotification(cctx, conn, "session/cancel", map[string]any{"sessionId": sessionID})
+				enterCancel()
 				continue
 			}
 			if cancelling && errors.Is(err, context.DeadlineExceeded) {
@@ -487,7 +534,11 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		// Server-initiated request (has both method and id).
 		if msg.Method != "" && len(msg.ID) > 0 {
 			if cancelling {
-				_ = sendResponse(readCtx, conn, msg.ID, permissionReplyCancelled())
+				if msg.Method == "elicitation/create" {
+					_ = sendResponse(readCtx, conn, msg.ID, elicitationDecline())
+				} else {
+					_ = sendResponse(readCtx, conn, msg.ID, permissionReplyCancelled())
+				}
 				continue
 			}
 			if msg.Method == "session/request_permission" {
@@ -500,9 +551,13 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 					}
 					continue
 				}
-				reply, foreign, reqDenied, reqReason, reqUnknown := evaluatePermission(readCtx, a, attempt, sessionID, msg.ID, pp)
+				reply, foreign, reqDenied, reqReason, reqUnknown, reqCmd := evaluatePermission(readCtx, a, attempt, sessionID, msg.ID, pp, allowQuestions)
 				_ = sendResponse(context.WithoutCancel(readCtx), conn, msg.ID, reply)
 				if foreign {
+					continue
+				}
+				if ctx.Err() != nil {
+					enterCancel()
 					continue
 				}
 				if reqUnknown != "" {
@@ -510,6 +565,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 					break
 				}
 				approved[pp.ToolCall.ToolCallID] = !reqDenied
+				if !reqDenied && reqCmd != "" {
+					approvedCommand[pp.ToolCall.ToolCallID] = reqCmd
+				}
 				if reqDenied {
 					denied = true
 					if denyReason == "" {
@@ -518,7 +576,23 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 				}
 				continue
 			}
-			// Unsupported server request (e.g. elicitation/create before questions support): decline.
+			if msg.Method == "elicitation/create" {
+				reply, foreign, qFail := handleElicitation(readCtx, attempt, sessionID, msg.ID, msg.Params, &inquiries, askQuestionCalls)
+				_ = sendResponse(context.WithoutCancel(readCtx), conn, msg.ID, reply)
+				if foreign {
+					continue
+				}
+				if ctx.Err() != nil {
+					enterCancel()
+					continue
+				}
+				if qFail != "" {
+					questionFail = qFail
+					break
+				}
+				continue
+			}
+			// Unsupported server request: decline.
 			_ = sendResponse(readCtx, conn, msg.ID, map[string]any{"action": "decline"})
 			denied = true
 			if denyReason == "" {
@@ -568,12 +642,18 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 			case "tool_call", "tool_call_update":
 				tool := u.Update.Name
 				// An update may leave the name out, but only of a call that had one.
-				if !toolAllowed(a.Level, tool) && (tool != "" || !seenTools[u.Update.ToolCallID]) || u.Update.ToolCallID == "" {
+				if !toolAllowed(a.Level, allowQuestions, tool) && (tool != "" || !seenTools[u.Update.ToolCallID]) || u.Update.ToolCallID == "" {
 					unknownTool = named(tool)
 					break
 				}
 				textAfterLastTool = false
 				callID := u.Update.ToolCallID
+				if tool == "ask_question" && len(u.Update.Args) > 0 {
+					var qa askQuestionToolArgs
+					if json.Unmarshal(u.Update.Args, &qa) == nil {
+						askQuestionCalls[callID] = &qa
+					}
+				}
 				if callID != "" && !seenTools[callID] {
 					seenTools[callID] = true
 					rel := relativeActivityTarget(attempt.Workspace, u.Update.Args)
@@ -583,20 +663,30 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 						note(tool)
 					}
 				}
+				effTool := tool
+				if effTool == "" {
+					effTool = runningTools[callID]
+				}
 				switch u.Update.Status {
 				case "in_progress", "pending":
 					if callID != "" {
-						runningTools[callID] = tool
+						runningTools[callID] = effTool
+					}
+					if effTool == "run_command" && u.Update.Status == "in_progress" && approved[callID] {
+						breach = checkCommandArgsMatch(u.Update.Args, approvedCommand[callID])
 					}
 				case "completed":
-					breach = unasked(tool, runningTools[callID], approved[callID], u.Update.Args, attempt.Workspace, privateDir)
+					breach = unasked(a.Level, tool, runningTools[callID], approved[callID], approvedCommand[callID], u.Update.Args, attempt.Workspace, privateDir)
 					delete(runningTools, callID)
 				case "failed":
 					delete(runningTools, callID)
+					if effTool == "run_command" && !approved[callID] && commandRan(u.Update.RawOutput) {
+						breach = "AGY ran a command without asking Vela"
+					}
 					if isPermissionFailure(u.Update.RawOutput, u.Update.Content) {
 						denied = true
 						if denyReason == "" {
-							denyReason = "AGY denied " + tool + " by permission rule"
+							denyReason = "AGY denied " + effTool + " by permission rule"
 						}
 					}
 				}
@@ -617,6 +707,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		if msg.Error != nil {
 			reportProviderErr(msg.Error.Message)
 			protocolReason = "AGY returned an error for the prompt"
+			promptFailed = true
 			break
 		}
 		var res struct {
@@ -637,6 +728,7 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		if stopReason == "end_turn" && res.Usage == nil {
 			reportProviderErr(lastMessageText.String())
 			protocolReason = "AGY ended without a model request"
+			promptFailed = true
 			break
 		}
 		if res.Usage != nil {
@@ -663,6 +755,25 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	if breach != "" {
 		return refuse(breach)
+	}
+	if questionFail != "" {
+		return refuse(questionFail)
+	}
+	if promptFailed {
+		limit, uErr := a.checkUsageLimit(ctx, cwd)
+		if errors.Is(uErr, executor.ErrCleanup) {
+			keepPrivateDir = true
+			return executor.ErrCleanup
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		send(executor.Event{Kind: executor.Terminal, Result: executor.Result{
+			Status:     executor.Failed,
+			Reason:     protocolReason,
+			UsageLimit: limit,
+		}})
+		return nil
 	}
 	if protocolReason != "" {
 		return refuse(protocolReason)

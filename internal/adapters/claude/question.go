@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
+	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/executor"
 	"github.com/minhntothex/vela/internal/redact"
 )
@@ -78,7 +77,7 @@ func command(raw json.RawMessage) (text string, input any, why string) {
 		allowed["timeout"] = timeout
 		text += " with a timeout of " + strconv.FormatFloat(timeout, 'f', -1, 64) + " ms"
 	}
-	return text + ":\n" + visible(line), allowed, ""
+	return text + ":\n" + adapters.Visible(line), allowed, ""
 }
 
 // call shows an MCP call with all of its arguments.
@@ -101,30 +100,7 @@ func call(f frame, servers []string) (text string, input any, why string) {
 	}
 	raw := bytes.TrimSuffix(encoded.Bytes(), []byte("\n"))
 	// A name with a line break must not look like a part of the question.
-	name := func(s string) string { return strings.ReplaceAll(visible(s), "\n", "⟨U+000A⟩") }
-	text = "Call MCP tool " + name(tool) + " of server " + name(server) + ":\n" + visible(string(raw))
+	name := func(s string) string { return strings.ReplaceAll(adapters.Visible(s), "\n", "⟨U+000A⟩") }
+	text = "Call MCP tool " + name(tool) + " of server " + name(server) + ":\n" + adapters.Visible(string(raw))
 	return text, json.RawMessage(raw), ""
-}
-
-// visible spells out whatever a question could hide or reorder, as ⟨U+202E⟩:
-// controls but the line feed, direction marks, odd spaces, characters without a
-// shape and right-to-left letters. The bracket is spelled out too, so a command
-// cannot write the notation itself.
-func visible(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r == '\n' || r != '⟨' && r != 0x2800 && unicode.IsPrint(r) && !rightToLeft(r) &&
-			!unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
-			b.WriteRune(r)
-			continue
-		}
-		fmt.Fprintf(&b, "⟨U+%04X⟩", r)
-	}
-	return b.String()
-}
-
-// rightToLeft covers the blocks Unicode reserves for right-to-left scripts.
-func rightToLeft(r rune) bool {
-	return r >= 0x0590 && r <= 0x08FF || r >= 0xFB1D && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF ||
-		r >= 0x10800 && r <= 0x10FFF || r >= 0x1E800 && r <= 0x1EFFF
 }

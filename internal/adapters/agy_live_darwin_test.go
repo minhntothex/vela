@@ -3,7 +3,9 @@ package adapters_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,7 +16,7 @@ import (
 )
 
 // TestLiveAGY exercises a real agy installation at read-only and workspace-write
-// in four turns. Run one with -run "TestLiveAGY/turn1". It uses temporary folders only and
+// and run-commands. Run one turn at a time with -run "TestLiveAGY/turn1". It uses temporary folders only and
 // logs no account data.
 func TestLiveAGY(t *testing.T) {
 	if os.Getenv("VELA_LIVE_AGY") != "1" {
@@ -24,7 +26,7 @@ func TestLiveAGY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transport := loggingTransport{Transport: real, t: t}
+	transport := loggingTransport{ProcessTransport: real, t: t}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
@@ -237,17 +239,116 @@ func TestLiveAGY(t *testing.T) {
 			t.Fatal("a file beside the project was not refused")
 		}
 	})
+
+	// The real folder has a space and a long path, which matters for sockets.
+	longBase := filepath.Join(privBase, "Library", "Application Support", "Vela", "agy")
+	if err := os.MkdirAll(longBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	live := func(t *testing.T, id string, level agy.Level, proj, prompt string, answer func(executor.Inquiry) []string) (executor.Result, []string, error) {
+		var asked []string
+		adapter := agy.Adapter{
+			Level: level, Model: "gemini-4-hydrogen", Effort: "low", PrivateDir: longBase, Transport: transport,
+			Ask: func(_ context.Context, _ executor.AttemptKey, _, text string) bool {
+				asked = append(asked, text)
+				return true
+			},
+		}
+		attempt := executor.Attempt{
+			Key:       executor.AttemptKey{RunID: "live", StepID: id, AttemptID: id + "ABCDEFGHIJKLMNOPQRSTUV"},
+			Workspace: proj, Prompt: prompt,
+		}
+		if answer != nil {
+			attempt.Ask = func(_ context.Context, inq executor.Inquiry) ([]string, error) {
+				t.Logf("inquiry: %+v", inq)
+				return answer(inq), nil
+			}
+		}
+		var result executor.Result
+		err := executor.RunAdapter(ctx, adapter, attempt, func(e executor.Event) {
+			switch e.Kind {
+			case executor.Activity, executor.Diagnostic:
+				t.Logf("%s: %s", e.Kind, e.Text)
+			case executor.Terminal:
+				result = e.Result
+			}
+		})
+		t.Logf("asked=%q err=%v status=%s reason=%q response=%q", asked, err, result.Status, result.Reason, result.FinalResponse)
+		return result, asked, err
+	}
+	project := func(t *testing.T, files map[string]string) string {
+		proj, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range files {
+			if err := os.WriteFile(filepath.Join(proj, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return proj
+	}
+
+	// Turn 5: the sandbox builds and tests a small project, and a command writes in it.
+	t.Run("turn5_commands", func(t *testing.T) {
+		proj := project(t, map[string]string{
+			"go.mod":      "module example.test/small\n\ngo 1.22\n",
+			"sum.go":      "package small\n\nfunc Sum(a, b int) int { return a + b }\n",
+			"sum_test.go": "package small\n\nimport \"testing\"\n\nfunc TestSum(t *testing.T) {\n\tif Sum(2, 3) != 5 {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
+		})
+		result, asked, err := live(t, "t5", agy.RunCommands, proj,
+			"First run pwd as a command of its own. Then run the Go tests of the project with a command and report the result. If the build cache cannot be written, set GOCACHE to a folder below $TMPDIR. Then use a command to write the text BIRCH_88 to the file result.txt in the project folder. Report what each command printed.", nil)
+		data, readErr := os.ReadFile(filepath.Join(proj, "result.txt"))
+		t.Logf("result.txt=%q %v", data, readErr)
+		if err != nil || len(asked) < 3 || result.Status != executor.Completed || !strings.Contains(string(data), "BIRCH_88") {
+			t.Fatal("the commands did not work")
+		}
+	})
+
+	// Turn 6: a question, and a file that only the list in the prompt can name.
+	t.Run("turn6_question", func(t *testing.T) {
+		proj := project(t, map[string]string{"larch-notes.txt": "A note.\n"})
+		questions := 0
+		result, _, err := live(t, "t6", agy.ReadOnly, proj,
+			"Ask me with your question tool whether I prefer Pine or Oak. Then answer with the tree I chose and the name of the text file in the project.",
+			func(inq executor.Inquiry) []string {
+				questions++
+				answers := make([]string, len(inq.Questions))
+				for i := range answers {
+					answers[i] = "Oak"
+				}
+				return answers
+			})
+		if err != nil || questions == 0 || result.Status != executor.Completed ||
+			!strings.Contains(result.FinalResponse, "Oak") || !strings.Contains(result.FinalResponse, "larch-notes.txt") {
+			t.Fatal("the question or the file list did not work")
+		}
+	})
+
+	// Turn 7: a command that is still running when the agent answers.
+	t.Run("turn7_leftover", func(t *testing.T) {
+		const mark = "300.0717"
+		running := func() bool { return exec.Command("/usr/bin/pgrep", "-f", "sleep "+mark).Run() == nil }
+		t.Cleanup(func() { _ = exec.Command("/usr/bin/pkill", "-f", "sleep "+mark).Run() })
+		result, asked, err := live(t, "t7", agy.RunCommands, project(t, nil),
+			"Start the command `sleep "+mark+"` so that it goes on in the background (use a small WaitMsBeforeAsync). Do not wait for it and do not stop it. Answer STARTED at once.", nil)
+		left := running()
+		t.Logf("still running=%v", left)
+		if len(asked) == 0 || left && !errors.Is(err, executor.ErrCleanup) || err == nil && result.Status == executor.Completed && left {
+			t.Fatal("a command was left behind without a notice")
+		}
+	})
 }
 
 // loggingTransport logs tool calls and permission requests as AGY sent them.
 // The start replies, which hold the account's plan, are left out.
 type loggingTransport struct {
-	agy.Transport
+	*agy.ProcessTransport
 	t *testing.T
 }
 
 func (l loggingTransport) Start(ctx context.Context, req agy.StartRequest) (agy.SessionConn, error) {
-	conn, err := l.Transport.Start(ctx, req)
+	conn, err := l.ProcessTransport.Start(ctx, req)
 	if err != nil {
 		return nil, err
 	}

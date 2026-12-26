@@ -120,8 +120,8 @@ function resolvePreviewText(text: string, inputs?: { [key: string]: string | und
   })
 }
 
-function agyPreviewPrompt(agent: string, workspace: string, prompt: string): string {
-  return agent === 'agy' ? `The project folder is ${workspace}. Use absolute paths inside it.\n\n${prompt}` : prompt
+function agyPreviewPrompt(agent: string, level: string, workspace: string, prompt: string): string {
+  return agent === 'agy' ? `The project folder is ${workspace}. Use absolute paths inside it.${level === 'run-commands' ? ' Commands start in another, empty folder, so change to the project folder first in each command.' : ''}\n\n${prompt}` : prompt
 }
 
 function previewNotes(agent: string, level: string, mayAsk: boolean): string[] | undefined {
@@ -166,7 +166,7 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
       steps: [{
         id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
         profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '',
-        prompt: step.Prompt ? agyPreviewPrompt(step.Agent, project.root, resolvePreviewText(step.Prompt, req.inputs, req.test.samples)) : '',
+        prompt: step.Prompt ? agyPreviewPrompt(step.Agent, profile?.permission ?? 'read-only', project.root, resolvePreviewText(step.Prompt, req.inputs, req.test.samples)) : '',
         args: step.Args ? step.Args.map(a => resolvePreviewText(a, req.inputs, req.test!.samples)) : null,
         pending: null,
         mayAsk: step.Questions || undefined,
@@ -209,7 +209,7 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
       return {
         id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
         profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '',
-        prompt: step.Prompt ? agyPreviewPrompt(step.Agent, project.root, step.Prompt) : step.Prompt,
+        prompt: step.Prompt ? agyPreviewPrompt(step.Agent, profile?.permission ?? 'read-only', project.root, step.Prompt) : step.Prompt,
         args: step.Args, pending: null,
         continues: step.Continue || undefined,
         keepsSession: kept || undefined,
