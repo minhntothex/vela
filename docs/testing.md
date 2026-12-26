@@ -57,7 +57,8 @@ Vela runs one tested version of `agy` and refuses every other, because the safet
    - `turn5`: every command asks and runs in the sandbox.
    - `turn8` and `turn9`, which run together: a kept session is continued with the permission level of the later step.
 4. A new tool, slash command or field of a command fails these turns by its name. Decide for each what it may do before you add it to a list.
-5. Record the version, the date and the results in [the research](research/agy-adapter.md).
+5. Run a workflow with all three agents: `VELA_LIVE_PROVIDERS=1 VELA_LIVE_AGY=1 go test -count=1 -v -run TestLiveMixedWorkflow ./internal/app`. It costs two turns of Antigravity and one each of Claude Code and Codex.
+6. Record the version, the date and the results in [the research](research/agy-adapter.md).
 
 ## Proposed budgets
 

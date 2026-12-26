@@ -123,6 +123,7 @@ Checked on 2026-12-26 with the adapter itself, AGY 1.6.4 and Gemini Hydrogen at 
 - **A command that goes on. [tested]** The agent started `sleep` for 300 seconds with `WaitMsBeforeAsync` 500 and was told not to wait. AGY kept the prompt open as long as the command ran. The step therefore goes on until such a command ends, the time limit of the step passes or the user stops it. After the stop no process was left.
 - **Slow start. [tested]** Opening a session once took 33 seconds, and the first limit of 15 seconds stopped an attempt before its prompt. The limit is now 90 seconds for each start request, and for `agy usage`.
 - **A continued session. [tested]** Turns 8 and 9: a step at `workspace-write` got a code word and its folder was kept. A read-only step then forked the session from a copy of that folder and answered with the code word. The forked session sent no older messages after its prompt. The kept folder held 1.4 MB: AGY's own built-in files, the conversation, and a log. It had no sign-in data.
+- **A workflow with three agents. [tested]** `TestLiveMixedWorkflow` in `internal/app` starts a run as the app does: review, preview, start, and answers to requests. A read-only AGY step read a code word, Claude Code changed it, Codex wrote it to a file, a command showed the file, and a second AGY step at `workspace-write` continued the first session. It asked before it wrote and wrote both words correctly. The run took 28 seconds. One session folder was kept, 1.6 MB. The windows of the app were not part of this test.
 
 ## 5. Features of v3
 
