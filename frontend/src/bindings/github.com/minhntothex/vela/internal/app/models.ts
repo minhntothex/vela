@@ -13,6 +13,14 @@ import * as storage$0 from "../storage/models.js";
 // @ts-ignore: Unused imports
 import * as workflow$0 from "../workflow/models.js";
 
+/**
+ * AGYSessionUsage summarizes disk usage of kept Antigravity session folders.
+ */
+export interface AGYSessionUsage {
+    "count": number;
+    "bytes": number;
+}
+
 export interface AnswerQuestionRequest {
     "runId": string;
     "questionId": string;
@@ -957,14 +965,6 @@ export interface WorktreePreview {
 export interface WorktreeRemoval {
     "branch": string;
     "branchKept": boolean;
-}
-
-/**
- * AGYSessionUsage summarizes disk usage of kept Antigravity session folders.
- */
-export interface AGYSessionUsage {
-    "count": number;
-    "bytes": number;
 }
 
 /**

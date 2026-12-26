@@ -21,6 +21,15 @@ import * as storage$0 from "../storage/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AGYSessionUsage reports the count and allocated disk bytes of kept
+ * Antigravity session folders. It never follows symlinks, is bounded in time,
+ * and skips unreadable folders without failing.
+ */
+export function AGYSessionUsage(): $CancellablePromise<$models.AGYSessionUsage> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.AGYSessionUsage");
+}
+
+/**
  * AnswerQuestion validates, persists, and delivers answers for a pending agent question.
  */
 export function AnswerQuestion(req: $models.AnswerQuestionRequest): $CancellablePromise<void> {
@@ -222,15 +231,6 @@ export function SkipStep(req: $models.StepControlRequest): $CancellablePromise<v
 
 export function StartRun(token: string): $CancellablePromise<$models.RunResult> {
     return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.StartRun", token);
-}
-
-/**
- * AGYSessionUsage reports the count and allocated disk bytes of kept
- * Antigravity session folders. It never follows symlinks, is bounded in time,
- * and skips unreadable folders without failing.
- */
-export function AGYSessionUsage(): $CancellablePromise<$models.AGYSessionUsage> {
-    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.AGYSessionUsage");
 }
 
 /**
