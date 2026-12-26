@@ -31,6 +31,8 @@ The backlog holds work that v1.0.0 did not include. The groups below show how th
 ## Automation and reach
 
 - [Standalone runner and API](standalone-runner-and-api.md): run ownership shared by several clients.
+- [Vela CLI, phase 1](vela-cli-phase-1.md): start and follow runs from a project folder, through the running app.
+- [Vela CLI, phase 2](vela-cli-phase-2.md): the rest of what the app can show and operate, without its approvals.
 - [Scheduling and triggers](scheduling-and-triggers.md): unattended runs.
 - [Remote execution](remote-execution.md): approve from another device without exposing arbitrary execution.
 - [Cloud sync](cloud-sync.md): optional, with clear limits on what leaves the machine.
@@ -52,6 +54,7 @@ The backlog holds work that v1.0.0 did not include. The groups below show how th
 
 - Team workflow parity needed agent capability profiles first. They shipped in v1.4.0.
 - Scheduling and remote execution both need the standalone runner.
+- Vela CLI phase 2 builds on phase 1. Neither needs the standalone runner.
 - Reusable sub-workflows and multi-agent review build on dependency graphs.
 - Git and PR integrations build on the V1 workspace ownership checks.
 - Commit identity applies to the commits that approved changes in a worktree add. Both shipped in v3.0.0.

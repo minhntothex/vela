@@ -67,6 +67,13 @@ One release, not split into minor versions, in this order. Each feature gets its
 
 - [AGY adapter](agy-adapter.md). The trials say it can be built, over ACP only. [Design](../docs/design/agy-adapter.md), [plan](../docs/design/agy-adapter-plan.md).
 
+## v5.0.0
+
+One release, in this order. Both parts need the app to be running.
+
+- [Vela CLI, phase 1](vela-cli-phase-1.md)
+- [Vela CLI, phase 2](vela-cli-phase-2.md)
+
 ## Next
 
 Not assigned to a version.

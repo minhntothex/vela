@@ -18,6 +18,8 @@ These ideas were outside v1.0.0. The candidates are not fully released, and [Shi
 | [Usage analytics](usage-analytics.md) | Cost, token usage, and performance analytics |
 | [Interactive terminal](interactive-terminal.md) | Interactive terminal and PTY support |
 | [Standalone runner and API](standalone-runner-and-api.md) | Standalone CLI, persistent background runner, and local API |
+| [Vela CLI, phase 1](vela-cli-phase-1.md) | `vela` command that starts and follows runs through the running app |
+| [Vela CLI, phase 2](vela-cli-phase-2.md) | The rest of what the app can show and operate, from the terminal |
 | [Scheduling and triggers](scheduling-and-triggers.md) | Scheduling and external triggers |
 | [Remote execution](remote-execution.md) | Authenticated remote execution, mobile controller, and push notifications |
 | [Cloud sync](cloud-sync.md) | Optional cloud synchronization |
