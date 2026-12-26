@@ -61,6 +61,26 @@ func without(cmd *exec.Cmd, drop []string) {
 	})
 }
 
+func applyEnv(cmd *exec.Cmd, drop, extra []string) {
+	without(cmd, drop)
+	if len(extra) == 0 {
+		return
+	}
+	env := cmd.Env
+	if env == nil {
+		env = cmd.Environ()
+	}
+	for _, entry := range extra {
+		name, _, _ := strings.Cut(entry, "=")
+		env = slices.DeleteFunc(env, func(existing string) bool {
+			k, _, _ := strings.Cut(existing, "=")
+			return k == name
+		})
+		env = append(env, entry)
+	}
+	cmd.Env = env
+}
+
 type probeOutput struct{ buf bytes.Buffer }
 
 func (o *probeOutput) Write(p []byte) (int, error) {
@@ -74,20 +94,27 @@ func (o *probeOutput) Write(p []byte) (int, error) {
 // EndInput and Close run after the last Send. Cancellation of an individual
 // Receive leaves the stream open so the caller can perform a protocol interrupt.
 type Stdio struct {
-	input   *os.File
-	lines   *lineWriter
-	stderr  stderrCounter
-	done    chan struct{}
-	cancel  context.CancelFunc
-	discard chan struct{}
-	result  error // Set before closing done.
-	code    *int
+	input      *os.File
+	lines      *lineWriter
+	stderr     stderrCounter
+	done       chan struct{}
+	cancel     context.CancelFunc
+	discard    chan struct{}
+	inputGrace time.Duration
+	result     error // Set before closing done.
+	code       *int
 }
 
 // OpenStdio starts path in workspace. drop names the variables the program does
 // not inherit.
 func OpenStdio(ctx context.Context, path, workspace string, maxLine int, drop []string, args ...string) (*Stdio, error) {
-	waitPath(ctx) // Before without copies the environment.
+	return OpenStdioWithOptions(ctx, path, workspace, maxLine, Options{DropEnv: drop}, args...)
+}
+
+// OpenStdioWithOptions starts path in workspace with custom grace periods,
+// environment adjustments, and optional descendant tracking.
+func OpenStdioWithOptions(ctx context.Context, path, workspace string, maxLine int, opts Options, args ...string) (*Stdio, error) {
+	waitPath(ctx) // Before applyEnv copies the environment.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -98,16 +125,17 @@ func OpenStdio(ctx context.Context, path, workspace string, maxLine int, drop []
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s := &Stdio{
 		input: input, done: make(chan struct{}), cancel: cancel, discard: make(chan struct{}),
+		inputGrace: opts.inputGrace(),
 	}
 	s.lines = &lineWriter{lines: make(chan []byte, 1), discard: s.discard, limit: maxLine}
 	cmd := exec.Command(path, args...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = workspace, childInput, s.lines, &s.stderr
-	without(cmd, drop)
+	applyEnv(cmd, opts.DropEnv, opts.ExtraEnv)
 	started := make(chan struct{})
 	go func() {
 		defer close(s.done)
 		defer childInput.Close()
-		err := run(lifetime, cmd, func() {
+		err := run(lifetime, cmd, opts, func() {
 			childInput.Close()
 			close(started)
 		})
@@ -139,7 +167,11 @@ func OpenStdio(ctx context.Context, path, workspace string, maxLine int, drop []
 		}
 	case <-ctx.Done():
 	}
-	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	closeBudget := opts.inputGrace() + opts.termGrace() + settle + time.Second
+	if opts.TrackDescendants {
+		closeBudget += settle
+	}
+	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), closeBudget)
 	defer stop()
 	if err := s.Close(closeCtx); err != nil {
 		return nil, err
@@ -222,14 +254,19 @@ func (s *Stdio) ExitCode() *int {
 	}
 }
 
-// Close first grants stdin EOF a short grace period, then lets Run stop the
-// owned process group. Any expired cleanup budget leaves ownership uncertain.
-// Call once. Receive reports stdout failures separately from cleanup.
+// Close first grants stdin EOF InputGrace (default 250 ms), then cancels the
+// child lifetime so Run stops the owned process group (waiting up to TermGrace
+// between SIGTERM and SIGKILL, plus the 2 s group settle and reaping window,
+// and up to 2 s more to settle tracked descendants when TrackDescendants is
+// set). Callers should provide a ctx budget of at least InputGrace + TermGrace
+// + 5 s (or + 7 s with TrackDescendants). If ctx ends before the child is gone,
+// Close returns ErrCleanup. Call once. Receive reports stdout
+// failures separately from cleanup.
 func (s *Stdio) Close(ctx context.Context) error {
 	s.EndInput()
 	close(s.discard)
 	defer s.cancel()
-	timer := time.NewTimer(grace)
+	timer := time.NewTimer(s.inputGrace)
 	defer timer.Stop()
 	select {
 	case <-s.done:
