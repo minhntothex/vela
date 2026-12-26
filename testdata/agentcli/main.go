@@ -29,7 +29,14 @@ func main() {
 		must(os.WriteFile("child-ready", []byte(strconv.Itoa(os.Getpid())), 0600))
 		time.Sleep(time.Minute)
 		return
+	case "--agy-child":
+		runAGYChild(os.Args[2:])
+		return
 	case "--version":
+		if strings.HasPrefix(mode, "agy-") {
+			runAGY(strings.TrimPrefix(mode, "agy-"), os.Args[1:])
+			return
+		}
 		if strings.HasPrefix(mode, "codex-") {
 			fmt.Println("codex-cli 0.177.3")
 		} else {
@@ -38,6 +45,10 @@ func main() {
 		return
 	case "auth":
 		fmt.Println(`{"loggedIn":true}`)
+		return
+	}
+	if strings.HasPrefix(mode, "agy-") {
+		runAGY(strings.TrimPrefix(mode, "agy-"), os.Args[1:])
 		return
 	}
 	for range 1024 {
