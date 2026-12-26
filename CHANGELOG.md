@@ -22,6 +22,7 @@ Known limits:
 - MCP servers, skills and **Edit without asking** are not offered for Antigravity.
 - Kept sessions hold the conversation. With a retention of 0 days, the default, they stay until you change it.
 - Pausing at an Antigravity limit was checked with recorded messages, not with a real limit.
+- A run with all three agents was checked with the real CLIs, but not through the windows of the app.
 
 ## v3.0.0 (2026-12-26)
 

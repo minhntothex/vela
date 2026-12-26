@@ -328,4 +328,4 @@ For v4.0.0. [Design](design/agy-adapter.md). The acceptance of each step is in i
 | A4 | velaA1 or velaA2 | A2, A3 | The adapter at `read-only` and `workspace-write` | Accepted in `8738f0a` |
 | A5 | velaA1 or velaA2 | A4 | Questions, usage limits, `run-commands` | Accepted in `f602312` |
 | A6 | velaA1 or velaA2 | A4 | Profiles, preview, confirmation, notifications and the interface | Accepted in `8fb06c4` |
-| A7 | velaA1 or velaA2 | A5, A6 | Session continuity, kept folders, the check for a new AGY version, a real mixed workflow | Active |
+| A7 | velaA1 or velaA2 | A5, A6 | Session continuity, kept folders, the check for a new AGY version, a real mixed workflow | Accepted in `d75c3d4`, the mixed workflow ran without the windows of the app |
