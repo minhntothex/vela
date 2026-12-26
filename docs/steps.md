@@ -316,3 +316,16 @@ For v3.0.0. [Design](design/agent-questions.md), [trials](evidence/v3.0.0-sessio
 |---|---|---|---|---|
 | N1 | A1 or A2 | S1 | Both adapters deliver a marked question and its answer, and the engine records both, with expiry, cancel and restart as designed. Steps without the setting get no question. | Accepted in `1eebaea` |
 | N2 | A1 or A2 | N1, G2 | The run page asks and answers, lists and notifications say that the run waits, the editor has the setting, and the guides match. | Accepted in `02ef0b8` |
+
+## AGY adapter
+
+For v4.0.0. [Design](design/agy-adapter.md). The acceptance of each step is in its [plan](design/agy-adapter-plan.md), which also gives the live turns. A1, the study, is done.
+
+| Step | Owner | After | Result | Status |
+|---|---|---|---|---|
+| A2 | velaA1 or velaA2 | v3.0.0 | The process runner takes its grace times as options and reports descendants that outlive the child, also in other groups | Active |
+| A3 | velaA1 or velaA2 | v3.0.0 | An offline AGY that speaks ACP, with every failure the design names | Next |
+| A4 | velaA1 or velaA2 | A2, A3 | The adapter at `read-only` and `workspace-write` | |
+| A5 | velaA1 or velaA2 | A4 | Questions, usage limits, `run-commands` | |
+| A6 | velaA1 or velaA2 | A4 | Profiles, preview, confirmation, notifications and the interface | |
+| A7 | velaA1 or velaA2 | A5, A6 | Session continuity, kept folders, the check for a new AGY version, a real mixed workflow | |

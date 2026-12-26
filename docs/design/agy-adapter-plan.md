@@ -1,8 +1,8 @@
 # Antigravity adapter: steps
 
-For v4.0.0. [Design](agy-adapter.md) · [Research](../research/agy-adapter.md). No product code before v3.0.0 is released.
+For v4.0.0. [Design](agy-adapter.md) · [Research](../research/agy-adapter.md)..
 
-The estimate is the time of an implementer run, without review and waiting. It rests on two earlier single-turn runs, which took 22 and 19 minutes. Live turns use Gemini Hydrogen at low effort. Of the 24 agreed turns A1 used 10. The other 14 are released only after the user has seen its result.
+The estimate is the time of an implementer run, without review and waiting. It rests on two earlier single-turn runs, which took 22 and 19 minutes. Live turns use Gemini Hydrogen at low effort. Of the 24 agreed turns A1 used 10. The user released the other 14 on 2026-12-26.
 
 | Step | After | Acceptance | Estimate | AGY turns |
 |---|---|---|---|---|

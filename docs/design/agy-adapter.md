@@ -12,7 +12,7 @@ For v4.0.0. An agent step can use Antigravity (`agy`) next to Claude Code and Co
 4. **An agent definition limits the tools.** Vela writes it into the private folder and selects it with `--agent`. Web search, image generation, scheduling and subagents have no permission rule and run without a request, so leaving them out is the only safe way.
 5. **Only tested versions run.** The first is 1.6.4. Another version is refused, with a sentence that says so, because the isolation rests on a flag that the public documentation does not list. If the flag disappears, AGY steps stop working. They never fall back to the user's own configuration.
 
-Proposed, for the user to confirm before v4.0.0 starts: relying on the unlisted flag, `run-commands` as the last level, kept transcripts, and at most 24 live turns, of which A1 used 10.
+The user confirmed on 2026-12-26: relying on the unlisted flag, `run-commands` as the last level, kept transcripts, and at most 24 live turns, of which A1 used 10.
 
 ## Starting
 
