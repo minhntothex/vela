@@ -192,7 +192,7 @@ describe('safeBackendReason', () => {
       'AGY steps are not available yet.',
       'MCP servers cannot be turned on for Antigravity.',
       'Choose a model for Antigravity.',
-      'Choose an effort for Antigravity.',
+      'Choose an effort for Antigravity: low, medium, high or xhigh.',
       'Choose an Antigravity profile for this step.',
     ]) {
       expect(safeBackendReason(new Error(reason))).toBe(reason)

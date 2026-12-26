@@ -29,8 +29,6 @@ var (
 	errProfileRemoved = errors.New("A profile this run used was removed. Use Run again.")
 	errAGYUnavailable = errors.New("AGY steps are not available yet.")
 	errAGYMCP         = errors.New("MCP servers cannot be turned on for Antigravity.")
-	errAGYModel       = errors.New("Choose a model for Antigravity.")
-	errAGYEffort      = errors.New("Choose an effort for Antigravity.")
 	errAGYProfile     = errors.New("Choose an Antigravity profile for this step.")
 )
 
@@ -105,20 +103,6 @@ func checkCapabilities(agent string, p storage.Profile) error {
 		}
 	}
 	return nil
-}
-
-// validateAgentOptions enforces required model and effort for Antigravity in
-// addition to the adapter option format checks.
-func validateAgentOptions(agent, model, effort string) error {
-	if agent == "agy" {
-		if strings.TrimSpace(model) == "" {
-			return errAGYModel
-		}
-		if strings.TrimSpace(effort) == "" {
-			return errAGYEffort
-		}
-	}
-	return adapters.ValidateOptions(agent, model, effort)
 }
 
 const maxServerNames = 64

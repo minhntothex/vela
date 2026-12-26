@@ -57,25 +57,20 @@ func TestAGYProfileValidationRules(t *testing.T) {
 		name    string
 		model   string
 		eff     string
-		want    error
 		wantMsg string
 	}{
-		{"missing model", "", "medium", errAGYModel, ""},
-		{"missing effort", "gemini-4-neon", "", errAGYEffort, ""},
-		{"max effort refused", "gemini-4-neon", "max", nil, "Unsupported effort for this agent."},
-		{"bad model", "bad model", "medium", nil, "Enter a model ID or alias"},
-		{"xhigh accepted", "gemini-4-neon", "xhigh", nil, ""},
+		{"missing model", "", "medium", "Choose a model for Antigravity."},
+		{"missing effort", "gemini-4-neon", "", "Choose an effort for Antigravity: low, medium, high or xhigh."},
+		{"max effort refused", "gemini-4-neon", "max", "Choose an effort for Antigravity: low, medium, high or xhigh."},
+		{"bad model", "bad model", "medium", "Enter a model ID or alias"},
+		{"xhigh accepted", "gemini-4-neon", "xhigh", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := m.SaveProfile(t.Context(), storage.Profile{
 				Name: "opt-" + tc.name, Agent: "agy", Permission: "read-only",
 				Model: tc.model, Effort: tc.eff,
 			})
-			if tc.want != nil {
-				if !errors.Is(err, tc.want) {
-					t.Fatalf("got %v, want %v", err, tc.want)
-				}
-			} else if tc.wantMsg != "" {
+			if tc.wantMsg != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantMsg) {
 					t.Fatalf("got %v, want substring %q", err, tc.wantMsg)
 				}
@@ -113,19 +108,14 @@ func TestAGYWorkflowValidationAndChoices(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		choice  ModelChoice
-		want    error
 		wantMsg string
 	}{
-		{ModelChoice{Model: "", Effort: "high"}, errAGYModel, ""},
-		{ModelChoice{Model: "gemini-4-neon", Effort: ""}, errAGYEffort, ""},
-		{ModelChoice{Model: "gemini-4-neon", Effort: "max"}, nil, "Unsupported effort for this agent."},
+		{ModelChoice{Model: "", Effort: "high"}, "Choose a model for Antigravity."},
+		{ModelChoice{Model: "gemini-4-neon", Effort: ""}, "Choose an effort for Antigravity: low, medium, high or xhigh."},
+		{ModelChoice{Model: "gemini-4-neon", Effort: "max"}, "Choose an effort for Antigravity: low, medium, high or xhigh."},
 	} {
 		err := m.checkChoices(def, map[string]ModelChoice{"plan": tc.choice})
-		if tc.want != nil {
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("choice %+v: got %v, want %v", tc.choice, err, tc.want)
-			}
-		} else if err == nil || !strings.Contains(err.Error(), tc.wantMsg) {
+		if err == nil || !strings.Contains(err.Error(), tc.wantMsg) {
 			t.Fatalf("choice %+v: got %v, want substring %q", tc.choice, err, tc.wantMsg)
 		}
 	}

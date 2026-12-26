@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/redact"
 	"github.com/minhntothex/vela/internal/storage"
 )
@@ -226,7 +227,7 @@ func (m *Management) SaveProfile(ctx context.Context, p storage.Profile) (storag
 	if p.EditWithoutAsking && !editsUnaskedBy(p.Agent, p) {
 		return storage.Profile{}, errAutoEdit
 	}
-	if err := validateAgentOptions(p.Agent, p.Model, p.Effort); err != nil {
+	if err := adapters.ValidateOptions(p.Agent, p.Model, p.Effort); err != nil {
 		return storage.Profile{}, err
 	}
 	if !p.MCPServers {
