@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -100,10 +99,7 @@ func TestLoopExampleConfirmation(t *testing.T) {
 					continue
 				}
 				commands++
-				argv, err := json.Marshal(append([]string{row.Executable}, row.Args...))
-				if err != nil {
-					t.Fatal(err)
-				}
+				argv := commandText(append([]string{row.Executable}, row.Args...))
 				// Notes leave their step lines and are listed once.
 				policy := row.Policy
 				if c := row.Capabilities; c != nil && len(c.Notes) > 0 {
@@ -113,7 +109,7 @@ func TestLoopExampleConfirmation(t *testing.T) {
 						t.Fatalf("the notes of %s are not listed once:\n%s", row.ID, message)
 					}
 				}
-				if !strings.Contains(message, policy+" "+string(argv)) || !strings.Contains(row.Executable, long) {
+				if !strings.Contains(message, policy+" "+argv) || !strings.Contains(row.Executable, long) {
 					t.Fatalf("%s is not visible:\n%s", row.ID, message)
 				}
 			}

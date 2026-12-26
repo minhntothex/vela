@@ -181,6 +181,7 @@ func TestRemoveWorktreeMessage(t *testing.T) {
 	})
 	want := strings.Join([]string{
 		"/data/worktrees/run1",
+		"This deletes:",
 		"2 uncommitted changes",
 		"4 ignored files or folders: .env, node_modules (+2 more)",
 		"The Git data of 1 submodule: libs/a",
@@ -326,5 +327,12 @@ func TestConfirmMessageSessionContinuity(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("confirmMessage missing %q:\n%s", want, msg)
 		}
+	}
+}
+
+func TestCommandTextKeepsRedirections(t *testing.T) {
+	got := commandText([]string{"/bin/sh", "-c", "a < b > c && d\n"})
+	if want := `["/bin/sh","-c","a < b > c && d\n"]`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
 	}
 }

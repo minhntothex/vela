@@ -209,7 +209,7 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 				lines = append(lines, label+" · "+step.Policy)
 				continue
 			}
-			argv, _ := json.Marshal(append([]string{step.Executable}, step.Args...))
+			argv := commandText(append([]string{step.Executable}, step.Args...))
 			policy := step.Policy
 			if c := step.Capabilities; c != nil && len(c.Notes) > 0 {
 				policy = strings.TrimSuffix(policy, " "+strings.Join(c.Notes, " "))
@@ -226,7 +226,7 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 					continues = " · continues the session of " + step.Continues
 				}
 			}
-			lines = append(lines, label+" · "+policy+profile+continues+" "+string(argv))
+			lines = append(lines, label+" · "+policy+profile+continues+" "+argv)
 		}
 		lines = append(lines, notes...)
 	} else {
@@ -279,9 +279,22 @@ func boundedNames(names []string, total int) string {
 	return out.String()
 }
 
+// commandText shows a command as a JSON list. json.Marshal would write <, >
+// and & as \u003c, \u003e and \u0026, which hides redirections from the reader.
+func commandText(argv []string) string {
+	var out strings.Builder
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(argv)
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
 // removeWorktreeMessage builds the native confirmation text for RemoveWorktree.
 func removeWorktreeMessage(c app.WorktreeConfirm) string {
 	lines := []string{c.Folder}
+	if c.Changes > 0 || c.IgnoredTotal > 0 || c.SubmodulesTotal > 0 {
+		lines = append(lines, "This deletes:")
+	}
 	if c.Changes == 1 {
 		lines = append(lines, "1 uncommitted change")
 	} else if c.Changes > 1 {
