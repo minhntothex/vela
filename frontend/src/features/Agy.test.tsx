@@ -34,7 +34,10 @@ beforeEach(() => {
         return saved
       }
       case 'RemoveProfile': return
-      case 'DetectProfile': throw new Error('AGY steps are not available yet.')
+      case 'DetectProfile': return {
+        profileIds: ['p-agy'], path: '/usr/local/bin/agy', version: '1.6.4',
+        authentication: 'Unknown', interrupt: 'Available', permissions: 'Available', questions: 'Available',
+      }
       case 'MCPServerNames': return { names: [], unreadable: [] }
       case 'ListProjects': return [{ id: 'proj1', name: 'Demo', root: '/demo', workingDirectory: '.', contextFiles: {} } satisfies Partial<Project>]
       case 'ProjectLogo': return ''
@@ -53,12 +56,15 @@ beforeEach(() => {
       case 'PreviewRun': return {
         workspace: '/demo', token: 'tok',
         steps: [{
-          id: 'scan', executable: '/usr/local/bin/agy', prompt: 'Check.',
+          id: 'scan', executable: '/usr/local/bin/agy', prompt: 'The project folder is /demo. Use absolute paths inside it.\n\nCheck.',
           policy: 'Antigravity · read-only · reads files in the project · Model: gemini-4-neon · Effort: medium.',
           capabilities: {
             agent: 'agy', level: 'read-only',
             projectInstructions: true, mcpServers: false, skills: false, editWithoutAsking: false,
-            notes: ['Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load.'],
+            notes: [
+              'Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load.',
+              'Vela sends the names of the project files, up to 2,000, without files that Git ignores.',
+            ],
           },
         }],
       }
@@ -191,7 +197,9 @@ test('RunDialog preview shows Antigravity tools summary and notes', async () => 
 
   fireEvent.click(await screen.findByRole('button', { name: /preview/i }))
   expect(await screen.findByText('Reads files in the project')).toBeTruthy()
+  expect(await screen.findByText(/The project folder is \/demo\. Use absolute paths inside it\./)).toBeTruthy()
   expect(await screen.findByText(/Antigravity runs with a private configuration/)).toBeTruthy()
+  expect(await screen.findByText('Vela sends the names of the project files, up to 2,000, without files that Git ignores.')).toBeTruthy()
 })
 
 test('DecisionPanel polls PermissionInteractions for running Antigravity steps and not Codex', async () => {

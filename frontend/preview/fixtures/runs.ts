@@ -120,6 +120,25 @@ function resolvePreviewText(text: string, inputs?: { [key: string]: string | und
   })
 }
 
+function agyPreviewPrompt(agent: string, workspace: string, prompt: string): string {
+  return agent === 'agy' ? `The project folder is ${workspace}. Use absolute paths inside it.\n\n${prompt}` : prompt
+}
+
+function previewNotes(agent: string, level: string, mayAsk: boolean): string[] | undefined {
+  const notes: string[] = []
+  if (agent === 'agy') {
+    notes.push('Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load.')
+    if (level === 'read-only' || level === 'workspace-write') {
+      notes.push('Vela sends the names of the project files, up to 2,000, without files that Git ignores.')
+    }
+    if (level === 'workspace-write') {
+      notes.push('One denied request fails the step.')
+    }
+  }
+  if (mayAsk) notes.push('A step that may ask waits up to 30 minutes for an answer, and its timeout goes on meanwhile.')
+  return notes.length ? notes : undefined
+}
+
 export const PreviewRun = serve((req: RunRequest): RunPreview => {
   const workflow = world.workflows.find(item => item.id === req.workflowId)!
   const project = world.projects.find(item => item.id === req.projectId)!
@@ -147,14 +166,14 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
       steps: [{
         id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
         profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '',
-        prompt: step.Prompt ? resolvePreviewText(step.Prompt, req.inputs, req.test.samples) : '',
+        prompt: step.Prompt ? agyPreviewPrompt(step.Agent, project.root, resolvePreviewText(step.Prompt, req.inputs, req.test.samples)) : '',
         args: step.Args ? step.Args.map(a => resolvePreviewText(a, req.inputs, req.test!.samples)) : null,
         pending: null,
         mayAsk: step.Questions || undefined,
         capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
           model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
           editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice),
-          notes: step.Questions ? ['A step that may ask waits up to 30 minutes for an answer, and its timeout goes on meanwhile.'] : undefined } : undefined,
+          notes: previewNotes(step.Agent, profile?.permission ?? 'read-only', Boolean(step.Questions)) } : undefined,
       }],
     }
   }
@@ -189,7 +208,8 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
       const kept = steps.some(other => other.Continue === step.ID)
       return {
         id: step.ID, executable: step.Type === StepType.Agent ? `/usr/local/bin/${step.Agent}` : step.Executable,
-        profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '', prompt: step.Prompt,
+        profile: step.Profile, policy: step.Type === StepType.Command ? 'Command' : '',
+        prompt: step.Prompt ? agyPreviewPrompt(step.Agent, project.root, step.Prompt) : step.Prompt,
         args: step.Args, pending: null,
         continues: step.Continue || undefined,
         keepsSession: kept || undefined,
@@ -197,7 +217,7 @@ export const PreviewRun = serve((req: RunRequest): RunPreview => {
         capabilities: step.Type === StepType.Agent ? { agent: step.Agent, level: profile?.permission ?? 'read-only',
           model: choice?.model ?? profile?.model, effort: choice?.effort ?? profile?.effort,
           editWithoutAsking: profile?.editWithoutAsking, changedForRun: Boolean(choice),
-          notes: step.Questions ? ['A step that may ask waits up to 30 minutes for an answer, and its timeout goes on meanwhile.'] : undefined } : undefined,
+          notes: previewNotes(step.Agent, profile?.permission ?? 'read-only', Boolean(step.Questions)) } : undefined,
       }
     }),
   }

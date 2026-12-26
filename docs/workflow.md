@@ -193,7 +193,7 @@ A new profile starts with every switch on except **MCP servers**, at any level. 
 | **MCP servers** | The servers in the project's `.mcp.json`. Vela asks before every call. | The servers, plugins and apps of your Codex configuration. **Calls do not ask and run outside the sandbox.** | Not offered. |
 | **Skills** | Not offered. | Your own skills and the project's skills. | Not offered. |
 
-- An Antigravity step needs a profile with a chosen model and effort. Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load.
+- An Antigravity step needs a profile with a chosen model and effort. Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load. At **Read-only** and **Workspace write**, Vela sends the names of the project files, up to 2,000, without files that Git ignores. Vela refuses an Antigravity prompt that starts with `/`.
 
 - A profile can name its MCP servers, and a step then uses only those. Claude Code takes them from the project's `.mcp.json`. Codex takes them from the `mcp_servers` table of your configuration, with plugins, apps, computer use and browser use off, so their servers cannot be named one by one. A named server that is not there is left out, and Vela says so. A profile with no list uses every server.
 - Your personal `~/.codex/AGENTS.md` always applies to Codex, with **Project instructions** on or off.

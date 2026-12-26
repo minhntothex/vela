@@ -56,14 +56,22 @@ func ProjectPromptPrefix(workspace string) string {
 	return "The project folder is " + workspace + ". Use absolute paths inside it."
 }
 
+// ValidWorkspaceRule reports whether workspace can appear in an AGY permission rule.
+func ValidWorkspaceRule(workspace string) bool {
+	for _, r := range workspace {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune("*?[](){},", r) {
+			return false
+		}
+	}
+	return true
+}
+
 func validateWorkspace(workspace string) error {
 	if workspace == "" || !filepath.IsAbs(workspace) {
 		return errors.New("AGY requires a resolved absolute workspace path")
 	}
-	for _, r := range workspace {
-		if r < 0x20 || r == 0x7f || strings.ContainsRune("*?[](){},", r) {
-			return errors.New("AGY workspace path contains characters that cannot be used in permission rules")
-		}
+	if !ValidWorkspaceRule(workspace) {
+		return errors.New("AGY workspace path contains characters that cannot be used in permission rules")
 	}
 	resolved, err := filepath.EvalSymlinks(workspace)
 	if err != nil || resolved != workspace {

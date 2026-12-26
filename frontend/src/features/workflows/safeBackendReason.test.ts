@@ -189,13 +189,24 @@ describe('safeBackendReason', () => {
   it('allows Antigravity validation and availability reasons', () => {
     for (const reason of [
       'Choose Claude Code, Codex or Antigravity.',
-      'AGY steps are not available yet.',
       'MCP servers cannot be turned on for Antigravity.',
       'Choose a model for Antigravity.',
       'Choose an effort for Antigravity: low, medium, high or xhigh.',
       'Choose an Antigravity profile for this step.',
+      'An Antigravity step cannot have a prompt that starts with "/".',
+      'The workspace path contains characters that Antigravity cannot use in permission rules.',
+      'Session continuity is not available for Antigravity yet.',
+      'Vela could not prepare its private folder for Antigravity. The folder agy next to its database must be a real folder, not a link.',
+      'Vela works with Antigravity 1.6.4. This is 1.7.0.',
     ]) {
       expect(safeBackendReason(new Error(reason))).toBe(reason)
+    }
+    for (const rejected of [
+      'AGY steps are not available yet.',
+      'Vela works with Antigravity 1.6.4. This is 1.7.0 and extra.',
+      'Vela works with Antigravity 1.6.4. This is /etc/passwd.',
+    ]) {
+      expect(safeBackendReason(new Error(rejected))).toBeNull()
     }
   })
 })

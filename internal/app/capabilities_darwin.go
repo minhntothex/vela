@@ -27,9 +27,12 @@ var (
 	errSlashPrompt    = errors.New(`A Claude step with MCP servers on cannot have a prompt that starts with "/".`)
 	errProfileChanged = errors.New("A profile's level or switches changed since this run was reviewed. Restore them or use Run again.")
 	errProfileRemoved = errors.New("A profile this run used was removed. Use Run again.")
-	errAGYUnavailable = errors.New("AGY steps are not available yet.")
 	errAGYMCP         = errors.New("MCP servers cannot be turned on for Antigravity.")
 	errAGYProfile     = errors.New("Choose an Antigravity profile for this step.")
+	errAGYSlashPrompt = errors.New(`An Antigravity step cannot have a prompt that starts with "/".`)
+	errAGYWorkspace   = errors.New("The workspace path contains characters that Antigravity cannot use in permission rules.")
+	errAGYSessions    = errors.New("Session continuity is not available for Antigravity yet.")
+	errAGYPrivateDir  = errors.New("Vela could not prepare its private folder for Antigravity. The folder agy next to its database must be a real folder, not a link.")
 )
 
 // What the preview and the native confirmation say about what a step may do.
@@ -47,6 +50,7 @@ const (
 	noteMCPWrites     = "MCP servers can change files, so a step that uses them counts as writing."
 	noteDenied        = "One denied request fails the step."
 	noteAGYPrivate    = "Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load."
+	noteAGYFileList   = "Vela sends the names of the project files, up to 2,000, without files that Git ignores."
 	noteAGYSandbox    = "Commands run in the sandbox of Antigravity, without network access and without your home folder. They can change files in the project and in temporary folders."
 	noteAGYUnasked    = "At this level Antigravity's own file tools also change files in the project without asking."
 	noteAGYRelies     = "Vela relies on Antigravity for that sandbox and does not check it."
@@ -166,8 +170,10 @@ func capabilitiesOf(agent string, p storage.Profile) *StepCapabilities {
 	case "agy":
 		c.Notes = append(c.Notes, noteAGYPrivate)
 		switch claude.Level(r.Level) {
+		case claude.ReadOnly:
+			c.Notes = append(c.Notes, noteAGYFileList)
 		case claude.WorkspaceWrite:
-			c.Notes = append(c.Notes, noteDenied)
+			c.Notes = append(c.Notes, noteAGYFileList, noteDenied)
 		case claude.RunCommands:
 			c.Notes = append(c.Notes, noteAGYSandbox, noteAGYUnasked, noteAGYRelies, noteDenied)
 		}

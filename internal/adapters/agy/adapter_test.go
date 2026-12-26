@@ -431,7 +431,7 @@ func TestOfflineFailureModesAndSecretIsolation(t *testing.T) {
 		reason string
 	}{
 		{"late", ReadOnly, executor.Completed, ""},
-		{"version", ReadOnly, executor.Failed, "1.6.5 is not supported"},
+		{"version", ReadOnly, executor.Failed, "vela works with antigravity 1.6.4. this is 1.6.5."},
 		{"slow-exit", ReadOnly, executor.Failed, "by itself"},
 		{"no-agent", ReadOnly, executor.Failed, "without a model request"},
 		{"write-unasked", WorkspaceWrite, executor.Failed, "without asking"},

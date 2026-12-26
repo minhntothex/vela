@@ -237,11 +237,14 @@ const safeReasons = new Set([
   // Agent questions.
   'Remove credentials from the answer.',
   // Antigravity.
-  'AGY steps are not available yet.',
   'MCP servers cannot be turned on for Antigravity.',
   'Choose a model for Antigravity.',
   'Choose an effort for Antigravity: low, medium, high or xhigh.',
   'Choose an Antigravity profile for this step.',
+  'An Antigravity step cannot have a prompt that starts with "/".',
+  'The workspace path contains characters that Antigravity cannot use in permission rules.',
+  'Session continuity is not available for Antigravity yet.',
+  'Vela could not prepare its private folder for Antigravity. The folder agy next to its database must be a real folder, not a link.',
 ])
 
 function messageOf(err: unknown): string | null {
@@ -285,6 +288,7 @@ export function safeBackendReason(err: unknown, steps?: readonly { ID: string }[
   if (/^The push was rejected by the remote\. [^\x00-\x1f\x7f]{1,320}$/.test(text)) return text
   if (/^(?:Supply a sample for |Remove the unused sample )(?:steps|previous)\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.outputs\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.content\.$/.test(text)) return text
   if (/^Choose a listed value or leave (?:steps|previous)\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.outputs\.[a-zA-Z0-9_][a-zA-Z0-9_-]*\.content empty\.$/.test(text)) return text
+  if (/^Vela works with Antigravity \d+\.\d+\.\d+\. This is \d+\.\d+\.\d+\.$/.test(text)) return text
   const step = /^step ([\w-]+): /.exec(text)
   const reason = text.replace(/^(?:YAML line \d{1,7}|step [\w-]+): /, '')
   if (!safeReasons.has(reason)) return null

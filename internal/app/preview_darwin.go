@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/minhntothex/vela/internal/adapters"
+	"github.com/minhntothex/vela/internal/adapters/agy"
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
 	"github.com/minhntothex/vela/internal/engine"
@@ -225,7 +226,24 @@ func (l *launchPlan) configure(s workflow.Step, profile storage.Profile, chosen 
 			Servers: profile.MCPServerNames,
 		}
 	case "agy":
-		return row, errAGYUnavailable
+		t, err := agy.NewProcessTransport(path)
+		if err != nil {
+			return row, errPolicy
+		}
+		a := agy.Adapter{
+			Transport:    t,
+			Model:        profile.Model,
+			Effort:       profile.Effort,
+			Level:        agy.Level(profile.Permission),
+			Instructions: profile.ProjectInstructions,
+		}
+		if level == claude.WorkspaceWrite || level == claude.RunCommands {
+			ask := l.askPermission
+			a.Ask = func(ctx context.Context, key executor.AttemptKey, id, description string) bool {
+				return ask(ctx, key, "agy", id, description)
+			}
+		}
+		l.adapters[s.ID] = a
 	default:
 		row.Policy = "Local command · may modify files"
 		return row, nil
@@ -513,6 +531,16 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 		if problem == nil && i >= prior.from && slashPrompt(profile, s.Agent, v.frozen.Prompts[source], l.mcpWorkspace) {
 			problem = errSlashPrompt
 		}
+		if problem == nil && i >= prior.from && s.Type == workflow.Agent && s.Agent == "agy" {
+			switch {
+			case !agy.ValidWorkspaceRule(l.frozen.Workspace):
+				problem = errAGYWorkspace
+			case !skipped && (s.Continue != "" || keepSessions[s.ID]):
+				problem = errAGYSessions
+			case strings.HasPrefix(strings.TrimSpace(string(v.frozen.Prompts[source])), "/"):
+				problem = errAGYSlashPrompt
+			}
+		}
 		if problem == nil && i >= prior.from && !skipped && s.Type == workflow.Agent && s.Agent == "claude" && profile.MCPServers {
 			needsClaudeMCP = true
 		}
@@ -565,7 +593,13 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			if err != nil {
 				problem, tolerated = resolveProblem(err)
 			}
+			if problem == nil && i >= prior.from && s.Type == workflow.Agent && s.Agent == "agy" && strings.HasPrefix(strings.TrimSpace(resolved.Prompt), "/") {
+				problem = errAGYSlashPrompt
+			}
 			row.Prompt, row.Args, row.Pending = resolved.Prompt, resolved.Args, pending
+			if problem == nil && s.Type == workflow.Agent && s.Agent == "agy" && row.Advisory == "" {
+				row.Prompt = agy.ProjectPromptPrefix(l.frozen.Workspace) + "\n\n" + row.Prompt
+			}
 		}
 		if problem != nil {
 			// Only a step that certainly will not run may stay unverified, or a

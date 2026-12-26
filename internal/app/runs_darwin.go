@@ -6,12 +6,14 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/minhntothex/vela/internal/adapters/agy"
 	"github.com/minhntothex/vela/internal/artifacts"
 	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/events"
@@ -42,6 +44,7 @@ type Runs struct {
 	onAutoResumeChange func(runID string)
 	onAutoResumeDrop   func(runID string, sequence int64, reason string)
 	worktreesDir       string
+	agyDir             string
 	confirmWorktree    func(context.Context, WorktreeConfirm) bool
 	confirmPublish     func(context.Context, PublishConfirm) bool
 	openFolder         func(path string) error
@@ -190,6 +193,14 @@ func mapSafeError(err, fallback error) error {
 		return safeError{cause: errKeptChoice, message: errKeptChoice.Error()}
 	case errors.Is(err, errSlashPrompt):
 		return safeError{cause: errSlashPrompt, message: errSlashPrompt.Error()}
+	case errors.Is(err, errAGYSlashPrompt):
+		return safeError{cause: errAGYSlashPrompt, message: errAGYSlashPrompt.Error()}
+	case errors.Is(err, errAGYWorkspace):
+		return safeError{cause: errAGYWorkspace, message: errAGYWorkspace.Error()}
+	case errors.Is(err, errAGYSessions):
+		return safeError{cause: errAGYSessions, message: errAGYSessions.Error()}
+	case errors.Is(err, errAGYPrivateDir):
+		return safeError{cause: errAGYPrivateDir, message: errAGYPrivateDir.Error()}
 	case errors.As(err, new(worktreeError)):
 		return err
 	case errors.Is(err, errPreview):
@@ -257,6 +268,59 @@ func NewRuns(m *Management, store *artifacts.Store, confirm func(context.Context
 		autoResumeSettling: make(map[string]bool),
 		autoResumeInFlight: make(map[string]bool),
 		removing:           make(map[string]context.CancelFunc),
+	}
+}
+
+// AttachAGYDir sets the directory where Vela creates per-attempt Antigravity
+// private folders. Deliberately not a bound Wails method.
+func AttachAGYDir(r *Runs, dir string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.agyDir = dir
+	r.mu.Unlock()
+}
+
+// ensureAGYDir creates the private base directory (0700) on first start of an
+// AGY step and refuses symlinks or non-directories. It returns the resolved
+// absolute path because the AGY adapter compares canonical paths.
+func (r *Runs) ensureAGYDir() (string, error) {
+	r.mu.Lock()
+	dir := r.agyDir
+	r.mu.Unlock()
+	if dir == "" {
+		return "", errAGYPrivateDir
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", errAGYPrivateDir
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return "", errAGYPrivateDir
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", errAGYPrivateDir
+	}
+	return resolved, nil
+}
+
+func (l *launchPlan) hasAGY() bool {
+	for _, a := range l.adapters {
+		if _, ok := a.(agy.Adapter); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *launchPlan) setAGYPrivateDir(dir string) {
+	for id, a := range l.adapters {
+		if ag, ok := a.(agy.Adapter); ok {
+			ag.PrivateDir = dir
+			l.adapters[id] = ag
+		}
 	}
 }
 
@@ -495,6 +559,13 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 	}
 	if preCtx.Err() != nil {
 		return result, errStart
+	}
+	if l.hasAGY() {
+		agyDir, err := r.ensureAGYDir()
+		if err != nil {
+			return result, mapSafeError(err, errStart)
+		}
+		l.setAGYPrivateDir(agyDir)
 	}
 	if e = r.m.db.SaveReviewedSnapshot(preCtx, l.key, id, l.frozen); e != nil {
 		return result, errStart
