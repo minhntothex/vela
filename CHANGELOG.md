@@ -2,6 +2,27 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
+## v4.0.0 (2026-12-26)
+
+- Vela runs Antigravity (`agy`) next to Claude Code and Codex. Create a profile for it in Agents and choose a model and an effort. A step then uses it like the other agents, with limits, retries, conditions, loops and the live monitor.
+- An Antigravity profile has three levels. **Read-only** reads files in the project. **Workspace write** also edits files and asks before each change. **Run commands** also runs commands and asks before each one. They run in Antigravity's own sandbox, which has no network and cannot read your home folder. At that level its file tools change files in the project without asking.
+- Antigravity runs with a private configuration. Your own Antigravity rules, hooks, servers and skills do not load, and neither do those of the project. The project's `AGENTS.md` is read if **Project instructions** is on.
+- At **Read-only** and **Workspace write** Antigravity has no tool to search files, so Vela sends it the names of the project files, up to 2,000. The run preview says so.
+- An Antigravity step can ask you a question, pause at a usage limit with the reset time, and continue the session of an earlier Antigravity step.
+- Settings shows the size of the kept Antigravity sessions. **Cleanup** removes those of finished runs older than the retention time.
+
+The database stays at number 17. v3.0.0 does not know Antigravity and refuses its profiles and workflows.
+
+Known limits:
+
+- Vela works with Antigravity 1.6.4 and refuses every other version, because the protection of a step depends on details that Google does not document. After `agy` updates itself, its steps fail and name both versions until a new Vela accepts the update.
+- Opening a session can take more than 30 seconds.
+- A step goes on while a command that Antigravity started in the background still runs. Stop the step, or set a time limit.
+- One denied request fails an Antigravity step.
+- MCP servers, skills and **Edit without asking** are not offered for Antigravity.
+- Kept sessions hold the conversation. With a retention of 0 days, the default, they stay until you change it.
+- Pausing at an Antigravity limit was checked with recorded messages, not with a real limit.
+
 ## v3.0.0 (2026-12-26)
 
 - A usage or credit limit of Claude Code or Codex pauses the run at its step instead of failing it. The run page and the notification name the limit and, when the agent reports it, the reset time. A limit does not use up a retry. A step that an approval protects still fails.

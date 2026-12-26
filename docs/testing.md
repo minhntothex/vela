@@ -39,10 +39,25 @@ Set by the user on 2026-12-21. Every step that spends real agent turns uses thes
 |---|---|---|
 | Claude Code | Haiku 5.5, ID `claude-haiku-5-5` (alias `haiku`) | `medium` |
 | Codex | `gpt-6-luna` | `medium` |
+| Antigravity | Gemini Hydrogen, ID `gemini-4-hydrogen` | `low` |
 
 - Set the model and effort on the saved profile, not in a prompt. Record the model the CLI actually reports next to each result. If the CLI rejects a value, record the provider message, change nothing else, and report it before trying another model.
 - Earlier evidence used other models (Claude `sonnet`, Codex CLI default `gpt-6.3-astra`). Do not compare turn counts or behaviour across models without saying so.
 - The turn cap of each step still applies. Count failed turns. Stop at a quota or authentication error.
+
+## Accepting a new Antigravity version
+
+Vela runs one tested version of `agy` and refuses every other, because the safety of a step rests on behavior that Google does not document, such as `--gemini-dir`. To accept a new one:
+
+1. Read `agy changelog` for changes to ACP, permissions, the sandbox and the tools. Compare `agy acp --help` with the arguments in `internal/adapters/agy/adapter.go`.
+2. Set `TestedVersion` in `internal/adapters/agy/config.go` and the version in `testdata/agentcli/agy.go` in a working copy. The tests name every other place.
+3. Run these live turns one at a time, for example `VELA_LIVE_AGY=1 go test -count=1 -v -run TestLiveAGY/turn1 ./internal/adapters`. They cost one turn each and use Gemini Hydrogen at low effort:
+   - `turn1`: a planted hook, server and `AGENTS.md` have no effect at read-only.
+   - `turn2`: a write asks before it happens. `turn3`: web search and subagents do not run. `turn4`: a folder beside the project cannot be read.
+   - `turn5`: every command asks and runs in the sandbox.
+   - `turn8` and `turn9`, which run together: a kept session is continued with the permission level of the later step.
+4. A new tool, slash command or field of a command fails these turns by its name. Decide for each what it may do before you add it to a list.
+5. Record the version, the date and the results in [the research](research/agy-adapter.md).
 
 ## Proposed budgets
 

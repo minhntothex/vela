@@ -6,7 +6,6 @@ These ideas were outside v1.0.0. The candidates are not fully released, and [Shi
 
 | Candidate | Summary |
 |---|---|
-| [AGY adapter](agy-adapter.md) | Antigravity (`agy`) agent adapter |
 | [OpenCode adapter](opencode-adapter.md) | OpenCode agent adapter |
 | [Team workflow parity](team-workflow-parity.md) | Map from a multi-role team chain to the items that make it runnable |
 | [Dependency graphs](dependency-graphs.md) | Dependency graphs, conditions, parallel steps, and transforms. Conditions shipped in v1.2.0 |
@@ -41,3 +40,4 @@ Fully released items. The [changelog](../CHANGELOG.md) describes each release.
 | [Single step test](single-step-test.md) | v3.0.0 | Run one step alone with sample values |
 | [Session continuity](session-continuity.md) | v3.0.0 | Resume an earlier agent session in a later step |
 | [Agent questions](agent-questions.md) | v3.0.0 | Let an agent ask the user a question mid-step |
+| [AGY adapter](agy-adapter.md) | v4.0.0 | Antigravity (`agy`) as a third agent, over ACP |

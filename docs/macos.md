@@ -53,15 +53,16 @@ files, agent installations, credentials and Vela history in place.
 [Desktop startup](../cmd/desktop/main.go) uses Go's `os.UserConfigDir()` and
 the literal directory `Vela`. On macOS the database is
 `~/Library/Application Support/Vela/vela.db`. Logs, artifacts and run worktrees
-(`~/Library/Application Support/Vela/worktrees`) share that Vela directory.
+(`~/Library/Application Support/Vela/worktrees`) and Antigravity sessions
+(`~/Library/Application Support/Vela/agy`) share that Vela directory.
 Neither the bundle identifier `dev.vela.app` nor the name or
 location of the copied bundle selects this path, so existing user data does not
 need to be moved. System preferences, permission grants and WebKit caches may be
 associated with the bundle identifier separately.
 
-Version 3.0.0 updates the database to number 17 when it first opens it, and
+Version 3.0.0 updated the database to number 17, which 4.0.0 keeps, and
 v2.0.0 and earlier refuse to open it afterwards. If you may want to return, quit
-Vela and copy that Vela directory before you install 3.0.0.
+Vela and copy that Vela directory before you install a new version.
 
 For a full history reset, quit every copy and back up that Vela directory
 before moving it to the Trash. This removes local settings, profiles, workflow
@@ -69,9 +70,9 @@ definitions, history, stored outputs, agent questions with their answers
 (redacted as in logs), session IDs recorded on attempts, saved
 commit identities, and recorded publication history (author name and email,
 commit message, branch, and remote address), including data shared with
-development builds. When a workflow uses session continuity, the agent CLI keeps
-the session transcript in its own storage under its own rules; resetting Vela
-does not delete CLI transcripts. Do not delete the project directory.
+development builds. When a workflow uses session continuity, Claude Code and Codex keep
+the session transcript in their own storage under their own rules; resetting Vela
+does not delete those. Sessions of Antigravity are in the Vela directory. Do not delete the project directory.
 
 ## Build
 

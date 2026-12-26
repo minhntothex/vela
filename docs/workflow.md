@@ -26,7 +26,7 @@ Only the selected prompt source appears in YAML. The form keeps an inactive prom
 - `name` identifies the workflow for display. `inputs` declares named values and required flags. The run dialog supplies those values.
 - `description` is optional text of at most 500 characters, shown in the workflow list and header. Vela v1.4.3 and earlier refuse a YAML file that has it.
 - `steps` is an ordered list. IDs must be unique and usable as references. Reject references to later, missing, or disabled steps and unknown output names.
-- `type` is `agent`, `command`, or `approval`. An agent step selects `codex`, `claude`, or `agy` (Antigravity, v4.0.0), may override a project profile, may set `continue` to continue an earlier agent step's session, and may set `questions: true` (**May ask you questions**, off by default) to let the agent ask during the attempt. A command declares an executable and separate arguments. An approval identifies the next protected step.
+- `type` is `agent`, `command`, or `approval`. An agent step selects `codex`, `claude`, or `agy` (Antigravity), may override a project profile, may set `continue` to continue an earlier agent step's session, and may set `questions: true` (**May ask you questions**, off by default) to let the agent ask during the attempt. A command declares an executable and separate arguments. An approval identifies the next protected step.
 - A prompt uses either inline text or a Markdown file. Resolve file references relative to the approved project root. Capture the exact text for each run.
 - A missing required output fails the step. Do not substitute an empty string, the previous attempt's file, or raw diagnostic logs.
 
@@ -174,7 +174,7 @@ In **Agents**, each profile has a permission level and a few switches. The run p
 
 ### Levels
 
-| Level | Claude Code | Codex | Antigravity (v4.0.0) |
+| Level | Claude Code | Codex | Antigravity |
 |---|---|---|---|
 | **Read-only** | No built-in tools. Claude cannot open, change or run anything on its own. | Reads files and runs commands that change nothing, inside its read-only sandbox. | Reads files in the workspace. Vela gives it the list of file names, because it has no search tool. Cannot edit files or run commands. |
 | **Read files** | Reads and searches files in the workspace without asking. | Not offered. | Not offered. |
@@ -187,7 +187,7 @@ A command that you allow Claude to run starts in a shell that first loads your o
 
 A new profile starts with every switch on except **MCP servers**, at any level. A profile that you saved earlier keeps its switches. With the defaults, the agent therefore reads the instructions of a folder, and Codex also its skills, from the first run, so that folder can steer the agent. Turn the switches off before you run in a folder you do not trust.
 
-| Switch | Claude Code | Codex | Antigravity (v4.0.0) |
+| Switch | Claude Code | Codex | Antigravity |
 |---|---|---|---|
 | **Project instructions** | Claude is given `CLAUDE.md` from the workspace, or `AGENTS.md` if there is none. | Codex loads the project's `AGENTS.md` files. | Vela adds the `AGENTS.md` at the top of the workspace to the prompt; other instruction files do not load. |
 | **MCP servers** | The servers in the project's `.mcp.json`. Vela asks before every call. | The servers, plugins and apps of your Codex configuration. **Calls do not ask and run outside the sandbox.** | Not offered. |
@@ -254,7 +254,7 @@ An agent step can set `continue: STEP` (or choose **Session** in the editor) to 
 
 ## Usage limits
 
-When Claude Code or Codex reports that a usage or credit limit was reached, Vela pauses the run at that step instead of failing it, keeping completed steps and earlier attempts intact. The run page shows the agent's message and the reset date in local time. That date comes from the agent and can be unknown.
+When an agent reports that a usage or credit limit was reached, Vela pauses the run at that step instead of failing it, keeping completed steps and earlier attempts intact. The run page shows the agent's message and the reset date in local time. That date comes from the agent and can be unknown.
 
 - **Resume** tries the limited step again, either after the reset or earlier. If the limited attempt changed files in the workspace, those changes stay and **Resume** continues with them; both the run page and the confirmation say so. For a credit limit, waiting may not lift the limit.
 - **Protected steps.** If the limited step sits behind an approval gate, the run fails instead of pausing. Use **Rerun from** to go through the approval again.

@@ -6,7 +6,7 @@ The backlog holds work that v1.0.0 did not include. The groups below show how th
 
 ## Agents and providers
 
-- [AGY adapter](agy-adapter.md) and [OpenCode adapter](opencode-adapter.md): more CLIs behind the same adapter contract.
+- [OpenCode adapter](opencode-adapter.md): one more CLI behind the same adapter contract.
 - [Multi-agent review](multi-agent-review.md): agents that talk to each other and agree on a result.
 - [Team workflow parity](team-workflow-parity.md): which of the items above and below a multi-role team chain needs.
 
@@ -46,6 +46,7 @@ The backlog holds work that v1.0.0 did not include. The groups below show how th
 - [Single step test](single-step-test.md) (v3.0.0): try one prompt or command without running the whole workflow.
 - [Session continuity](session-continuity.md) (v3.0.0): a later step continues an earlier session.
 - [Agent questions](agent-questions.md) (v3.0.0): answer an agent's question mid-step.
+- [AGY adapter](agy-adapter.md) (v4.0.0): Antigravity as a third agent behind the same adapter contract.
 
 ## Likely dependencies
 
