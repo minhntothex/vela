@@ -2,7 +2,7 @@
 
 One section per version. See the [roadmap](backlogs/roadmap.md) for planned work.
 
-## v3.0.0 (2026-12-25)
+## v3.0.0 (2026-12-26)
 
 - A usage or credit limit of Claude Code or Codex pauses the run at its step instead of failing it. The run page and the notification name the limit and, when the agent reports it, the reset time. A limit does not use up a retry. A step that an approval protects still fails.
 - **Resume by itself after a usage limit** is a new choice in the Run dialog, off by default. Vela then resumes a run after the reset, at most 3 times, if the limited step only reads, uses no MCP servers and changed no files. Vela has to stay open.
@@ -14,6 +14,7 @@ One section per version. See the [roadmap](backlogs/roadmap.md) for planned work
 - **Test…** in the step editor runs one step of a workflow with sample values, which you type or copy from an earlier run. A test is a real run: an agent uses quota, and a step that can write changes files. Tests are labelled, and Executions can show only tests or only real runs.
 - An agent step can continue the session of an earlier step with `continue`, so a step that fixes findings remembers the work before it. In a loop a step can continue its own session of the round before.
 - An agent step can ask you a question while it runs, with `questions: true`. The question and your answer are on the run page. A question waits 30 minutes. Steps without the setting get no question.
+- The confirmation before a run shows `<`, `>` and `&` in a command as they are, not as codes such as `\u003e`.
 
 The local database is updated to number 17, and v2.0.0 and earlier refuse to open it. Before you update, quit Vela and copy `~/Library/Application Support/Vela`. A workflow YAML with `continue` or `questions` is also refused by v2.0.0 and earlier.
 
@@ -27,6 +28,7 @@ Known limits:
 - A continued step knows everything the earlier session has read, whatever its own permissions are.
 - The CLI keeps the transcript of a session that a later step continues, under its own cleanup rules. If it is gone, the step fails and says so.
 - A Codex step with questions can use more than one turn.
+- **Review changes** can take several seconds to open, also for a small change.
 - Pausing at a limit was checked with recorded messages, not with a real limit in the app.
 - Continuing a session that uses MCP servers was not checked.
 
