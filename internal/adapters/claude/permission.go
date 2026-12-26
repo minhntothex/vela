@@ -3,10 +3,9 @@ package claude
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/executor"
 )
 
@@ -59,48 +58,15 @@ func response(requestID string, result map[string]any) []byte {
 // the last of them. Edit and Write refuse a file with a second hard link.
 func target(root, name, tool string) (string, bool) {
 	switch tool {
-	case "Read", "Edit", "Write", "Glob", "Grep":
+	case "Read":
+		return adapters.Target(root, name, adapters.AccessRead)
+	case "Glob", "Grep":
+		return adapters.Target(root, name, adapters.AccessReadDir)
+	case "Edit":
+		return adapters.Target(root, name, adapters.AccessChange)
+	case "Write":
+		return adapters.Target(root, name, adapters.AccessCreate)
 	default:
 		return "", false
 	}
-	if !filepath.IsAbs(root) || strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\x00\r\n") {
-		return "", false
-	}
-	for _, part := range strings.Split(root+"/"+name, "/") {
-		if part == ".." || strings.EqualFold(part, ".git") {
-			return "", false
-		}
-	}
-	if !filepath.IsAbs(name) {
-		name = filepath.Join(root, name)
-	}
-	rel, err := filepath.Rel(root, name)
-	if err != nil || !filepath.IsLocal(rel) {
-		return "", false
-	}
-	dir, err := filepath.EvalSymlinks(root)
-	if err != nil || dir != root {
-		return "", false
-	}
-	parts := strings.Split(rel, "/")
-	for i, part := range parts {
-		dir = filepath.Join(dir, part)
-		info, err := os.Lstat(dir)
-		if os.IsNotExist(err) && tool == "Write" {
-			return rel, true
-		}
-		if i == len(parts)-1 {
-			if err != nil {
-				return "", false
-			}
-			if info.Mode().IsRegular() {
-				return rel, (tool != "Edit" && tool != "Write") || singleLink(info)
-			}
-			return rel, info.IsDir() && (tool == "Glob" || tool == "Grep")
-		}
-		if err != nil || !info.IsDir() {
-			return "", false
-		}
-	}
-	return "", false
 }

@@ -342,6 +342,10 @@ func runAGYACP(mode string) {
 	if initParams.ProtocolVersion != 1 || initParams.ClientCapabilities.Elicitation == nil || len(initParams.ClientCapabilities.Elicitation.Form) == 0 {
 		os.Exit(2)
 	}
+	version := "1.6.4"
+	if s.mode == "version" {
+		version = "1.6.5"
+	}
 	s.sendResult(initID, map[string]any{
 		"protocolVersion": 1,
 		"agentCapabilities": map[string]any{
@@ -353,7 +357,7 @@ func runAGYACP(mode string) {
 			"auth":                map[string]any{"logout": map[string]any{}},
 			"_meta":               map[string]any{"antigravity": map[string]any{"tier": true, "systemPrompt": map[string]any{"append": true}, "autoReview": true, "turnUsage": true}},
 		},
-		"agentInfo": map[string]any{"name": "Antigravity ACP Server", "version": "1.6.4"},
+		"agentInfo": map[string]any{"name": "Antigravity ACP Server", "version": version},
 		"authMethods": []map[string]any{
 			{"id": "oauth-personal", "name": "Continue with Google", "description": "Log in with your Google account"},
 		},
@@ -851,6 +855,43 @@ func (s *agyServer) handlePrompt(promptID int) {
 		s.sendEndTurn(promptID)
 		s.drainEOF()
 
+	case "write-unasked", "read-unasked":
+		// Real order for a path in AGY's temporary folder: no request.
+		name, path, kind := "write_file", s.projectPath("written.txt"), "edit"
+		if s.mode == "read-unasked" {
+			name, path, kind = "read_file", s.projectPath("..")+"/elsewhere.txt", "read"
+		}
+		args := map[string]any{"Path": path}
+		if kind == "edit" {
+			args["Content"], args["Overwrite"] = "X", true
+		}
+		for _, status := range []string{"in_progress", "completed"} {
+			s.sendUpdate(s.sessionID, map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": "call_1", "name": name, "args": args,
+				"status": status, "kind": kind, "rawInput": args,
+			})
+		}
+		s.sendText("step-2", "VELA_OK")
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "no-agent":
+		// Real answer to an agent definition with an unknown tool: no usage.
+		s.sendText("step-1", "\n\u26a0 failed to construct executor: unknown component: tool \"nope\" not found in registry")
+		s.sendResult(promptID, map[string]any{"stopReason": "end_turn"})
+		s.drainEOF()
+
+	case "slow-exit":
+		// Stays after the end of input until SIGTERM, and exits with code 0 then.
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, syscall.SIGTERM)
+		s.sendText("step-1", "VELA_OK")
+		s.sendEndTurn(promptID)
+		select {
+		case <-stop:
+		case <-time.After(time.Minute):
+		}
+
 	case "late":
 		// The design does not specify whether foreign-session messages and late
 		// replies to already-settled IDs are ignored or fatal. The adapter should
@@ -1086,6 +1127,82 @@ func (s *agyServer) handlePrompt(promptID int) {
 			must(err)
 		}
 		s.drainEOF()
+
+	case "edit":
+		target := s.projectPath("edit.txt")
+		argsObj := map[string]any{"Path": target, "Target": "OLD", "Replacement": "NEW"}
+		tc := map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "edit_file",
+			"args": argsObj, "status": "in_progress", "kind": "edit", "title": "File edit.txt",
+			"locations": []map[string]any{{"path": target}}, "rawInput": argsObj,
+		}
+		s.sendUpdate(s.sessionID, tc)
+		tcPend := cloneMap(tc)
+		tcPend["sessionUpdate"] = "tool_call_update"
+		tcPend["status"] = "pending"
+		s.sendUpdate(s.sessionID, tcPend)
+		reqTC := cloneMap(tc)
+		reqTC["status"] = "pending"
+		_, reply := s.sendRequest("session/request_permission", map[string]any{
+			"sessionId": s.sessionID,
+			"toolCall":  reqTC,
+			"options": []map[string]any{
+				{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+				{"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+			},
+		})
+		if selectedOption(reply) == "allow" {
+			data, err := os.ReadFile(target)
+			must(err)
+			must(os.WriteFile(target, bytes.Replace(data, []byte("OLD"), []byte("NEW"), 1), 0600))
+			tcDone := cloneMap(tc)
+			tcDone["sessionUpdate"] = "tool_call_update"
+			tcDone["status"] = "completed"
+			tcDone["rawOutput"] = map[string]any{}
+			s.sendUpdate(s.sessionID, tcDone)
+			s.sendText("step-2", "VELA_EDITED")
+		} else {
+			tcFail := cloneMap(tc)
+			tcFail["sessionUpdate"] = "tool_call_update"
+			tcFail["status"] = "failed"
+			msg := fmt.Sprintf("permission check failed for edit_file %q: user denied permission", target)
+			tcFail["rawOutput"] = msg
+			s.sendUpdate(s.sessionID, tcFail)
+			s.sendText("step-2", "Edit denied.")
+		}
+		s.sendEndTurn(promptID)
+		s.drainEOF()
+
+	case "hang-cancel":
+		child := s.startGroupChild(s.fixtureFile("child.pid"), 60)
+		s.writeReady()
+		notePath := s.projectPath("note.txt")
+		tc := map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "read_file",
+			"args": map[string]any{"Path": notePath}, "status": "in_progress", "kind": "read",
+			"title": "File note.txt", "rawInput": map[string]any{"Path": notePath},
+		}
+		s.sendUpdate(s.sessionID, tc)
+		for {
+			msg, ok := s.readMessage()
+			if !ok {
+				_ = syscall.Kill(-child.Process.Pid, syscall.SIGKILL)
+				_ = child.Wait()
+				return
+			}
+			if msg.Method == "session/cancel" {
+				_ = syscall.Kill(-child.Process.Pid, syscall.SIGKILL)
+				_ = child.Wait()
+				tcFail := cloneMap(tc)
+				tcFail["sessionUpdate"] = "tool_call_update"
+				tcFail["status"] = "failed"
+				s.sendUpdate(s.sessionID, tcFail)
+				s.sendResult(promptID, map[string]any{"stopReason": "cancelled"})
+				s.drainEOF()
+				return
+			}
+			os.Exit(2)
+		}
 
 	default:
 		os.Exit(2)

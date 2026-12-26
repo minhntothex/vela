@@ -38,7 +38,7 @@ func makeAGYDir(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "antigravity-cli", "settings.json"), []byte(settings), 0600); err != nil {
 		t.Fatal(err)
 	}
-	agent := "---\nname: vela\ndescription: Vela step\nexcludeDefaultComponents: true\ntools:\n  - read_file\n  - list_dir\n  - write_file\n  - edit_file\n  - run_command\n  - ask_question\n---\nAnswer the request.\n"
+	agent := "---\nname: vela\ndescription: Vela step\nexcludeDefaultComponents: true\ntools:\n  - read_file\n  - write_file\n  - edit_file\n  - run_command\n  - ask_question\n---\nAnswer the request.\n"
 	if err := os.WriteFile(filepath.Join(dir, "config", "agents", "vela.md"), []byte(agent), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -19,8 +19,23 @@ func QuoteList(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// ValidateOptions also checks stored profiles before launch. Empty values defer to the CLI.
+// ValidateOptions also checks stored profiles before launch. Empty values defer to the CLI,
+// except for agy where both model and effort are required.
 func ValidateOptions(agent, model, effort string) error {
+	if agent == "agy" {
+		if model == "" {
+			return errors.New("Choose a model for Antigravity.")
+		}
+		if !modelID.MatchString(model) {
+			return errors.New("Enter a model ID or alias without spaces or leading flags.")
+		}
+		switch effort {
+		case "low", "medium", "high", "xhigh":
+			return nil
+		default:
+			return errors.New("Choose an effort for Antigravity: low, medium, high or xhigh.")
+		}
+	}
 	if model != "" && !modelID.MatchString(model) {
 		return errors.New("Enter a model ID or alias without spaces or leading flags.")
 	}
