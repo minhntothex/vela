@@ -89,6 +89,8 @@ What this means for the levels of Vela:
 
 - The signals went to the AGY process, not to its group. Commands are in other groups, so a group signal would not reach them either.
 - `internal/process/run_darwin.go` waits 250 ms between SIGTERM and SIGKILL and then checks only the group of the leader. With AGY it could leave a command running and report a clean end.
+- Claude Code and Codex behave the same way. On 2026-12-26 each was killed with SIGKILL while its command ran, through the real adapters (Claude `claude-haiku-5-5`, Codex `gpt-6-luna`, both medium, one turn each). Both commands led their own group and went on with parent 1. The adapters failed the attempts with "transport failed" and "disconnected before terminal result", without saying that something was left. `TestLiveKillClaudeLogsCommand` and `TestLiveKillCodexLogsCommand` repeat this.
+- The runner can now track descendants, but only AGY steps will ask for it. For the other two it would also report build daemons that a finished step left on purpose, and so lock workspaces that are usable today.
 - The signals, last event and exit code of print mode were not tested, because it is not the chosen base.
 - A turn deadline was not tested separately. Vela would cancel in the same way.
 

@@ -323,9 +323,9 @@ For v4.0.0. [Design](design/agy-adapter.md). The acceptance of each step is in i
 
 | Step | Owner | After | Result | Status |
 |---|---|---|---|---|
-| A2 | velaA1 or velaA2 | v3.0.0 | The process runner takes its grace times as options and reports descendants that outlive the child, also in other groups | Active |
-| A3 | velaA1 or velaA2 | v3.0.0 | An offline AGY that speaks ACP, with every failure the design names | Active |
-| A4 | velaA1 or velaA2 | A2, A3 | The adapter at `read-only` and `workspace-write` | |
+| A2 | velaA1 or velaA2 | v3.0.0 | The process runner takes its grace times as options and reports descendants that outlive the child, also in other groups | Accepted in `0f4c699` |
+| A3 | velaA1 or velaA2 | v3.0.0 | An offline AGY that speaks ACP, with every failure the design names | Accepted in `8260092` |
+| A4 | velaA1 or velaA2 | A2, A3 | The adapter at `read-only` and `workspace-write` | Active |
 | A5 | velaA1 or velaA2 | A4 | Questions, usage limits, `run-commands` | |
 | A6 | velaA1 or velaA2 | A4 | Profiles, preview, confirmation, notifications and the interface | |
 | A7 | velaA1 or velaA2 | A5, A6 | Session continuity, kept folders, the check for a new AGY version, a real mixed workflow | |
