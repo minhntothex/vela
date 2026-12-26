@@ -104,8 +104,21 @@ func named(name string) string {
 	return "one without a plain name"
 }
 
+// UnsupportedVersionError reports that the AGY binary is not TestedVersion.
+type UnsupportedVersionError struct {
+	Found  string
+	Tested string
+}
+
+func (e UnsupportedVersionError) Error() string {
+	return unsupportedVersion(e.Found)
+}
+
 func unsupportedVersion(found string) string {
-	return "AGY version " + named(found) + " is not supported; tested version is " + TestedVersion
+	if found == "" || !plainName.MatchString(found) {
+		return "Vela works with Antigravity " + TestedVersion + ". This version is not supported."
+	}
+	return "Vela works with Antigravity " + TestedVersion + ". This is " + found + "."
 }
 
 func permissionReplySelected(optionID string) map[string]any {

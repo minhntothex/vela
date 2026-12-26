@@ -567,6 +567,7 @@ func main() {
 	defer store.Close()
 	runs := app.NewRuns(management, store, confirmRun)
 	app.AttachWorktreesDir(runs, filepath.Join(base, "Vela", "worktrees"))
+	app.AttachAGYDir(runs, filepath.Join(base, "Vela", "agy"))
 	app.AttachWorktreeConfirm(runs, confirmRemoveWorktree)
 	app.AttachPublishConfirm(runs, confirmPublish)
 	executions := app.NewExecutions(management, store, nil)

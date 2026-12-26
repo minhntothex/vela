@@ -90,7 +90,7 @@ func (a Adapter) Detect(ctx context.Context) (executor.Capabilities, error) {
 		return caps, errors.New("unrecognized AGY version")
 	}
 	if found != TestedVersion {
-		return caps, errors.New(unsupportedVersion(found))
+		return caps, UnsupportedVersionError{Found: found, Tested: TestedVersion}
 	}
 	caps.Executable = path
 	caps.Version = found

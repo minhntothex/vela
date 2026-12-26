@@ -1163,6 +1163,13 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 		}
 	}
 
+	if checked.hasAGY() {
+		agyDir, err := r.ensureAGYDir()
+		if err != nil {
+			return RunResult{}, mapSafeError(err, errStart)
+		}
+		checked.setAGYPrivateDir(agyDir)
+	}
 	scheduler.RevalidateWorkspace = func(_ context.Context, runID, path string) error {
 		allowed := runID == execRunID || (parentRunID != "" && runID == parentRunID)
 		if !allowed || path != lease.Path() {

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/minhntothex/vela/internal/adapters/agy"
 	"github.com/minhntothex/vela/internal/adapters/claude"
 	"github.com/minhntothex/vela/internal/adapters/codex"
 	"github.com/minhntothex/vela/internal/executor"
@@ -240,10 +241,7 @@ func (l *Local) DetectProfile(ctx context.Context, id string) (Detection, error)
 			break
 		}
 	}
-	if p.Agent == "agy" {
-		return Detection{}, errAGYUnavailable
-	}
-	if p.Agent != "claude" && p.Agent != "codex" {
+	if p.Agent != "claude" && p.Agent != "codex" && p.Agent != "agy" {
 		return Detection{}, errInvalid
 	}
 	path, err := l.confirmed(ctx, p, false)
@@ -251,23 +249,34 @@ func (l *Local) DetectProfile(ctx context.Context, id string) (Detection, error)
 		return Detection{}, err
 	}
 	var adapter executor.Adapter
-	if p.Agent == "claude" {
+	switch p.Agent {
+	case "claude":
 		t, err := claude.NewProcessTransport(path)
 		if err != nil {
 			return Detection{}, errPath
 		}
 		adapter = claude.Adapter{Transport: t}
-	} else {
+	case "codex":
 		t, err := codex.NewProcessTransport(path)
 		if err != nil {
 			return Detection{}, errPath
 		}
 		adapter = codex.Adapter{Transport: t}
+	case "agy":
+		t, err := agy.NewProcessTransport(path)
+		if err != nil {
+			return Detection{}, errPath
+		}
+		adapter = agy.Adapter{Transport: t}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	caps, err := adapter.Detect(ctx)
 	if err != nil {
+		var unsupported agy.UnsupportedVersionError
+		if errors.As(err, &unsupported) {
+			return Detection{}, err
+		}
 		return Detection{}, errors.New("agent check failed")
 	}
 	version := caps.Version
