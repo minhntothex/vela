@@ -351,15 +351,26 @@ func TestAGYPreviewPrefixAndRefusals(t *testing.T) {
 		t.Fatalf("resolved slash prompt err = %v, want %v", err, errAGYSlashPrompt)
 	}
 
-	// 3. Session continuity refused in preview for AGY.
-	if _, err := reviewAndPreview(workflow.Definition{
+	// 3. Session continuity is accepted in preview for AGY (same agent only).
+	sessPrev, err := reviewAndPreview(workflow.Definition{
 		Version: 1, Name: "Sessions",
 		Steps: []workflow.Step{
 			{ID: "first", Type: workflow.Agent, Agent: "agy", Profile: "AGY Reader", Prompt: "First."},
 			{ID: "second", Type: workflow.Agent, Agent: "agy", Profile: "AGY Reader", Continue: "first", Prompt: "Second."},
 		},
-	}, nil); !errors.Is(err, errAGYSessions) {
-		t.Fatalf("session continuity err = %v, want %v", err, errAGYSessions)
+	}, nil)
+	check(t, err)
+	if len(sessPrev.Steps) != 2 || !sessPrev.Steps[0].KeepsSession || sessPrev.Steps[1].Continues != "first" {
+		t.Fatalf("AGY session preview = %+v", sessPrev.Steps)
+	}
+	if err := m.ValidateWorkflow(workflow.Definition{
+		Version: 1, Name: "CrossAgent",
+		Steps: []workflow.Step{
+			{ID: "first", Type: workflow.Agent, Agent: "claude", Prompt: "First."},
+			{ID: "second", Type: workflow.Agent, Agent: "agy", Continue: "first", Prompt: "Second."},
+		},
+	}); err == nil {
+		t.Fatal("cross-agent continue claude->agy was accepted")
 	}
 
 	// 4. Workspace path with rule characters refused in preview.

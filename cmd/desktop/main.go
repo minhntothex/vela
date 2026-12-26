@@ -165,7 +165,7 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 		// Each note is listed once after the steps, so that a long workflow
 		// still fits the dialog.
 		var notes []string
-		var claudeKept, codexKept []string
+		var claudeKept, codexKept, agyKept []string
 		for _, step := range preview.Steps {
 			if step.Capabilities == nil {
 				continue
@@ -189,6 +189,10 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 					if !slices.Contains(codexKept, name) {
 						codexKept = append(codexKept, name)
 					}
+				case "agy":
+					if !slices.Contains(agyKept, name) {
+						agyKept = append(agyKept, name)
+					}
 				}
 			}
 		}
@@ -197,6 +201,9 @@ func confirmMessage(review app.Review, preview app.RunPreview, start bool) strin
 		}
 		if len(codexKept) > 0 {
 			notes = append(notes, "Codex keeps the sessions of "+strings.Join(codexKept, ", ")+" in its own storage.")
+		}
+		if len(agyKept) > 0 {
+			notes = append(notes, "Vela keeps the Antigravity sessions of "+strings.Join(agyKept, ", ")+" in its own storage. Cleanup in Settings removes them after the retention time.")
 		}
 		for _, g := range groups {
 			step := g.step
@@ -577,7 +584,9 @@ func main() {
 	defer stopRecovery()
 	stopAutoResume := app.StartAutoResume(runs)
 	defer stopAutoResume()
-	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(app.NewLocal(management, confirmProbe)), application.NewService(runs), application.NewService(executions))
+	local := app.NewLocal(management, confirmProbe)
+	app.AttachLocalRuns(local, runs)
+	host := newApp(desktop.Assets(frontend.Assets()), application.NewService(management), application.NewService(local), application.NewService(runs), application.NewService(executions))
 	app.AttachOpenFolder(runs, func(path string) error {
 		return host.Env.OpenFileManager(path, false)
 	})

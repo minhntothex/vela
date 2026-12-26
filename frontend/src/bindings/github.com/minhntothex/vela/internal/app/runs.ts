@@ -225,6 +225,15 @@ export function StartRun(token: string): $CancellablePromise<$models.RunResult> 
 }
 
 /**
+ * AGYSessionUsage reports the count and allocated disk bytes of kept
+ * Antigravity session folders. It never follows symlinks, is bounded in time,
+ * and skips unreadable folders without failing.
+ */
+export function AGYSessionUsage(): $CancellablePromise<$models.AGYSessionUsage> {
+    return $Call.ByName("github.com/minhntothex/vela/internal/app.Runs.AGYSessionUsage");
+}
+
+/**
  * WorktreeUsage reports the number of worktree folders, their allocated disk
  * bytes, and how many are not referenced by any stored run.
  */

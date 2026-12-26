@@ -316,6 +316,14 @@ func TestConfirmMessageSessionContinuity(t *testing.T) {
 				ID: "review", Executable: "/bin/claude", Policy: "Read-only", Continues: "plan",
 				Capabilities: &app.StepCapabilities{Agent: "claude", Level: "read-only"},
 			},
+			{
+				ID: "audit", Executable: "/bin/agy", Policy: "Read-only", KeepsSession: true,
+				Capabilities: &app.StepCapabilities{Agent: "agy", Level: "read-only"},
+			},
+			{
+				ID: "audit_follow", Executable: "/bin/agy", Policy: "Read-only", Continues: "audit",
+				Capabilities: &app.StepCapabilities{Agent: "agy", Level: "read-only"},
+			},
 		},
 	}
 	msg := confirmMessage(review, withSession, true)
@@ -324,6 +332,7 @@ func TestConfirmMessageSessionContinuity(t *testing.T) {
 		"review · Read-only · continues the session of plan",
 		"Claude Code keeps the sessions of plan in its own storage.",
 		"Codex keeps the sessions of work in its own storage.",
+		"Vela keeps the Antigravity sessions of audit in its own storage. Cleanup in Settings removes them after the retention time.",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("confirmMessage missing %q:\n%s", want, msg)

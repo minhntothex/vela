@@ -1164,6 +1164,9 @@ func (r *Runs) launchReviewed(ctx context.Context, spec launchSpec) (RunResult, 
 	}
 
 	if checked.hasAGY() {
+		if err := r.waitAGYSweep(ctx); err != nil {
+			return RunResult{}, errStart
+		}
 		agyDir, err := r.ensureAGYDir()
 		if err != nil {
 			return RunResult{}, mapSafeError(err, errStart)

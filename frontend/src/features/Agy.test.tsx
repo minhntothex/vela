@@ -58,6 +58,7 @@ beforeEach(() => {
         steps: [{
           id: 'scan', executable: '/usr/local/bin/agy', prompt: 'The project folder is /demo. Use absolute paths inside it.\n\nCheck.',
           policy: 'Antigravity · read-only · reads files in the project · Model: gemini-4-neon · Effort: medium.',
+          keepsSession: true,
           capabilities: {
             agent: 'agy', level: 'read-only',
             projectInstructions: true, mcpServers: false, skills: false, editWithoutAsking: false,
@@ -200,6 +201,7 @@ test('RunDialog preview shows Antigravity tools summary and notes', async () => 
   expect(await screen.findByText(/The project folder is \/demo\. Use absolute paths inside it\./)).toBeTruthy()
   expect(await screen.findByText(/Antigravity runs with a private configuration/)).toBeTruthy()
   expect(await screen.findByText('Vela sends the names of the project files, up to 2,000, without files that Git ignores.')).toBeTruthy()
+  expect(await screen.findByText('Vela keeps the Antigravity sessions of scan in its own storage. Cleanup in Settings removes them after the retention time.')).toBeTruthy()
 })
 
 test('DecisionPanel polls PermissionInteractions for running Antigravity steps and not Codex', async () => {

@@ -177,6 +177,8 @@ export interface CleanupPreview {
     "retentionDays": number;
     "versions": number;
     "bytes": number;
+    "agyFolders"?: number;
+    "agyBytes"?: number;
 }
 
 /**
@@ -955,6 +957,14 @@ export interface WorktreePreview {
 export interface WorktreeRemoval {
     "branch": string;
     "branchKept": boolean;
+}
+
+/**
+ * AGYSessionUsage summarizes disk usage of kept Antigravity session folders.
+ */
+export interface AGYSessionUsage {
+    "count": number;
+    "bytes": number;
 }
 
 /**

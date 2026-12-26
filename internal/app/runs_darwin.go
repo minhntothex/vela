@@ -45,6 +45,8 @@ type Runs struct {
 	onAutoResumeDrop   func(runID string, sequence int64, reason string)
 	worktreesDir       string
 	agyDir             string
+	agySweepMu         sync.Mutex
+	agySweepDone       chan struct{}
 	confirmWorktree    func(context.Context, WorktreeConfirm) bool
 	confirmPublish     func(context.Context, PublishConfirm) bool
 	openFolder         func(path string) error
@@ -197,8 +199,6 @@ func mapSafeError(err, fallback error) error {
 		return safeError{cause: errAGYSlashPrompt, message: errAGYSlashPrompt.Error()}
 	case errors.Is(err, errAGYWorkspace):
 		return safeError{cause: errAGYWorkspace, message: errAGYWorkspace.Error()}
-	case errors.Is(err, errAGYSessions):
-		return safeError{cause: errAGYSessions, message: errAGYSessions.Error()}
 	case errors.Is(err, errAGYPrivateDir):
 		return safeError{cause: errAGYPrivateDir, message: errAGYPrivateDir.Error()}
 	case errors.As(err, new(worktreeError)):
@@ -561,6 +561,9 @@ func (r *Runs) StartRun(ctx context.Context, token string) (result RunResult, er
 		return result, errStart
 	}
 	if l.hasAGY() {
+		if err := r.waitAGYSweep(preCtx); err != nil {
+			return result, errStart
+		}
 		agyDir, err := r.ensureAGYDir()
 		if err != nil {
 			return result, mapSafeError(err, errStart)

@@ -49,6 +49,7 @@ beforeEach(() => {
       case 'SetTheme': settings = { ...settings, theme: String(value) }; return
       case 'StorageUsage': return { artifactBytes: 512, artifactCount: 1, databaseBytes: 4096 }
       case 'WorktreeUsage': return { folder: '/worktrees', count: 0, bytes: 0, unlisted: 0 }
+      case 'AGYSessionUsage': return { count: 0, bytes: 0 }
       case 'ShowWorktreesFolder': return
       case 'PreviewCleanup': return { token: 'ticket', versions: 2, retentionDays: 7, bytes: 350 }
       case 'ConfirmCleanup': return
@@ -808,4 +809,17 @@ test('Settings Local storage shows worktrees usage, unlisted note, Show in Finde
   await click('Try again')
   await screen.findByText('1 worktree · 1,024 bytes')
   expect(screen.queryByText(/belongs? to no run/)).toBeNull()
+})
+
+test('Settings Local storage shows Antigravity sessions usage and cleanup preview', async () => {
+  await start('Settings')
+  await screen.findByText('No kept sessions.')
+
+  cleanup()
+  on('AGYSessionUsage', () => ({ count: 2, bytes: 4096 }))
+  on('PreviewCleanup', () => ({ token: 'tok-agy', versions: 1, agyFolders: 1, agyBytes: 2048, retentionDays: 7, bytes: 2398 }))
+  await start('Settings')
+  await screen.findByText('2 sessions · 4,096 bytes')
+  await click('Preview cleanup')
+  await screen.findByText('1 versions · 1 Antigravity session · 2,398 bytes')
 })

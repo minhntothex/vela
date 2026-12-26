@@ -21,12 +21,14 @@ import (
 
 // Local owns one short-lived cleanup preview per desktop session.
 type Local struct {
-	m        *Management
-	confirm  Confirm
-	mu       sync.Mutex
-	token    string
-	deadline time.Time
-	plan     storage.CleanupPlan
+	m            *Management
+	runs         *Runs
+	confirm      Confirm
+	mu           sync.Mutex
+	token        string
+	deadline     time.Time
+	plan         storage.CleanupPlan
+	agyRemovable []string
 }
 
 // Confirm asks the user, outside the page, before an executable runs: to check
@@ -35,6 +37,17 @@ type Confirm func(ctx context.Context, agent, path string, names bool) bool
 
 func NewLocal(m *Management, confirm Confirm) *Local {
 	return &Local{m: m, confirm: confirm}
+}
+
+// AttachLocalRuns links Local cleanup preview/confirm with Runs so removable
+// Antigravity folders are included. Deliberately not a bound Wails method.
+func AttachLocalRuns(l *Local, r *Runs) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.runs = r
+	l.mu.Unlock()
 }
 
 func (l *Local) SetTheme(ctx context.Context, theme string) error {
@@ -55,22 +68,38 @@ type CleanupPreview struct {
 	RetentionDays int    `json:"retentionDays"`
 	Versions      int    `json:"versions"`
 	Bytes         int64  `json:"bytes"`
+	AGYFolders    int    `json:"agyFolders,omitempty"`
+	AGYBytes      int64  `json:"agyBytes,omitempty"`
 }
 
 func (l *Local) PreviewCleanup(ctx context.Context) (CleanupPreview, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.token = ""
+	l.agyRemovable = nil
 	p, err := l.m.db.Cleanup(ctx, nil)
 	if err != nil {
 		return CleanupPreview{}, errStore
 	}
-	if p.Count > 0 {
+	var agyIDs []string
+	var agyBytes int64
+	if l.runs != nil {
+		agyIDs, agyBytes = l.runs.removableAGYFolders(ctx, p.Days)
+	}
+	if p.Count > 0 || len(agyIDs) > 0 {
 		l.plan = p
+		l.agyRemovable = agyIDs
 		l.token = rand.Text()
 		l.deadline = time.Now().Add(5 * time.Minute)
 	}
-	return CleanupPreview{Token: l.token, RetentionDays: p.Days, Versions: p.Count, Bytes: p.Bytes}, nil
+	return CleanupPreview{
+		Token:         l.token,
+		RetentionDays: p.Days,
+		Versions:      p.Count,
+		Bytes:         p.Bytes + agyBytes,
+		AGYFolders:    len(agyIDs),
+		AGYBytes:      agyBytes,
+	}, nil
 }
 
 func (l *Local) ConfirmCleanup(ctx context.Context, token string, confirmed bool) error {
@@ -80,11 +109,32 @@ func (l *Local) ConfirmCleanup(ctx context.Context, token string, confirmed bool
 		return errInvalid
 	}
 	l.token = ""
+	agyIDs := l.agyRemovable
+	l.agyRemovable = nil
 	if !confirmed || !time.Now().Before(l.deadline) {
 		return errInvalid
 	}
-	_, err := l.m.db.Cleanup(ctx, &l.plan)
-	return stored(err)
+	if l.plan.Count > 0 {
+		if _, err := l.m.db.Cleanup(ctx, &l.plan); err != nil {
+			return stored(err)
+		}
+	}
+	// Delete AGY folders only after the database commit, and only if still
+	// unreferenced and no run is active. Deletion failures never undo the commit.
+	if len(agyIDs) > 0 && l.runs != nil && !l.runs.hasActiveRuns() {
+		if dir := l.runs.agyDirPath(); dir != "" {
+			if kept, err := l.m.db.KeptAGYAttemptIDs(ctx, l.plan.Days); err == nil {
+				var remove []string
+				for _, id := range agyIDs {
+					if !kept[id] {
+						remove = append(remove, id)
+					}
+				}
+				RemoveAGYAttemptFolders(dir, remove)
+			}
+		}
+	}
+	return nil
 }
 
 type Detection struct {

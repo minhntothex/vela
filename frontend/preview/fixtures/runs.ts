@@ -1,4 +1,5 @@
 import type {
+  AGYSessionUsage as AGYSessionUsageSummary,
   AnswerQuestionRequest,
   ApprovalDecisionRequest,
   AutoResumeStatus as AutoResumeState,
@@ -419,6 +420,8 @@ export const RemoveWorktree = serve((runID: string): WorktreeRemoval => {
   changed(run)
   return { branch: worktree.branch, branchKept: true }
 })
+
+export const AGYSessionUsage = serve((): AGYSessionUsageSummary => ({ count: 1, bytes: 49_152 }))
 
 export const WorktreeUsage = serve((): WorktreeUsageSummary => {
   const active = world.runs.filter(r => r.detail.worktree && !r.detail.worktree.missing).length

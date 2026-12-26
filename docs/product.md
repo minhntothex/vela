@@ -23,7 +23,7 @@ The example assigns roles for illustration. Either supported agent can run any a
 | Workflows | Create, edit, duplicate, delete, validate, import, export, and reuse workflows across projects. |
 | Executions | Filter paginated history by project, workflow, status, time, and kind (all runs, without tests, or tests only), and search it. The filters and paging stay in place while the table scrolls. Open the live monitor or revisit an earlier attempt and its saved inputs, outputs, logs, artifacts, and decisions. |
 | Agents | Detect Codex, Claude Code, and Antigravity (`agy`, v4.0.0), override executable paths, inspect versions, test connectivity, and create named profiles. A profile sets the model, effort, permission level and what the agent may load. Show authentication as unknown when it cannot be verified. |
-| Settings | Configure appearance, default workspace, timeout, concurrent runs, retention and notifications. Manage saved commit identities without changing your Git configuration. Show storage usage, confirm cleanup, and list the keyboard shortcuts. Shortcuts, data location, retry defaults and trust settings cannot be changed. |
+| Settings | Configure appearance, default workspace, timeout, concurrent runs, retention and notifications. Manage saved commit identities without changing your Git configuration. Show storage usage (including kept Antigravity session folders, which hold the conversation), confirm cleanup, and list the keyboard shortcuts. Shortcuts, data location, retry defaults and trust settings cannot be changed. |
 
 ## Workflow editor
 

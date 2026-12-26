@@ -181,16 +181,19 @@ function Preview({ preview, acknowledged, onAcknowledge }:
   const gates = (preview.conditions ?? []).filter(item => !preview.steps?.some(step => step.id === item.stepId))
   const claudeKept: string[] = []
   const codexKept: string[] = []
+  const agyKept: string[] = []
   for (const step of preview.steps ?? []) {
     if (!step.keepsSession || !step.capabilities) continue
     const name = step.sourceId || step.id
     if (step.capabilities.agent === 'claude' && !claudeKept.includes(name)) claudeKept.push(name)
     if (step.capabilities.agent === 'codex' && !codexKept.includes(name)) codexKept.push(name)
+    if (step.capabilities.agent === 'agy' && !agyKept.includes(name)) agyKept.push(name)
   }
   const notes = [
     ...new Set(preview.steps?.flatMap(step => step.capabilities?.notes ?? [])),
     ...(claudeKept.length ? [`Claude Code keeps the sessions of ${claudeKept.join(', ')} in its own storage.`] : []),
     ...(codexKept.length ? [`Codex keeps the sessions of ${codexKept.join(', ')} in its own storage.`] : []),
+    ...(agyKept.length ? [`Vela keeps the Antigravity sessions of ${agyKept.join(', ')} in its own storage. Cleanup in Settings removes them after the retention time.`] : []),
   ]
   return <>
     <h3 className={heading}>Run preview</h3>

@@ -30,6 +30,19 @@ type RecoverySummary struct {
 func StartRunRecovery(r *Runs) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	pending, err := RecoverAbandonedRuns(ctx, r)
+	sweepDone := make(chan struct{})
+	if r != nil {
+		r.mu.Lock()
+		r.agySweepDone = sweepDone
+		r.mu.Unlock()
+	}
+	go func() {
+		defer close(sweepDone)
+		if r == nil {
+			return
+		}
+		_ = SweepAGYDir(ctx, r)
+	}()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -53,6 +66,7 @@ func StartRunRecovery(r *Runs) func() {
 	}()
 	return func() {
 		cancel()
+		<-sweepDone
 		<-done
 	}
 }
@@ -175,5 +189,29 @@ func (r *Runs) acknowledgeSurvivors(ctx context.Context, workspaceDir, excludeRu
 	if !slices.Equal(shown, current) {
 		return errStart
 	}
-	return r.m.db.ClearSurvivorRisks(ctx, current)
+	if err := r.m.db.ClearSurvivorRisks(ctx, current); err != nil {
+		return err
+	}
+	// Once an uncertain attempt is resolved, remove its private AGY folder if
+	// nothing else still requires it. Failures are left for the next startup sweep.
+	if dir := r.agyDirPath(); dir != "" {
+		var candidates []string
+		for _, risk := range current {
+			if risk.AttemptSurvivor && risk.AttemptID != "" {
+				candidates = append(candidates, risk.AttemptID)
+			}
+		}
+		if len(candidates) > 0 {
+			if kept, err := r.m.db.KeptAGYAttemptIDs(ctx, 0); err == nil {
+				var remove []string
+				for _, id := range candidates {
+					if !kept[id] {
+						remove = append(remove, id)
+					}
+				}
+				RemoveAGYAttemptFolders(dir, remove)
+			}
+		}
+	}
+	return nil
 }
