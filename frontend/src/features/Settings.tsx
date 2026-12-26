@@ -92,6 +92,7 @@ function SettingsForm({ settings, theme, saved }: { settings: Stored; theme: The
 const bytes = (n: number) => n.toLocaleString() + ' bytes'
 async function usage() { return local.StorageUsage() }
 async function worktreeUsage() { return runs.WorktreeUsage() }
+async function agySessionUsage() { return runs.AGYSessionUsage() }
 async function commitIdentities() { return (await api.ListCommitIdentities()) ?? [] }
 
 function CommitIdentityForm({ initial, cancel, saved }: {
@@ -203,6 +204,7 @@ function CommitIdentities() {
 function Storage() {
   const query = useLoad(usage)
   const worktrees = useLoad(worktreeUsage)
+  const agySessions = useLoad(agySessionUsage)
   const { busy, run, notice, done } = useAction()
   const [worktreeError, setWorktreeError] = useState('')
   const [preview, set] = useState<CleanupPreview>()
@@ -242,11 +244,27 @@ function Storage() {
           </div>}
         </LoadState>
       </div>
+      <div className="border-b border-border px-4 py-3">
+        <LoadState query={agySessions} name="Antigravity session storage" skeleton={<Skeleton shape="lines" count={1} />}>
+          {data => <div className="grid w-full grid-cols-[150px_minmax(0,1fr)] gap-x-4 text-xs">
+            <span className="text-muted-foreground">Antigravity sessions</span>
+            <span className={data.count > 0 ? 'font-mono' : 'text-muted-foreground'}>
+              {data.count === 0
+                ? 'No kept sessions.'
+                : `${data.count === 1 ? '1 session' : `${data.count} sessions`} · ${bytes(data.bytes)}`}
+            </span>
+          </div>}
+        </LoadState>
+      </div>
       <div className="flex flex-col items-start gap-2 px-4 py-3">
-        <p className={note}>Cleanup removes expired workflow versions without run snapshots. Projects, artifacts and run history stay intact. SQLite reuses freed space.</p>
+        <p className={note}>Cleanup removes expired workflow versions without run snapshots, and Antigravity sessions of finished runs, after the retention time. Projects, artifacts and run history stay intact. SQLite reuses freed space.</p>
         {preview ? <div>
-          <strong>{preview.versions} versions · {bytes(preview.bytes)}</strong>
-          <p className={note + ' mb-2'}>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'All versions are retained.'}</p>
+          <strong>
+            {preview.versions} versions
+            {preview.agyFolders ? ` · ${preview.agyFolders} Antigravity ${preview.agyFolders === 1 ? 'session' : 'sessions'}` : ''}
+            {' · '}{bytes(preview.bytes)}
+          </strong>
+          <p className={note + ' mb-2'}>{preview.retentionDays ? preview.retentionDays + ' days of retention' : 'Retention is 0 days, so versions and sessions of runs are kept.'}</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" data-cleanup="close" disabled={busy} onClick={() => { back(); set(undefined) }}>
               {preview.token ? 'Cancel' : 'Close'}</Button>
@@ -256,6 +274,7 @@ function Storage() {
                 // The preview and its button stay while it runs. Its token is spent either way.
                 try { await local.ConfirmCleanup(preview.token, true) } finally { set(undefined) }
                 query.refresh()
+                agySessions.refresh()
                 done('Cleanup complete.')
               }, 'Cleanup could not proceed. Preview again.')
             }}>Confirm cleanup</Button>}

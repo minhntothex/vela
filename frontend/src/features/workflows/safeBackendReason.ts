@@ -243,7 +243,6 @@ const safeReasons = new Set([
   'Choose an Antigravity profile for this step.',
   'An Antigravity step cannot have a prompt that starts with "/".',
   'The workspace path contains characters that Antigravity cannot use in permission rules.',
-  'Session continuity is not available for Antigravity yet.',
   'Vela could not prepare its private folder for Antigravity. The folder agy next to its database must be a real folder, not a link.',
 ])
 

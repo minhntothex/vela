@@ -109,3 +109,31 @@ func (s *Store) SetTheme(ctx context.Context, theme string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE settings SET theme=? WHERE id=1", theme)
 	return err
 }
+
+// KeptAGYAttemptIDs returns every attempt ID whose Antigravity private folder
+// still has a reason to stay: it holds its own session ID (with days above 0,
+// only while its run had an event in that time), is an unresolved
+// uncertain attempt, or belongs to a run that may still be active or resumed.
+func (s *Store) KeptAGYAttemptIDs(ctx context.Context, days int) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.attempt_id
+FROM step_attempts a
+JOIN workflow_runs r ON r.run_id = a.run_id
+WHERE (a.session_id = a.attempt_id AND (?1 = 0 OR EXISTS (SELECT 1 FROM run_events e
+        WHERE e.run_id = a.run_id AND julianday(e.recorded_at) > julianday('now') - ?1)))
+   OR EXISTS (SELECT 1 FROM workflow_runs c WHERE c.parent_id = a.run_id AND c.status IN ('running', 'paused', 'awaiting_approval', 'interrupted'))
+   OR (a.survivor_cleared = 0 AND (a.status IN ('running', 'interrupted') OR a.reason = 'cleanup failed'))
+   OR r.status IN ('running', 'paused', 'awaiting_approval', 'interrupted')`, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	kept := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		kept[id] = true
+	}
+	return kept, rows.Err()
+}

@@ -31,7 +31,6 @@ var (
 	errAGYProfile     = errors.New("Choose an Antigravity profile for this step.")
 	errAGYSlashPrompt = errors.New(`An Antigravity step cannot have a prompt that starts with "/".`)
 	errAGYWorkspace   = errors.New("The workspace path contains characters that Antigravity cannot use in permission rules.")
-	errAGYSessions    = errors.New("Session continuity is not available for Antigravity yet.")
 	errAGYPrivateDir  = errors.New("Vela could not prepare its private folder for Antigravity. The folder agy next to its database must be a real folder, not a link.")
 )
 

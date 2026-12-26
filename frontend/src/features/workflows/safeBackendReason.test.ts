@@ -195,7 +195,6 @@ describe('safeBackendReason', () => {
       'Choose an Antigravity profile for this step.',
       'An Antigravity step cannot have a prompt that starts with "/".',
       'The workspace path contains characters that Antigravity cannot use in permission rules.',
-      'Session continuity is not available for Antigravity yet.',
       'Vela could not prepare its private folder for Antigravity. The folder agy next to its database must be a real folder, not a link.',
       'Vela works with Antigravity 1.6.4. This is 1.7.0.',
     ]) {
@@ -203,6 +202,7 @@ describe('safeBackendReason', () => {
     }
     for (const rejected of [
       'AGY steps are not available yet.',
+      'Session continuity is not available for Antigravity yet.',
       'Vela works with Antigravity 1.6.4. This is 1.7.0 and extra.',
       'Vela works with Antigravity 1.6.4. This is /etc/passwd.',
     ]) {

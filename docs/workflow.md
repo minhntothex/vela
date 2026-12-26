@@ -246,11 +246,11 @@ The run preview marks each step that has a choice with **Chosen for this run**, 
 
 An agent step can set `continue: STEP` (or choose **Session** in the editor) to continue the session of an earlier agent step in the same run, so a follow-up step such as fixing review findings remembers what it read and tried before. Without `continue`, a step starts a new session.
 
-- **Which steps can be named.** `STEP` must be an enabled earlier agent step using the same agent (`claude` or `codex`). Inside a loop, a step may name itself: round 1 starts a new session, and each later round continues its own session from the round before.
+- **Which steps can be named.** `STEP` must be an enabled earlier agent step using the same agent (`claude`, `codex` or `agy`). Inside a loop, a step may name itself: round 1 starts a new session, and each later round continues its own session from the round before.
 - **Settings and permissions.** The continuing step keeps its own profile, permission level, model, effort, prompt and outputs. Its tools and sandbox follow its own profile, but it knows everything the earlier session has read, whatever its own permissions are.
 - **Forks and retries.** Every continuation forks the accepted attempt's session, leaving the earlier session untouched so a retry starts from the same point again. A linked rerun can continue a session from its parent run; **Run again** starts fresh.
 - **Skipped steps and missing sessions.** If the named step was skipped, there is no session and the step starts a new session instead. If the CLI can no longer open a saved session, the attempt fails before starting a turn with **The session to continue is no longer available**. Use **Rerun from STEP** to make a new session.
-- **Storage.** Only sessions that a later step continues are kept; the run preview and confirmation list which steps each CLI keeps. The transcript stays in the CLI's own storage under its own cleanup rules. Vela stores only the session ID and which attempt it continued.
+- **Storage.** Only sessions that a later step continues are kept; the run preview and confirmation list which steps are kept. For Claude Code and Codex, the transcript stays in the CLI's own storage under its own cleanup rules, and Vela stores only the session ID and which attempt it continued. For Antigravity, Vela keeps the session folder (which holds the conversation) in its own storage. Settings counts these folders under **Local storage**, and its cleanup removes those of finished runs older than the retention time. With a retention of 0 days they stay.
 
 ## Usage limits
 

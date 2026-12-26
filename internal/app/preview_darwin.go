@@ -535,8 +535,6 @@ func (r *Runs) planFrom(ctx context.Context, req RunRequest, prior earlier) (*la
 			switch {
 			case !agy.ValidWorkspaceRule(l.frozen.Workspace):
 				problem = errAGYWorkspace
-			case !skipped && (s.Continue != "" || keepSessions[s.ID]):
-				problem = errAGYSessions
 			case strings.HasPrefix(strings.TrimSpace(string(v.frozen.Prompts[source])), "/"):
 				problem = errAGYSlashPrompt
 			}
