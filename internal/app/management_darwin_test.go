@@ -287,14 +287,14 @@ func TestProfileSaveAdvice(t *testing.T) {
 	_, err := m.SaveProfile(ctx, p)
 	check(t, err)
 	for want, mutate := range map[string]func(*storage.Profile){
-		"already in use":         func(*storage.Profile) {},
-		"profile name":           func(p *storage.Profile) { p.Name = "" },
-		"Claude Code or Codex":   func(p *storage.Profile) { p.Agent = "other" },
-		"permission":             func(p *storage.Profile) { p.Permission = "other" },
-		"absolute executable":    func(p *storage.Profile) { p.Executable = "relative" },
-		"environment references": func(p *storage.Profile) { p.EnvironmentRefs = []string{"DEMO"} },
-		"model ID":               func(p *storage.Profile) { p.Model = "bad model" },
-		"Unsupported effort":     func(p *storage.Profile) { p.Effort = "other" },
+		"already in use":                    func(*storage.Profile) {},
+		"profile name":                      func(p *storage.Profile) { p.Name = "" },
+		"Claude Code, Codex or Antigravity": func(p *storage.Profile) { p.Agent = "other" },
+		"permission":                        func(p *storage.Profile) { p.Permission = "other" },
+		"absolute executable":               func(p *storage.Profile) { p.Executable = "relative" },
+		"environment references":            func(p *storage.Profile) { p.EnvironmentRefs = []string{"DEMO"} },
+		"model ID":                          func(p *storage.Profile) { p.Model = "bad model" },
+		"Unsupported effort":                func(p *storage.Profile) { p.Effort = "other" },
 	} {
 		v := p
 		mutate(&v)

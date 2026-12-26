@@ -174,3 +174,13 @@ test('the preview says which steps have a choice for this run', async () => {
   expect(text('first')).toContain('Model: opus · Effort: low · Chosen for this run')
   expect(text('second')).not.toContain('Chosen for this run')
 })
+
+test('a step offers no fields when the default profile is gone, or when an Antigravity step has none', async () => {
+  await open([agent('gone', 'codex'), agent('agy', 'agy')], 'removed')
+  expect(screen.queryByRole('group', { name: /Model and effort for/, hidden: true })).toBeNull()
+  cleanup()
+  // The default is for another agent. Antigravity has no CLI default to fall back to.
+  await open([agent('plain', 'claude'), agent('agy', 'agy')], 'x1')
+  expect(step('plain').getByLabelText('Model')).toBeTruthy()
+  expect(screen.queryByRole('group', { name: 'Model and effort for agy', hidden: true })).toBeNull()
+})

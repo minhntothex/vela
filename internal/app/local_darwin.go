@@ -240,6 +240,9 @@ func (l *Local) DetectProfile(ctx context.Context, id string) (Detection, error)
 			break
 		}
 	}
+	if p.Agent == "agy" {
+		return Detection{}, errAGYUnavailable
+	}
 	if p.Agent != "claude" && p.Agent != "codex" {
 		return Detection{}, errInvalid
 	}

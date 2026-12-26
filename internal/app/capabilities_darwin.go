@@ -27,6 +27,11 @@ var (
 	errSlashPrompt    = errors.New(`A Claude step with MCP servers on cannot have a prompt that starts with "/".`)
 	errProfileChanged = errors.New("A profile's level or switches changed since this run was reviewed. Restore them or use Run again.")
 	errProfileRemoved = errors.New("A profile this run used was removed. Use Run again.")
+	errAGYUnavailable = errors.New("AGY steps are not available yet.")
+	errAGYMCP         = errors.New("MCP servers cannot be turned on for Antigravity.")
+	errAGYModel       = errors.New("Choose a model for Antigravity.")
+	errAGYEffort      = errors.New("Choose an effort for Antigravity.")
+	errAGYProfile     = errors.New("Choose an Antigravity profile for this step.")
 )
 
 // What the preview and the native confirmation say about what a step may do.
@@ -43,6 +48,10 @@ const (
 	noteCodexMCP      = "Codex MCP calls do not ask and run outside the sandbox."
 	noteMCPWrites     = "MCP servers can change files, so a step that uses them counts as writing."
 	noteDenied        = "One denied request fails the step."
+	noteAGYPrivate    = "Antigravity runs with a private configuration, so your own Antigravity rules, hooks, servers and skills do not load."
+	noteAGYSandbox    = "Commands run in the sandbox of Antigravity, without network access and without your home folder. They can change files in the project and in temporary folders."
+	noteAGYUnasked    = "At this level Antigravity's own file tools also change files in the project without asking."
+	noteAGYRelies     = "Vela relies on Antigravity for that sandbox and does not check it."
 )
 
 // StepCapabilities is what an agent step may do and load, so the interface does
@@ -67,8 +76,12 @@ type StepCapabilities struct {
 func checkCapabilities(agent string, p storage.Profile) error {
 	switch claude.Level(p.Permission) {
 	case claude.ReadOnly, claude.WorkspaceWrite:
-	case claude.ReadFiles, claude.RunCommands:
+	case claude.ReadFiles:
 		if agent != "claude" {
+			return errPermission
+		}
+	case claude.RunCommands:
+		if agent != "claude" && agent != "agy" {
 			return errPermission
 		}
 	default:
@@ -76,6 +89,9 @@ func checkCapabilities(agent string, p storage.Profile) error {
 	}
 	if p.Skills && agent != "codex" {
 		return errSkills
+	}
+	if p.MCPServers && agent == "agy" {
+		return errAGYMCP
 	}
 	// An empty list is not "every server": that form is no list at all.
 	if p.MCPServers && p.MCPServerNames != nil {
@@ -89,6 +105,20 @@ func checkCapabilities(agent string, p storage.Profile) error {
 		}
 	}
 	return nil
+}
+
+// validateAgentOptions enforces required model and effort for Antigravity in
+// addition to the adapter option format checks.
+func validateAgentOptions(agent, model, effort string) error {
+	if agent == "agy" {
+		if strings.TrimSpace(model) == "" {
+			return errAGYModel
+		}
+		if strings.TrimSpace(effort) == "" {
+			return errAGYEffort
+		}
+	}
+	return adapters.ValidateOptions(agent, model, effort)
 }
 
 const maxServerNames = 64
@@ -149,6 +179,14 @@ func capabilitiesOf(agent string, p storage.Profile) *StepCapabilities {
 		if r.MCPServers {
 			c.Notes = append(c.Notes, noteCodexMCP, noteMCPWrites)
 		}
+	case "agy":
+		c.Notes = append(c.Notes, noteAGYPrivate)
+		switch claude.Level(r.Level) {
+		case claude.WorkspaceWrite:
+			c.Notes = append(c.Notes, noteDenied)
+		case claude.RunCommands:
+			c.Notes = append(c.Notes, noteAGYSandbox, noteAGYUnasked, noteAGYRelies, noteDenied)
+		}
 	}
 	return c
 }
@@ -156,7 +194,8 @@ func capabilitiesOf(agent string, p storage.Profile) *StepCapabilities {
 // words states the level and every switch that is on.
 func (c *StepCapabilities) words() string {
 	var text string
-	if c.Agent == "claude" {
+	switch c.Agent {
+	case "claude":
 		tools := "tools disabled"
 		switch claude.Level(c.Level) {
 		case claude.ReadOnly:
@@ -177,7 +216,16 @@ func (c *StepCapabilities) words() string {
 			}
 		}
 		text = "Claude Code · " + c.Level + " · " + tools
-	} else {
+	case "agy":
+		tools := "reads files in the project"
+		switch claude.Level(c.Level) {
+		case claude.WorkspaceWrite:
+			tools = "reads and writes files in the project, asks before each write"
+		case claude.RunCommands:
+			tools = "reads, writes and runs commands, asks before every command"
+		}
+		text = "Antigravity · " + c.Level + " · " + tools
+	default:
 		text = "Codex · " + c.Level
 	}
 	if c.ProjectInstructions {

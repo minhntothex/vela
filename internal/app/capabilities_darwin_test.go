@@ -62,7 +62,7 @@ func TestCapabilityPreview(t *testing.T) {
 	configure := func(agent string, p storage.Profile) (*launchPlan, StepPreview, error) {
 		l := &launchPlan{
 			adapters: stepAdapters{}, binaries: map[string]os.FileInfo{}, secrets: []string{"known"},
-			ask: (&Runs{}).askClaude,
+			askPermission: (&Runs{}).askPermission,
 		}
 		p.Agent, p.Executable = agent, filepath.Join(bin, agent)
 		row, err := l.configure(workflow.Step{ID: "a", Type: workflow.Agent, Agent: agent}, p, false)

@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu'
 import { Select } from '../components/ui/select'
 import { cn } from '../lib/utils'
+import { AGENTS } from './capabilities'
 import { Fields } from './workflows/Fields'
 import { StepID } from './workflows/StepID'
 import { StepType, newStep, renameStep, uniqueID, type Definition, type Step } from './workflows/definition'
@@ -18,7 +19,7 @@ const types = [[StepType.Agent, 'Agent'], [StepType.Command, 'Command'], [StepTy
 function tool(step: Step) {
   if (step.Type === StepType.Command) return 'Command'
   if (step.Type === StepType.Approval) return 'Approval'
-  return step.Agent === 'codex' ? 'Codex' : 'Claude'
+  return AGENTS[step.Agent] ?? step.Agent
 }
 
 interface Props {

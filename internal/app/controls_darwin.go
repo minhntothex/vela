@@ -1482,8 +1482,8 @@ func (r *Runs) DecideApproval(ctx context.Context, req ApprovalDecisionRequest) 
 	)
 }
 
-func (r *Runs) askClaude(ctx context.Context, key executor.AttemptKey, id, description string) bool {
-	session := engine.NewRuntimePermissions(ctx, r.m.db, key, "claude")
+func (r *Runs) askPermission(ctx context.Context, key executor.AttemptKey, provider, id, description string) bool {
+	session := engine.NewRuntimePermissions(ctx, r.m.db, key, provider)
 	until := time.Now().Add(5 * time.Minute)
 	req, err := session.Open(id, until)
 	if err != nil {

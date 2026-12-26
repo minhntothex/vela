@@ -14,6 +14,7 @@ import { Notice } from '../../components/Notice'
 import { Button } from '../../components/ui/button'
 import { Textarea } from '../../components/ui/textarea'
 import { box } from '../shared'
+import { PERMISSION_AGENTS } from '../capabilities'
 import { artifactKey } from './liveState'
 import { safeBackendReason } from './ExecutionControls'
 import { stepNameById } from './loopSteps'
@@ -356,7 +357,7 @@ export function DecisionPanel({
     : undefined
   const pendingPermCount = detail.pendingPermissions?.length ?? 0
   const pendingQuestionsKey = (detail.pendingQuestions ?? []).map(q => q.id).join(',')
-  const runningClaude = detail.steps?.some(step => step.agent === 'claude' && step.status === Status.Running)
+  const runningWithPermissions = detail.steps?.some(step => PERMISSION_AGENTS.has(step.agent ?? '') && step.status === Status.Running)
 
   useEffect(() => {
     setDecisionError('')
@@ -399,7 +400,7 @@ export function DecisionPanel({
   }, [questions.length])
 
   useEffect(() => {
-    if (!pendingPermCount && !runningClaude) {
+    if (!pendingPermCount && !runningWithPermissions) {
       setPermissions([])
       setPermError('')
       setPermUnknown(false)
@@ -431,9 +432,9 @@ export function DecisionPanel({
       },
     )
     void refresh()
-    const timer = runningClaude ? window.setInterval(refresh, 1500) : undefined
+    const timer = runningWithPermissions ? window.setInterval(refresh, 1500) : undefined
     return () => { cancelled = true; window.clearInterval(timer) }
-  }, [detail.runId, runningClaude, detail.lastSequence, pendingPermCount, detail.pendingPermissions])
+  }, [detail.runId, runningWithPermissions, detail.lastSequence, pendingPermCount, detail.pendingPermissions])
 
   async function handleReopenApproval() {
     if (!awaitingStep) return

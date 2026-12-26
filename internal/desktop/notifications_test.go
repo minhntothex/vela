@@ -227,3 +227,15 @@ func TestAutoResumeStoppedNotification(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", sent[0], want)
 	}
 }
+
+func TestAGYUsageLimitNotificationBody(t *testing.T) {
+	body := formatNotificationBody("usage_limit", "r-agy", RunDescriptor{
+		WorkflowName: "Audit",
+		ProjectName:  "Demo",
+		UsageLimit:   &UsageLimit{Agent: "agy"},
+	})
+	want := "Audit · Demo · Antigravity · reset time unknown"
+	if body != want {
+		t.Fatalf("got %q, want %q", body, want)
+	}
+}

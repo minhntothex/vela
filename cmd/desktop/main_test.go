@@ -83,6 +83,7 @@ func TestProbeMessageSaysWhatRuns(t *testing.T) {
 	}{
 		{"codex", false, "Check", "Vela will run --version using:\n\n/bin/x"},
 		{"claude", false, "Check", "Vela will run --version and auth status --json using:\n\n/bin/x"},
+		{"agy", false, "Check", "Vela will run --version using:\n\n/bin/x"},
 		{"codex", true, "Read", "Vela will run app-server --stdio, without a thread or a turn, to read your Codex configuration, using:\n\n/bin/x"},
 	} {
 		_, action, message := probeMessage(tc.agent, "/bin/x", tc.names)

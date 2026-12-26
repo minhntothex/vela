@@ -38,6 +38,11 @@ const LEVEL_TEXT: Record<string, Record<string, string>> = {
     'workspace-write': 'Claude also edits files in the workspace. It asks before each write unless Edit without asking is on. Its built-in tools run no commands.',
     'run-commands': "Claude also edits files and runs commands. Commands have no sandbox and use your account's access. Vela asks before every command, even with Edit without asking on.",
   },
+  agy: {
+    'read-only': 'Antigravity reads files in the project. Vela gives it the list of file names. It cannot search, write files or run commands.',
+    'workspace-write': 'Antigravity also writes files in the project and asks before each write. It cannot run commands.',
+    'run-commands': "Antigravity also runs commands in its sandbox without network access or your home folder, and asks before every command. Its own file tools change files in the project without asking.",
+  },
 }
 const SWITCH_TEXT: Record<string, Partial<Record<Switch, string>>> = {
   codex: {
@@ -48,6 +53,9 @@ const SWITCH_TEXT: Record<string, Partial<Record<Switch, string>>> = {
   claude: {
     projectInstructions: 'Claude is given CLAUDE.md from the workspace, or AGENTS.md if there is none. Files that it imports are not included.',
     mcpServers: "The servers in the project's .mcp.json. Vela asks before every call.",
+  },
+  agy: {
+    projectInstructions: 'Vela adds the AGENTS.md at the top of the workspace to the prompt; other instruction files do not load.',
   },
 }
 
@@ -183,7 +191,7 @@ function ProfileForm({ profile, close }: { profile: Profile; close: () => void }
         refuse(false)
         if (!LEVEL_TEXT[e.target.value][permission]) allow('read-only')
       }} disabled={!!profile.id}>
-        <option value="codex">Codex</option><option value="claude">Claude Code</option>
+        <option value="codex">Codex</option><option value="claude">Claude Code</option><option value="agy">Antigravity</option>
       </Select></Label>
       <Label className="col-span-full">Executable path<Input className="font-mono text-xs" value={path} onChange={e => setPath(e.target.value)} placeholder={'Search PATH for ' + agent} />
         <small>Use an absolute path if Finder cannot locate the CLI.</small></Label>

@@ -88,11 +88,18 @@ const TOOLS: Record<string, string> = {
   'run-commands': 'Read, edit and command tools',
 }
 
+const AGY_TOOLS: Record<string, string> = {
+  'read-only': 'Reads files in the project',
+  'workspace-write': 'Reads and writes files in the project, asks before each write',
+  'run-commands': 'Reads, writes and runs commands, asks before every command',
+}
+
 // What an agent step may do and load. Its notes are listed once for the run.
 function Capabilities({ value }: { value: StepCapabilities }) {
   const writes = value.level === 'workspace-write' || value.level === 'run-commands'
   const tools = value.agent === 'claude'
-    && [TOOLS[value.level], writes && !value.editWithoutAsking && 'asks before writing'].filter(Boolean).join(', ')
+    ? [TOOLS[value.level], writes && !value.editWithoutAsking && 'asks before writing'].filter(Boolean).join(', ')
+    : value.agent === 'agy' ? AGY_TOOLS[value.level] : false
   const loads = (Object.keys(SWITCHES) as Switch[]).filter(name => value[name])
     // Names come from configuration files, so each is quoted. Without a list every server loads.
     .map(name => SWITCHES[name] + (name === 'mcpServers' && value.mcpServerNames ? ` (${value.mcpServerNames.map(server => JSON.stringify(server)).join(', ')})` : ''))

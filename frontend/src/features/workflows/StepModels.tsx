@@ -13,8 +13,9 @@ export type ModelChoices = Record<string, ModelChoice>
 function valuesInEffect(step: Step, project: Project, profiles: Profile[]): ModelChoice | undefined {
   const values = (p?: Profile) => ({ model: p?.model ?? '', effort: p?.effort ?? '' })
   if (!step.Profile) {
-    if (!project.defaultProfileId) return values()
+    if (!project.defaultProfileId) return step.Agent === 'agy' ? undefined : values()
     const fallback = profiles.find(p => p.id === project.defaultProfileId)
+    if (step.Agent === 'agy' && fallback?.agent !== 'agy') return undefined
     return fallback && values(fallback.agent === step.Agent ? fallback : undefined)
   }
   const matches = profiles.filter(p => p.name === step.Profile || p.id === step.Profile)

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/minhntothex/vela/internal/adapters"
 	"github.com/minhntothex/vela/internal/engine"
 	"github.com/minhntothex/vela/internal/storage"
 	"github.com/minhntothex/vela/internal/workflow"
@@ -40,7 +39,7 @@ func (m *Management) checkChoices(d workflow.Definition, choices map[string]Mode
 		if !ok {
 			return errChoiceStep
 		}
-		if err := adapters.ValidateOptions(agent, choices[id].Model, choices[id].Effort); err != nil {
+		if err := validateAgentOptions(agent, choices[id].Model, choices[id].Effort); err != nil {
 			return err
 		}
 	}
@@ -55,7 +54,7 @@ func keptChoice(s workflow.Step, source string, earlierRun map[string]workflow.A
 	if !record.Chosen {
 		return nil, nil
 	}
-	if record.Agent != s.Agent || adapters.ValidateOptions(s.Agent, record.Model, record.Effort) != nil {
+	if record.Agent != s.Agent || validateAgentOptions(s.Agent, record.Model, record.Effort) != nil {
 		return nil, errKeptChoice
 	}
 	return &ModelChoice{record.Model, record.Effort}, nil
