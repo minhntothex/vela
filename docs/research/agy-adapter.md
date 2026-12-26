@@ -72,11 +72,23 @@ What this means for the levels of Vela:
 | Expired sign-in | ACP requests fail with code `-32000`, "Authentication required". **[documented]** Not tested, because that would need a sign-out. |
 
 **Open:**
-- `grep_search` was not available to the restricted agent although it was listed. The tools with a documented name are `read_file`, `write_file`, `edit_file`, `run_command`, `ask_question` and those above. So there may be no search tool at read-only.
-- A wrong name in the `tools` list can make a turn hang, according to the documentation. `grep_search` did not.
-- Only `read_file` and `run_command` were called by a restricted agent. `list_dir`, `write_file`, `edit_file` and `ask_question` were listed for one but not tried. A name that does not exist is silently missing.
+- A restricted agent gets no tool to list or search files. `list_dir`, `grep_search` and `find_by_name` are known names, but the model does not receive them. See [the adapter trial](#adapter-trial).
+- A wrong name in the `tools` list fails every prompt, see below.
+- `ask_question` was listed for a restricted agent but not tried.
 - The restricted agent was not tried with a question or a fork.
 - All trial projects were in temporary folders. Whether builds of a real project work inside the sandbox is not known.
+
+### Adapter trial
+
+The adapter ran on 2026-12-26 with AGY 1.6.4 and Gemini Hydrogen at low effort: five turns with a model, so 15 of the 24 agreed ones are used. Three more prompts ended before a model was asked. All results are **[tested]**.
+
+- **AGY allows its temporary folder by itself.** With the project in the system's temporary folder it wrote and edited files and read a neighbouring folder without a request, against the rules in the private settings. With `TMPDIR` set to an empty private folder the same project asked for the write, and the neighbouring folder was refused. The A1 trials, which used temporary folders too, are read with this in mind.
+- `read_file(PROJECT)` does not match a folder beside it whose name starts the same.
+- **An unknown tool name makes every prompt fail, and the reply still says `end_turn`.** The error is the text of the answer, and the reply has no `usage`. So an answer without usage is a failure.
+- Known names: `read_file`, `view_file` (the same tool), `list_dir`, `grep_search`, `find_by_name`, `write_file`, `write_to_file`, `edit_file`, `replace_file_content`, `multi_replace_file_content`, `run_command`, `manage_task`, `ask_question`. The model received `read_file` and `manage_task`, which AGY adds by itself, but no tool that lists or searches.
+- `write_file` sends `Path`, `Content` and `Overwrite`. `edit_file` sends `Path`, `Target` and `Replacement`.
+- A planted hook, server and `AGENTS.md` in the project had no effect. The hook had the documented form.
+- `agy usage --json` took between 5 and 37 seconds.
 
 ## 3. Cancel and timeout
 

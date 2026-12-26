@@ -19,7 +19,7 @@ The user confirmed on 2026-12-26: relying on the unlisted flag, `run-commands` a
 `agy acp --stdio --sandbox --disable-telemetry --gemini-dir=DIR --agent vela`, with `AGY_CLI_DISABLE_AUTO_UPDATE=1`, because Vela confirms executables.
 
 1. Vela writes `DIR/antigravity-cli/settings.json`, readable only by the user: default mode, no access outside the workspace, no AI credits (`useG1Credits: false`), and the rules of the level. It also writes `DIR/config/agents/vela.md` with `excludeDefaultComponents: true` and the tools of the level.
-2. `initialize` declares form questions, also when questions are off for the step.
+2. `initialize` declares form questions, also when questions are off for the step. The version in its reply must be the tested one too, because the executable may have changed since the check.
 3. `session/new` in the neutral folder, or `session/fork`.
 4. Model, then effort. The reply must show exactly the chosen values. Both are required for an AGY profile, because an empty choice would mean AGY's own default at high effort.
 5. The advertised commands must not contain anything beyond the known built-in ones. An unknown one ends the attempt before the prompt.
@@ -31,11 +31,14 @@ A prompt that starts with `/` is refused, because ACP would run it as a command.
 
 | Level | Tools | Rules | Requests |
 |---|---|---|---|
-| `read-only` | `read_file`, `list_dir` | Allow reading the project. Deny writing, commands, MCP and web pages | Refused, for example reading outside the project |
+| `read-only` | `read_file` | Allow reading the project. Deny writing, commands, MCP and web pages | Refused, for example reading outside the project |
 | `workspace-write` | Also `write_file`, `edit_file` | Allow reading the project. Deny commands, MCP and web pages | Vela asks for each write, with the checks it has for Claude: inside the project, no `.git`, no links that lead out. It resolves links itself: the arguments and the difference in the request name the path with the link, and only the title and the locations name the target |
 | `run-commands` | Also `run_command` | As above without the rule against commands, and allow writing in the project, because the sandbox refuses it to commands otherwise | Vela asks before every command and shows it completely |
 
 `ask_question` is in the list only when questions are on for the step.
+
+- **AGY gives a restricted agent no tool to list or search files.** At `read-only` and `workspace-write` Vela therefore adds a list of the project files to the prompt: the tracked and the new files that Git does not ignore, or without Git all files outside `.git`, in order and up to 2,000 names or 64 KiB, with a sentence that says so if it is cut. The preview says that the names are sent. At `run-commands` the agent can use commands.
+- **AGY allows its temporary folder without a request.** Vela sets `TMPDIR` to an empty folder in the private folder. It also checks what AGY did: a write that Vela did not allow, or a read outside the project and the private folder, fails the attempt.
 
 - At `run-commands`, AGY's own file tool then also writes in the project without a question. The review says so.
 - A request with `BypassSandbox` is refused and fails the attempt. An allowed command can write in the project and in temporary folders. It cannot read the home folder and has no network. The review says this, and names it as a protection by AGY, not by Vela.
@@ -50,10 +53,10 @@ A prompt that starts with `/` is refused, because ACP would run it as a command.
 
 The attempt is completed only if all of this holds:
 
-- the reply to this prompt says `end_turn`, and Vela did not cancel;
+- the reply to this prompt says `end_turn` and has a usage, and Vela did not cancel. Without a usage no model was asked;
 - no tool call is still running, and nothing was denied;
 - there is text after the last tool call. The text of the last `messageId` is the response;
-- AGY exits by itself after Vela closes stdin. Its exit code is 0 even after SIGTERM, so 0 proves nothing, and any other code fails.
+- AGY exits by itself after Vela closes stdin, before Vela has to signal it. Its exit code is 0 even after SIGTERM, so 0 proves nothing, and any other code fails.
 
 `cancelled` is a cancelled attempt. Everything else fails.
 
@@ -65,7 +68,7 @@ The attempt is completed only if all of this holds:
 
 - **Questions.** `elicitation/create` maps to an inquiry. A form that Vela cannot show fails the attempt. With `questions` off, Vela declines and fails the attempt with the existing sentence.
 - **Session continuity.** `session/fork` in a new process with the folder of the earlier attempt. That folder is kept only if a later step continues the session. The level is a file in the folder, so Vela copies the folder for the continuing attempt and writes its own rules into the copy.
-- **Usage limits.** When a prompt fails, Vela runs `agy usage --json` once, limited to 5 seconds. If a window of the model's group has nothing left, the failure is a usage limit with the latest `reset_time` of the empty windows. The text of the error is shown and never parsed. Automatic resume follows the existing rules.
+- **Usage limits.** When a prompt fails, Vela runs `agy usage --json` once, limited to 45 seconds, because it took up to 37 in trials. If a window of the model's group has nothing left, the failure is a usage limit with the latest `reset_time` of the empty windows. The text of the error is shown and never parsed. Automatic resume follows the existing rules.
 - **Log and tokens.** Tool calls become activity. The usage in the reply is logged like that of the other agents.
 
 ## Storage
