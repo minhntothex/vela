@@ -129,8 +129,13 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if err := adapters.ValidateOptions("agy", a.Model, a.Effort); err != nil {
 		return refuse(err.Error())
 	}
-	if attempt.Session.Keep || attempt.Session.From != "" {
-		return refuse("Session continuity is not yet supported for AGY")
+	if attempt.Session.Keep && !executor.ValidSessionID(key.AttemptID) {
+		return refuse("AGY requires a valid attempt ID to keep a session")
+	}
+	if attempt.Session.From != "" {
+		if !executor.ValidSessionID(attempt.Session.From) || !validAttemptDirName(attempt.Session.From) || attempt.Session.From == key.AttemptID {
+			return refuse(executor.SessionUnavailable)
+		}
 	}
 	if _, ok := levelTools[a.Level]; !ok {
 		return refuse("Unknown AGY permission level")
@@ -180,9 +185,23 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 
 	allowQuestions := attempt.Ask != nil
-	privateDir, cwd, err := preparePrivateDir(a.PrivateDir, key.AttemptID, attempt.Workspace, a.Level, allowQuestions)
-	if err != nil {
-		return refuse(err.Error())
+	var privateDir, cwd, fromAGYSession string
+	var prepErr error
+	if attempt.Session.From != "" {
+		privateDir, cwd, fromAGYSession, prepErr = prepareContinuedPrivateDir(
+			ctx, a.PrivateDir, attempt.Session.From, key.AttemptID, attempt.Workspace, a.Level, allowQuestions,
+		)
+	} else {
+		privateDir, cwd, prepErr = preparePrivateDir(a.PrivateDir, key.AttemptID, attempt.Workspace, a.Level, allowQuestions)
+	}
+	if prepErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(prepErr, executor.ErrSessionUnavailable) {
+			return refuse(executor.SessionUnavailable)
+		}
+		return refuse(prepErr.Error())
 	}
 	keepPrivateDir := false
 	defer func() {
@@ -337,6 +356,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 				if msg.Error.Code == -32000 {
 					return nil, "AGY is not signed in. Sign in to agy in a terminal and try again.", nil
 				}
+				if msg.Error.Code == -32002 {
+					return nil, executor.SessionUnavailable, nil
+				}
 				reportProviderErr(msg.Error.Message)
 				return nil, "AGY refused " + method, nil
 			}
@@ -379,11 +401,20 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 		return failStart(unsupportedVersion(server.AgentInfo.Version), nil)
 	}
 
-	// 2. session/new
-	sessRes, reason, err := callStart("session/new", map[string]any{
-		"cwd":        cwd,
-		"mcpServers": []any{},
-	})
+	// 2. session/new or session/fork
+	var sessRes json.RawMessage
+	if fromAGYSession != "" {
+		sessRes, reason, err = callStart("session/fork", map[string]any{
+			"sessionId":  fromAGYSession,
+			"cwd":        cwd,
+			"mcpServers": []any{},
+		})
+	} else {
+		sessRes, reason, err = callStart("session/new", map[string]any{
+			"cwd":        cwd,
+			"mcpServers": []any{},
+		})
+	}
 	if err != nil || reason != "" {
 		return failStart(reason, err)
 	}
@@ -392,6 +423,9 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	}
 	if json.Unmarshal(sessRes, &sessInfo) != nil || strings.TrimSpace(sessInfo.SessionID) == "" {
 		return failStart("AGY did not return a session ID", nil)
+	}
+	if fromAGYSession != "" && sessInfo.SessionID == fromAGYSession {
+		return failStart("AGY returned the same session ID after fork", nil)
 	}
 	sessionID = sessInfo.SessionID
 	send(executor.Event{Kind: executor.Acknowledged})
@@ -804,9 +838,18 @@ func (a Adapter) Run(ctx context.Context, attempt executor.Attempt, emit func(ex
 	if exitCode == nil || *exitCode != 0 {
 		return refuse("AGY exited with a nonzero status")
 	}
+	resultSession := ""
+	if attempt.Session.Keep {
+		if err := saveKeptSession(privateDir, cwd, sessionID); err != nil {
+			return refuse(err.Error())
+		}
+		keepPrivateDir = true
+		resultSession = key.AttemptID
+	}
 	send(executor.Event{Kind: executor.Terminal, Result: executor.Result{
 		Status:        executor.Completed,
 		FinalResponse: finalText,
+		Session:       resultSession,
 	}})
 	return nil
 }

@@ -22,6 +22,7 @@ import (
 const (
 	agySessionNew     = "00000000-0000-4000-8000-000000000001"
 	agySessionFork    = "00000000-0000-4000-8000-000000000002"
+	agySessionFork2   = "00000000-0000-4000-8000-000000000003"
 	agySessionForeign = "00000000-0000-4000-8000-000000000099"
 )
 
@@ -78,7 +79,7 @@ func runAGY(mode string, args []string) {
 		os.Exit(2)
 	}
 	validateAGYConfig(geminiDir)
-	runAGYACP(mode)
+	runAGYACP(mode, geminiDir)
 }
 
 func runAGYUsage(mode string) {
@@ -313,7 +314,7 @@ func (s *agyServer) sessionResult() map[string]any {
 	}
 }
 
-func runAGYACP(mode string) {
+func runAGYACP(mode, geminiDir string) {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 4096), 16<<20)
 	s := &agyServer{
@@ -391,11 +392,30 @@ func runAGYACP(mode string) {
 		s.drainEOF()
 		return
 	}
+	convDir := filepath.Join(geminiDir, "antigravity-cli", "conversations")
 	if msg.Method == "session/fork" {
-		s.sessionID = agySessionFork
+		prevFile := filepath.Join(convDir, sessParams.SessionID+".json")
+		if _, err := os.Stat(prevFile); err != nil {
+			s.sendError(sessReqID, -32002, "Session not found: "+sessParams.SessionID)
+			s.drainEOF()
+			return
+		}
+		switch {
+		case mode == "fork-same-id":
+			s.sessionID = sessParams.SessionID
+		case sessParams.SessionID == agySessionFork:
+			s.sessionID = agySessionFork2
+		default:
+			s.sessionID = agySessionFork
+		}
+		// Fork resets model and effort back to defaults.
+		s.curModel = "gemini-4-neon"
+		s.curEffort = "high"
 	} else {
 		s.sessionID = agySessionNew
 	}
+	must(os.MkdirAll(convDir, 0o700))
+	must(os.WriteFile(filepath.Join(convDir, s.sessionID+".json"), []byte(`{"sessionId":`+strconv.Quote(s.sessionID)+`}`), 0o600))
 	s.sendResult(sessReqID, s.sessionResult())
 	cmds := []map[string]any{
 		{"name": "compact", "description": "Compact the conversation now (summarize history to free up the context window)."},
@@ -411,12 +431,26 @@ func runAGYACP(mode string) {
 		"sessionUpdate":     "available_commands_update",
 		"availableCommands": cmds,
 	})
+	if msg.Method == "session/fork" && mode == "fork-replay" {
+		s.sendText("old-1", "REPLAY_OLD_1")
+		s.sendUpdate(s.sessionID, map[string]any{
+			"sessionUpdate": "tool_call", "toolCallId": "old_call_1", "name": "search_web",
+			"args": map[string]any{"query": "old query"}, "status": "in_progress", "kind": "search",
+			"rawInput": map[string]any{"query": "old query"},
+		})
+		s.sendUpdate(s.sessionID, map[string]any{
+			"sessionUpdate": "tool_call_update", "toolCallId": "old_call_1", "name": "search_web",
+			"args": map[string]any{"query": "old query"}, "status": "completed", "kind": "search",
+			"rawInput": map[string]any{"query": "old query"}, "rawOutput": "old result",
+		})
+		s.sendText("old-2", "REPLAY_OLD_2")
+	}
 
 	// Step 3: set model.
 	msg, ok = s.readMessage()
 	if !ok {
-		// A client may stop after seeing an unknown command.
-		if mode == "unknown-command" {
+		// A client may stop after seeing an unknown command or duplicate fork ID.
+		if mode == "unknown-command" || mode == "fork-same-id" {
 			return
 		}
 		os.Exit(2)
@@ -606,7 +640,7 @@ func selectedOption(reply agyRPC) string {
 
 func (s *agyServer) handlePrompt(promptID int) {
 	switch s.mode {
-	case "success", "wrong-model", "wrong-effort", "unknown-command":
+	case "success", "wrong-model", "wrong-effort", "unknown-command", "fork-replay", "fork-same-id":
 		s.sendUpdate(s.sessionID, map[string]any{
 			"sessionUpdate": "agent_thought_chunk",
 			"content":       map[string]any{"type": "text", "text": "Inspecting the project file first.\n"},

@@ -343,7 +343,58 @@ func TestAGYFixtureModes(t *testing.T) {
 	})
 
 	t.Run("fork-success", func(t *testing.T) {
-		rep, _, _, _ := runStandard(t, "success", "00000000-0000-4000-8000-000000000001", nil)
+		geminiDir := makeAGYDir(t)
+		fixtureDir := t.TempDir()
+		projectDir := t.TempDir()
+		cwd := t.TempDir()
+
+		// First run session/new so the fixture writes its conversation state into geminiDir.
+		c1 := startAGYClient(t, binary, "success", geminiDir, fixtureDir, projectDir)
+		sid1, sess1, _ := c1.initAndSession(cwd, "")
+		if sess1.Error != nil {
+			t.Fatalf("session/new error = %+v", sess1.Error)
+		}
+		c1.setModelAndEffort(sid1, "gemini-4-hydrogen", "low")
+		p1 := c1.call("session/prompt", map[string]any{"sessionId": sid1, "prompt": []map[string]any{{"type": "text", "text": "Run task in " + projectDir}}})
+		for {
+			m, err := c1.readMsg()
+			if err != nil {
+				t.Fatalf("session/new readMsg: %v", err)
+			}
+			var numID int
+			if len(m.ID) > 0 && json.Unmarshal(m.ID, &numID) == nil && numID == p1 {
+				break
+			}
+		}
+		_ = c1.stdin.Close()
+		if err := c1.cmd.Wait(); err != nil {
+			t.Fatalf("session/new wait: %v", err)
+		}
+
+		// Now fork from sid1 in the same geminiDir.
+		c2 := startAGYClient(t, binary, "success", geminiDir, fixtureDir, projectDir)
+		sid2, sess2, _ := c2.initAndSession(cwd, sid1)
+		if sess2.Error != nil || sid2 == "" || sid2 == sid1 {
+			t.Fatalf("fork session = %q err = %+v", sid2, sess2.Error)
+		}
+		c2.setModelAndEffort(sid2, "gemini-4-hydrogen", "low")
+		p2 := c2.call("session/prompt", map[string]any{"sessionId": sid2, "prompt": []map[string]any{{"type": "text", "text": "Run task in " + projectDir}}})
+		var rep agyMsg
+		for {
+			m, err := c2.readMsg()
+			if err != nil {
+				t.Fatalf("fork readMsg: %v", err)
+			}
+			var numID int
+			if len(m.ID) > 0 && json.Unmarshal(m.ID, &numID) == nil && numID == p2 {
+				rep = m
+				break
+			}
+		}
+		_ = c2.stdin.Close()
+		if err := c2.cmd.Wait(); err != nil {
+			t.Fatalf("fork wait: %v", err)
+		}
 		if !strings.Contains(string(rep.Result), `"stopReason":"end_turn"`) {
 			t.Fatalf("fork reply = %s", rep.Result)
 		}
