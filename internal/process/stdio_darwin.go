@@ -101,9 +101,14 @@ type Stdio struct {
 	cancel     context.CancelFunc
 	discard    chan struct{}
 	inputGrace time.Duration
+	stopped    bool
 	result     error // Set before closing done.
 	code       *int
 }
+
+// Stopped reports, after Close, that the process did not exit by itself within
+// the input grace. Its exit code can still be 0.
+func (s *Stdio) Stopped() bool { return s.stopped }
 
 // OpenStdio starts path in workspace. drop names the variables the program does
 // not inherit.
@@ -277,6 +282,7 @@ func (s *Stdio) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ErrCleanup
 	case <-timer.C:
+		s.stopped = true
 		s.cancel()
 	}
 	select {

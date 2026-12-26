@@ -4,45 +4,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
-	"io/fs"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
-	"unicode/utf8"
+
+	"github.com/minhntothex/vela/internal/adapters"
 )
 
-const maxProjectFile = 64 << 10
+const maxProjectFile = adapters.MaxProjectFile
 
-var errProjectFile = errors.New("unusable project file")
+var errProjectFile = adapters.ErrProjectFile
 
-// projectFile reads name at the top of the workspace. found is false when there
-// is none. Anything but a regular UTF-8 file of its own, at most 64 KiB, is an
-// error: a link could put a file from outside the workspace into the request.
 func projectFile(workspace, name string) (data []byte, found bool, err error) {
-	path := filepath.Join(workspace, name)
-	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil || !info.Mode().IsRegular() || !singleLink(info) {
-		return nil, false, errProjectFile
-	}
-	file, err := openNoFollow(path)
-	if err != nil {
-		return nil, false, errProjectFile
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil, false, errProjectFile
-	}
-	data, err = io.ReadAll(io.LimitReader(file, maxProjectFile+1))
-	if err != nil || len(data) > maxProjectFile || !utf8.Valid(data) {
-		return nil, false, errProjectFile
-	}
-	return data, true, nil
+	return adapters.ProjectFile(workspace, name)
 }
 
 // privateCopy writes checked bytes to a file of this user's own, so that Claude
